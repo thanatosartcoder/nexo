@@ -1,0 +1,940 @@
+import { newId } from '@hub/db';
+import type { Handoff } from '@hub/context-hub';
+import type { HubEvent, ModelRef, Run, WorkflowStepView, WorkflowView } from '@hub/shared';
+import {
+  GENERATE_SCHEMA,
+  StepSchema,
+  budgetLevel,
+  estimateFlow,
+  extractFlowObject,
+  flowForLevel,
+  flowToYaml,
+  generatePrompt,
+  isParallelStep,
+  resolveGoto,
+  stepLabel,
+  stepSystemPrompt,
+  validateFlow,
+  type Flow,
+  type FlowStep,
+  type ParallelFlowStep,
+} from '@hub/workflows';
+import type { FlowLibrary, LoadedFlow } from './flow-library';
+import type { CoreRepo } from './repo';
+import type { Routing } from './routing';
+
+/** What a run of a flow step carries into startRun. */
+export interface StepContext {
+  workflow: { runId: string; slug: string; step: number };
+  role: FlowStep['role'];
+  system: string;
+  maxTokens?: number;
+  /** options.worktree = false runs in the repo itself. */
+  worktree: boolean;
+  /** step.mcp without context-hub: no MCP config. */
+  contextHub: boolean;
+}
+
+export interface EngineHost {
+  repo: CoreRepo;
+  routing: Routing;
+  library: FlowLibrary;
+  emit(e: HubEvent): void;
+  track<T>(p: Promise<T>): Promise<T>;
+  modelRef(id: string): ModelRef;
+  hasModel(id: string): boolean;
+  isRunning(taskId: string): boolean;
+  activeRunId(taskId: string): string | undefined;
+  activeRunIds(taskId: string): string[];
+  /** Stops a run without treating it as a pause (the engine already decided). */
+  stopRun(runId: string): Promise<void>;
+  startRun(taskId: string, opts: { model: string; prompt?: string; handoff?: Handoff; step: StepContext; worktreeKey?: string }): Promise<Run>;
+  mergeParallel(taskId: string, keys: string[]): Promise<{ ok: true } | { ok: false; conflicts: string[]; key: string }>;
+  cleanupWorktrees(keys: string[]): Promise<void>;
+  /** Fresh handoff written by the last agent, or one synthesized from its run. */
+  handoffFor(taskId: string): Promise<Handoff>;
+  handoffPrompt(taskId: string, handoff: Handoff, note: string): Promise<string>;
+  createTask(title: string, description: string | undefined, opts: { skipTriggers: boolean }): { id: string };
+  /** Arena step: 2–3 contenders in parallel; the flow continues when the user picks one. */
+  startArena(taskId: string, models: string[], opts: { prompt: string; step: StepContext; workflowRunId: string; stepIndex: number }): Promise<unknown>;
+}
+
+type Outcome = { ok: boolean; cancelled: boolean; quotaExhausted: boolean; error?: string; reportedFailure?: boolean };
+
+function parseAttempts(raw: unknown): Record<string, number> {
+  if (typeof raw !== 'string' || !raw) return {};
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(obj)) if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+const BOOST_STEP = 0.5;
+
+/**
+ * Runs flows step by step on a task (SPEC §9): each step is one agent run in the
+ * task's worktree; the next step starts from the previous one's handoff. Handles
+ * the per-step fallback, budgets with 80 % alerts (§8.5), pause/resume and the
+ * automatic triggers.
+ */
+interface ParallelState {
+  stepIndex: number;
+  expected: number;
+  keys: string[];
+  runIds: string[];
+  outcomes: Map<string, Outcome>;
+  launched: boolean;
+  closing?: boolean;
+}
+
+export class WorkflowEngine {
+  /** Alerts already shown: `${wfId}:${scope}:${boost}`. */
+  private readonly alerted = new Set<string>();
+  /** In-flight parallel step groups keyed by workflowRunId (Fase 6.4). */
+  private readonly parallelRuns = new Map<string, ParallelState>();
+
+  constructor(private readonly h: EngineHost) {}
+
+  private def(row: Record<string, any>): Flow {
+    return JSON.parse(row.def) as Flow;
+  }
+
+  // ── Views ──────────────────────────────────────────────────────────────────
+
+  private isWaitingApproval(row: Record<string, any>, flow: Flow): boolean {
+    const step = flow.steps[row.step];
+    return row.status === 'paused' && row.note === 'approval' && !!step && !isParallelStep(step) && step.role === 'approval';
+  }
+
+  view(row: Record<string, any>): WorkflowView {
+    const flow = this.def(row);
+    const runs = this.h.repo.workflowStepRuns(row.id);
+    const task = this.h.repo.taskRow(row.task_id);
+    const estimates = estimateFlow(flow, task?.level ?? 3).steps;
+    const boost = 1 + (row.boost ?? 0);
+    const attempts = parseAttempts(row.attempts);
+    const testRuns = this.h.repo.workflowTestRuns(row.id);
+    const latestTest = (list: { id: string }[]) => {
+      for (let k = list.length - 1; k >= 0; k--) {
+        const hit = testRuns.get(list[k]!.id);
+        if (hit) return hit;
+      }
+      return undefined;
+    };
+    const waitingApproval = this.isWaitingApproval(row, flow);
+    const steps: WorkflowStepView[] = flow.steps.map((s, i) => {
+      const mine = runs.filter((r) => r.step === i);
+      let state: WorkflowStepView['state'] = 'pending';
+      if (i < row.step || (i === row.step && row.status === 'done')) state = 'done';
+      else if (i === row.step) {
+        state = waitingApproval
+          ? 'waiting_approval'
+          : row.status === 'running'
+            ? 'active'
+            : row.status === 'paused'
+              ? 'paused'
+              : row.status === 'failed'
+                ? 'failed'
+                : 'pending';
+      }
+      const gotoIndex = s.onFail ? resolveGoto(flow.steps, i, s.onFail.goto) : undefined;
+      const retries = attempts[String(i)] ?? 0;
+      const onFailView =
+        s.onFail && gotoIndex !== undefined
+          ? { onFail: { goto: gotoIndex, label: stepLabel(flow.steps[gotoIndex]!), max: s.onFail.max } }
+          : {};
+
+      if (isParallelStep(s)) {
+        const branches: WorkflowStepView[] = s.parallel.map((sub, b) => {
+          const suffix = `--p${i}-${b}`;
+          const bRuns = mine.filter((r) => r.worktree?.endsWith(suffix));
+          const bLast = bRuns.at(-1);
+          const bState: WorkflowStepView['state'] =
+            state === 'done'
+              ? 'done'
+              : state === 'pending'
+                ? 'pending'
+                : bLast?.status === 'running'
+                  ? 'active'
+                  : bLast?.status === 'done'
+                    ? 'done'
+                    : bLast?.status === 'failed'
+                      ? 'failed'
+                      : state;
+          const bModelId = bLast?.model ?? sub.model;
+          const bTest = latestTest(bRuns);
+          return {
+            role: sub.role,
+            label: stepLabel(sub),
+            ...(bModelId ? { model: this.h.modelRef(bModelId) } : {}),
+            ...(sub.fallback ? { fallback: this.h.modelRef(sub.fallback) } : {}),
+            ...(bTest ? { tests: bTest } : {}),
+            state: bState,
+            tokens: bRuns.reduce((a, r) => a + r.tokens, 0),
+            ...(sub.maxTokens ? { maxTokens: Math.round(sub.maxTokens * boost) } : {}),
+            runIds: bRuns.map((r) => r.id),
+          };
+        });
+        return {
+          role: 'parallel',
+          label: stepLabel(s),
+          branches,
+          ...onFailView,
+          ...(retries > 0 ? { attempt: retries + 1 } : {}),
+          ...(latestTest(mine) ? { tests: latestTest(mine) } : {}),
+          state,
+          tokens: mine.reduce((a, r) => a + r.tokens, 0),
+          estimate: estimates[i],
+          runIds: mine.map((r) => r.id),
+        };
+      }
+
+      const last = mine.at(-1);
+      const modelId = last?.model ?? s.model;
+      const stepTest = latestTest(mine);
+      return {
+        role: s.role,
+        label: stepLabel(s),
+        ...(modelId ? { model: this.h.modelRef(modelId) } : {}),
+        ...(s.fallback ? { fallback: this.h.modelRef(s.fallback) } : {}),
+        ...(s.message ? { message: s.message } : {}),
+        ...onFailView,
+        ...(retries > 0 ? { attempt: retries + 1 } : {}),
+        ...(stepTest ? { tests: stepTest } : {}),
+        state,
+        tokens: mine.reduce((a, r) => a + r.tokens, 0),
+        ...(s.maxTokens ? { maxTokens: Math.round(s.maxTokens * boost) } : {}),
+        estimate: estimates[i],
+        runIds: mine.map((r) => r.id),
+      };
+    });
+    const curStep = flow.steps[row.step];
+    const note = waitingApproval && curStep && !isParallelStep(curStep) ? (curStep.message?.trim() || 'Espera tu aprobación.') : row.note;
+    return {
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      module: task?.module ?? '—',
+      taskId: row.task_id,
+      status: waitingApproval ? 'waiting_approval' : row.status,
+      step: row.step,
+      steps,
+      tokens: runs.reduce((a, r) => a + r.tokens, 0),
+      ...(flow.budget ? { budget: Math.round(flow.budget.tokens * boost) } : {}),
+      ...(note ? { note } : {}),
+      startedAt: row.started_at,
+    };
+  }
+
+  views(): WorkflowView[] {
+    return this.h.repo.workflowRuns().map((r) => this.view(r));
+  }
+
+  private emitView(wfId: string): void {
+    const row = this.h.repo.workflowRun(wfId);
+    if (row) this.h.emit({ t: 'workflow.updated', workflow: this.view(row) });
+  }
+
+  // ── Context for runs started outside the engine (provider switch, undo) ───
+
+  /** If the task is inside a running flow, the run belongs to its current step. */
+  stepContext(taskId: string): StepContext | undefined {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row || row.status !== 'running') return undefined;
+    return this.contextFor(row, this.def(row), row.step);
+  }
+
+  private contextFor(row: Record<string, any>, flow: Flow, i: number, branchIndex?: number): StepContext {
+    const item = flow.steps[i]!;
+    const step = isParallelStep(item) ? item.parallel[branchIndex ?? 0]! : item;
+    const guide = flow.options.saveDecisionsToHub ? '' : '\nEn este flujo no hace falta registrar decisiones con save_decision.';
+    return {
+      workflow: { runId: row.id, slug: row.slug, step: i },
+      role: step.role,
+      system: stepSystemPrompt(flow, i, branchIndex) + guide,
+      maxTokens: step.maxTokens,
+      worktree: flow.options.worktree,
+      contextHub: !step.mcp || step.mcp.includes('context-hub'),
+    };
+  }
+
+  /** Provider switch inside a flow goes to the step's fallback when it has quota. */
+  switchTarget(taskId: string, from: ModelRef): ModelRef | undefined {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row) return undefined;
+    const step = this.def(row).steps[row.step];
+    if (!step || isParallelStep(step)) return undefined;
+    for (const id of [step.fallback, step.model]) {
+      if (!id) continue;
+      const ref = this.h.modelRef(id);
+      if (ref.provider !== from.provider && this.h.routing.hasQuota(ref.provider)) return ref;
+    }
+    return undefined;
+  }
+
+  /** options.confirmProviderSwitch of the running flow, if any. */
+  confirmSwitch(taskId: string): boolean | undefined {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    return row ? this.def(row).options.confirmProviderSwitch : undefined;
+  }
+
+  // ── Commands ───────────────────────────────────────────────────────────────
+
+  async apply(taskId: string, slug: string, opts: { auto?: boolean } = {}): Promise<WorkflowView> {
+    const task = this.h.repo.taskRow(taskId);
+    if (!task) throw new Error(`No existe la tarea ${taskId}`);
+    if (this.h.isRunning(taskId)) throw new Error('La tarea tiene una ejecución en curso: detenla antes de aplicar un flujo.');
+    if (this.h.repo.openWorkflowFor(taskId)) throw new Error('La tarea ya tiene un flujo en marcha o en pausa.');
+    const loaded = this.h.library.get(slug);
+    if (!loaded) throw new Error(`No existe el flujo ${slug}.`);
+    const { flow } = loaded;
+
+    const id = newId('wf');
+    this.h.repo.insertWorkflowRun({ id, taskId, slug, name: flow.name, def: flow, auto: opts.auto });
+    this.h.emit({ t: 'task.updated', task: this.h.repo.task(taskId)! });
+    try {
+      await this.startStep(id, 0);
+    } catch (err) {
+      this.finish(id, 'failed', err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+    return this.view(this.h.repo.workflowRun(id)!);
+  }
+
+  /** Best model for a step: its own, else the fallback, if their provider has quota. */
+  private pickModel(step: FlowStep, avoid?: string, auto = false): string | undefined {
+    for (const id of [step.model, step.fallback]) {
+      if (!id || id === avoid) continue;
+      if (this.h.routing.hasQuota(this.h.modelRef(id).provider, { auto })) return id;
+    }
+    return undefined;
+  }
+
+  /**
+   * No model of the step has quota: if one gets it back at a known time, the
+   * flow pauses and resumes by itself then (ADR-0017). Returns false otherwise.
+   */
+  private waitForQuota(wfId: string, i: number, step: FlowStep, auto: boolean): boolean {
+    const blocks = [step.model, step.fallback]
+      .filter((id): id is string => !!id)
+      .map((id) => ({ ref: this.h.modelRef(id), block: this.h.routing.block(this.h.modelRef(id).provider, { auto }) }))
+      .filter((b) => b.block?.until && Date.parse(b.block.until) > Date.now());
+    if (!blocks.length) return false;
+    const first = blocks.sort((a, b) => Date.parse(a.block!.until!) - Date.parse(b.block!.until!))[0]!;
+    const note = `Esperando cuota: ${first.ref.label} ${first.block!.reason}; sigue sola ${whenText(first.block!.until!)}.`;
+    this.h.repo.updateWorkflowRun(wfId, { step: i, waitUntil: first.block!.until! });
+    this.finish(wfId, 'paused', note);
+    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${this.def(this.h.repo.workflowRun(wfId)!).name}»: ${stepLabel(step)} espera cuota y sigue ${whenText(first.block!.until!)}.` });
+    return true;
+  }
+
+  /** Quota tick: flows waiting for quota resume once their time comes or a model has quota again. */
+  async resumeWaiting(): Promise<void> {
+    for (const row of this.h.repo.waitingWorkflows()) {
+      const step = this.def(row).steps[row.step];
+      if (!step || this.h.isRunning(row.task_id)) continue;
+      const ready = isParallelStep(step)
+        ? step.parallel.every((sub) => !!this.pickModel(sub, undefined, !!row.auto))
+        : !!this.pickModel(step, undefined, !!row.auto);
+      if (!ready) continue;
+      await this.resume(row.task_id).catch((err) =>
+        this.h.emit({ t: 'error', message: `No se pudo reanudar «${row.name}»: ${err instanceof Error ? err.message : String(err)}` }),
+      );
+    }
+  }
+
+  private async startStep(wfId: string, i: number, opts: { model?: string; note?: string } = {}): Promise<void> {
+    const row = this.h.repo.workflowRun(wfId)!;
+    const flow = this.def(row);
+    const step = flow.steps[i]!;
+    if (isParallelStep(step)) return this.startParallelStep(wfId, i, step, opts);
+    if (step.role === 'approval') {
+      this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'paused', note: 'approval', waitUntil: null });
+      const task = this.h.repo.taskRow(row.task_id);
+      if (!this.h.isRunning(row.task_id) && task && task.status !== 'done') {
+        this.h.repo.updateTask(row.task_id, { status: 'review' });
+        this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+      }
+      this.h.emit({
+        t: 'notice',
+        tone: 'warn',
+        message: `Flujo «${flow.name}» espera tu aprobación${step.message ? `: ${step.message}` : '.'}`,
+      });
+      this.emitView(wfId);
+      return;
+    }
+    if (step.role === 'arena') return this.startArenaStep(wfId, i);
+    const model = opts.model ?? this.pickModel(step, undefined, !!row.auto);
+    if (!model) {
+      if (this.waitForQuota(wfId, i, step, !!row.auto)) return;
+      throw new Error(`${stepLabel(step)}: ni ${step.model} ni su respaldo tienen cuota ahora.`);
+    }
+    if (model !== step.model && !opts.model) {
+      this.h.emit({ t: 'notice', tone: 'warn', message: `${stepLabel(step)} usa su respaldo ${this.h.modelRef(model).label}: ${this.h.modelRef(step.model ?? model).label} no tiene cuota.` });
+    }
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', note: null, waitUntil: null });
+    const ctx = this.contextFor(row, flow, i);
+    const task = this.h.repo.taskRow(row.task_id)!;
+    const intro = `Paso ${i + 1}/${flow.steps.length} del flujo «${flow.name}»: ${stepLabel(step)}.${opts.note ? ` ${opts.note}` : ''}`;
+
+    if (i === 0 && !opts.note) {
+      const prompt = [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n');
+      await this.h.startRun(row.task_id, { model, prompt, step: ctx });
+    } else {
+      const handoff = await this.h.handoffFor(row.task_id);
+      await this.h.startRun(row.task_id, { model, handoff, prompt: await this.h.handoffPrompt(row.task_id, handoff, intro), step: ctx });
+    }
+    this.h.emit({ t: 'workflow.step', taskId: row.task_id, module: task.module ?? '', step: i + 1, total: flow.steps.length, role: step.role });
+    this.emitView(wfId);
+  }
+
+  private async startParallelStep(wfId: string, i: number, group: ParallelFlowStep, opts: { note?: string } = {}): Promise<void> {
+    const row = this.h.repo.workflowRun(wfId)!;
+    const flow = this.def(row);
+    const models: string[] = [];
+    for (const sub of group.parallel) {
+      const m = this.pickModel(sub, undefined, !!row.auto);
+      if (!m) {
+        if (this.waitForQuota(wfId, i, sub, !!row.auto)) return;
+        throw new Error(`${stepLabel(sub)}: ni ${sub.model} ni su respaldo tienen cuota ahora.`);
+      }
+      models.push(m);
+    }
+
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', note: null, waitUntil: null });
+    const task = this.h.repo.taskRow(row.task_id)!;
+    const handoff = i === 0 && !opts.note ? undefined : await this.h.handoffFor(row.task_id);
+    const keys = group.parallel.map((_, b) => `${row.task_id}--p${i}-${b}`);
+    // Clean any leftover worktrees from a prior retry of this parallel step.
+    await this.h.cleanupWorktrees(keys);
+
+    const state: ParallelState = {
+      stepIndex: i,
+      expected: group.parallel.length,
+      keys,
+      runIds: [],
+      outcomes: new Map(),
+      launched: false,
+    };
+    this.parallelRuns.set(wfId, state);
+
+    try {
+      for (let b = 0; b < group.parallel.length; b++) {
+        const sub = group.parallel[b]!;
+        const model = models[b]!;
+        const ctx = this.contextFor(row, flow, i, b);
+        const intro = `Paso ${i + 1}/${flow.steps.length} (en paralelo ${b + 1}/${group.parallel.length}) del flujo «${flow.name}»: ${stepLabel(sub)}.${opts.note ? ` ${opts.note}` : ''}`;
+        const prompt = handoff
+          ? await this.h.handoffPrompt(row.task_id, handoff, intro)
+          : [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n');
+        const run = await this.h.startRun(row.task_id, { model, handoff, prompt, step: ctx, worktreeKey: keys[b] });
+        state.runIds.push(run.id);
+      }
+    } catch (err) {
+      this.parallelRuns.delete(wfId);
+      for (const id of state.runIds) await this.h.stopRun(id).catch(() => undefined);
+      await this.h.cleanupWorktrees(keys);
+      throw err;
+    }
+
+    state.launched = true;
+    this.h.emit({ t: 'workflow.step', taskId: row.task_id, module: task.module ?? '', step: i + 1, total: flow.steps.length, role: 'parallel' });
+    this.emitView(wfId);
+    if (state.outcomes.size >= state.expected) {
+      this.finishParallel(wfId, state);
+    }
+  }
+
+  private finishParallel(wfId: string, state: ParallelState): void {
+    if (state.closing) return;
+    state.closing = true;
+    this.parallelRuns.delete(wfId);
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row || row.status !== 'running' || row.step !== state.stepIndex) {
+      this.h.track(this.h.cleanupWorktrees(state.keys));
+      return;
+    }
+    const flow = this.def(row);
+    const i = state.stepIndex;
+    const step = flow.steps[i]!;
+    const failed = [...state.outcomes.values()].find((o) => !o.ok);
+    if (failed) {
+      this.h.track(
+        (async () => {
+          await this.h.cleanupWorktrees(state.keys);
+          if (!this.handleOnFail(wfId, row, flow, i, failed.error ?? 'sin detalle')) {
+            this.finish(wfId, 'failed', `${stepLabel(step)} falló: ${failed.error ?? 'sin detalle'}`);
+          }
+        })(),
+      );
+      return;
+    }
+
+    this.h.track(
+      (async () => {
+        const res = await this.h.mergeParallel(row.task_id, state.keys);
+        const latest = this.h.repo.workflowRun(wfId);
+        if (!latest || latest.status !== 'running' || latest.step !== i) return;
+        if (!res.ok) {
+          const note = `Los pasos en paralelo chocan en ${res.conflicts.join(', ')}.`;
+          this.finish(wfId, 'paused', note);
+          this.h.emit({ t: 'notice', tone: 'warn', message: `Flujo «${flow.name}» en pausa: ${note}` });
+          return;
+        }
+        if (i + 1 < flow.steps.length) {
+          await this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err)));
+        } else {
+          this.finish(wfId, 'done');
+          const task = this.h.repo.taskRow(row.task_id);
+          if (task && task.status !== 'done') {
+            this.h.repo.updateTask(row.task_id, { status: 'review' });
+            this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+          }
+        }
+      })(),
+    );
+  }
+
+  private async startArenaStep(wfId: string, i: number): Promise<void> {
+    const row = this.h.repo.workflowRun(wfId)!;
+    const flow = this.def(row);
+    const step = flow.steps[i] as FlowStep;
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', note: 'Arena: cuando terminen las propuestas, elige la ganadora.' });
+    const ctx = this.contextFor(row, flow, i);
+    const task = this.h.repo.taskRow(row.task_id)!;
+    const intro = `Paso ${i + 1}/${flow.steps.length} del flujo «${flow.name}»: Arena. Otros modelos resuelven este mismo paso en paralelo y el usuario elegirá la mejor propuesta.`;
+    const prompt =
+      i === 0
+        ? [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n')
+        : await this.h.handoffPrompt(row.task_id, await this.h.handoffFor(row.task_id), intro);
+    await this.h.startArena(row.task_id, step.models ?? (step.model ? [step.model] : []), { prompt, step: ctx, workflowRunId: wfId, stepIndex: i });
+    this.h.emit({ t: 'workflow.step', taskId: row.task_id, module: task.module ?? '', step: i + 1, total: flow.steps.length, role: step.role });
+    this.emitView(wfId);
+  }
+
+  /** The user picked the Arena winner: the flow goes on from its work. */
+  arenaPicked(wfId: string, i: number): void {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row || row.status !== 'running' || row.step !== i) return;
+    const flow = this.def(row);
+    this.h.repo.updateWorkflowRun(wfId, { note: null });
+    if (i + 1 < flow.steps.length) {
+      this.h.track(this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err))));
+    } else {
+      this.finish(wfId, 'done');
+    }
+  }
+
+  private finish(wfId: string, status: 'done' | 'failed' | 'cancelled' | 'paused', note?: string): void {
+    const row = this.h.repo.workflowRun(wfId)!;
+    this.h.repo.updateWorkflowRun(wfId, { status, note: note ?? null, ended: status !== 'paused' });
+    if (status === 'done') {
+      const task = this.h.repo.taskRow(row.task_id);
+      this.h.emit({ t: 'workflow.finished', id: wfId, taskId: row.task_id, module: task?.module ?? '', slug: row.slug });
+    }
+    if (status !== 'done' && !this.h.isRunning(row.task_id)) {
+      this.h.repo.updateTask(row.task_id, { status: 'todo' });
+      this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+    }
+    this.emitView(wfId);
+  }
+
+  async pause(taskId: string, note = 'En pausa por el usuario.'): Promise<void> {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row || row.status !== 'running') return;
+    // Status first: the cancelled runs then read as a pause, not a failure.
+    this.h.repo.updateWorkflowRun(row.id, { status: 'paused', note });
+    const par = this.parallelRuns.get(row.id);
+    this.parallelRuns.delete(row.id);
+    for (const runId of this.h.activeRunIds(taskId)) await this.h.stopRun(runId);
+    if (par) await this.h.cleanupWorktrees(par.keys);
+    // The run may have finished the last step meanwhile (the flow is then done).
+    if (this.h.repo.workflowRun(row.id)?.status !== 'paused') return this.emitView(row.id);
+    this.finish(row.id, 'paused', note);
+  }
+
+  /**
+   * Canvas, live view: one more step on a flow run. A running or paused flow
+   * runs it when its turn comes; a finished one starts it right away, from the
+   * last step's handoff, in the same worktree.
+   */
+  async addStep(wfId: string, raw: unknown, at?: number): Promise<void> {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row) throw new Error('Ese flujo ya no existe.');
+    const parsed = StepSchema.safeParse(raw);
+    if (!parsed.success) throw new Error(`Paso no válido: ${parsed.error.issues[0]?.message ?? 'revisa sus datos'}.`);
+    const step = parsed.data;
+    if (step.role === 'arena') throw new Error('Un paso Arena se añade desde el editor de flujos.');
+    if (step.model && !this.h.hasModel(step.model)) throw new Error(`Paso no válido: modelo desconocido «${step.model}».`);
+    if (step.fallback && !this.h.hasModel(step.fallback)) throw new Error(`Paso no válido: respaldo desconocido «${step.fallback}».`);
+    if (row.status === 'failed' || row.status === 'cancelled') throw new Error('Este flujo terminó sin completarse: aplícalo de nuevo a la tarea.');
+    const task = this.h.repo.taskRow(row.task_id);
+    if (!task) throw new Error('La tarea de este flujo ya no existe.');
+    const flow = this.def(row);
+    if (flow.steps.length >= 12) throw new Error('Un flujo admite como máximo 12 pasos.');
+    const finished = row.status === 'done';
+    if (finished) {
+      if (task.status === 'done') throw new Error('La tarea ya se fusionó: crea una nueva para seguir.');
+      if (this.h.isRunning(row.task_id)) throw new Error('La tarea tiene una ejecución en curso.');
+      const other = this.h.repo.openWorkflowFor(row.task_id);
+      if (other && other.id !== wfId) throw new Error('La tarea ya tiene otro flujo en marcha.');
+    }
+    // Only pending positions: after the step running now (or after all, if finished).
+    const first = finished ? flow.steps.length : row.step + 1;
+    const index = Math.min(Math.max(at ?? flow.steps.length, first), flow.steps.length);
+    flow.steps.splice(index, 0, step);
+    this.h.repo.updateWorkflowDef(wfId, flow);
+    if (!finished) return this.emitView(wfId);
+    if (step.role !== 'approval') {
+      this.h.repo.updateTask(row.task_id, { status: 'running' });
+      this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+    }
+    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: ${stepLabel(step)} añadido; arranca ahora.` });
+    await this.startStep(wfId, index, { note: 'Paso añadido después de terminar el flujo: continúa sobre el trabajo ya hecho.' }).catch((err) => {
+      this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
+      throw err;
+    });
+  }
+
+  /** Canvas, live view: drop a step that hasn't started yet. */
+  removeStep(wfId: string, index: number): void {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row) throw new Error('Ese flujo ya no existe.');
+    const flow = this.def(row);
+    const started = row.status === 'done' || row.status === 'failed' || row.status === 'cancelled' || index <= row.step;
+    if (started || index >= flow.steps.length) throw new Error('Solo se pueden quitar pasos que aún no empezaron.');
+    flow.steps.splice(index, 1);
+    this.h.repo.updateWorkflowDef(wfId, flow);
+    this.emitView(wfId);
+  }
+
+  async resume(taskId: string): Promise<void> {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row || row.status !== 'paused') throw new Error('La tarea no tiene un flujo en pausa.');
+    if (this.h.isRunning(taskId)) throw new Error('La tarea ya tiene una ejecución en curso.');
+    const budgetStop = typeof row.note === 'string' && row.note.startsWith('Presupuesto');
+    const flow = this.def(row);
+    if (this.isWaitingApproval(row, flow)) throw new Error('Este paso espera tu aprobación: aprueba o pide cambios.');
+    if (budgetStop) {
+      // +50 % of the original budget on top of what's already spent, at least +50 % of the limit.
+      const spent = this.h.repo.workflowStepRuns(row.id).reduce((a, r) => a + r.tokens, 0);
+      const base = flow.budget?.tokens;
+      const needed = base ? spent / base - 1 + BOOST_STEP : 0;
+      this.h.repo.updateWorkflowRun(row.id, { boost: Math.max((row.boost ?? 0) + BOOST_STEP, needed) });
+    }
+    const last = this.h.repo.workflowStepRuns(row.id).filter((r) => r.step === row.step).at(-1);
+    const model = last && this.h.routing.hasQuota(this.h.modelRef(last.model).provider, { auto: !!row.auto }) ? last.model : undefined;
+    const note = budgetStop ? 'Se reanuda con 50 % más de presupuesto.' : 'Se reanuda tras una pausa.';
+    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}» reanudado.${budgetStop ? ' Presupuesto +50 %.' : ''}` });
+    await this.startStep(row.id, row.step, { model, note: `${note} Continúa donde quedó.` });
+  }
+
+  async approve(wfId: string, note?: string): Promise<void> {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row) throw new Error('Ese flujo ya no existe.');
+    const flow = this.def(row);
+    if (!this.isWaitingApproval(row, flow)) throw new Error('Este flujo no está esperando aprobación.');
+    if (this.h.isRunning(row.task_id)) throw new Error('La tarea tiene una ejecución en curso.');
+    const next = row.step + 1;
+    if (next < flow.steps.length) {
+      const nextStep = flow.steps[next]!;
+      if (isParallelStep(nextStep) || nextStep.role !== 'approval') {
+        this.h.repo.updateTask(row.task_id, { status: 'running' });
+        this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+      }
+      this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: aprobado; sigue con ${stepLabel(nextStep)}.` });
+      await this.startStep(wfId, next, { note: note?.trim() ? `Nota de aprobación: ${note.trim()}` : undefined }).catch((err) => {
+        this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
+        throw err;
+      });
+      return;
+    }
+    this.finish(wfId, 'done');
+  }
+
+  async reject(wfId: string, note: string): Promise<void> {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row) throw new Error('Ese flujo ya no existe.');
+    const flow = this.def(row);
+    if (!this.isWaitingApproval(row, flow)) throw new Error('Este flujo no está esperando aprobación.');
+    if (!note?.trim()) throw new Error('Indica qué cambios hacen falta.');
+    if (this.h.isRunning(row.task_id)) throw new Error('La tarea tiene una ejecución en curso.');
+    let prev = row.step - 1;
+    while (prev >= 0) {
+      const candidate = flow.steps[prev];
+      if (candidate && (isParallelStep(candidate) || candidate.role !== 'approval')) break;
+      prev--;
+    }
+    if (prev < 0) throw new Error('No hay un paso anterior al que volver.');
+    this.h.repo.updateTask(row.task_id, { status: 'running' });
+    this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: se piden cambios; vuelve a ${stepLabel(flow.steps[prev]!)}.` });
+    await this.startStep(wfId, prev, { note: `Cambios pedidos en la aprobación: ${note.trim()}` }).catch((err) => {
+      this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
+      throw err;
+    });
+  }
+
+  async cancel(taskId: string): Promise<void> {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row) return;
+    this.h.repo.updateWorkflowRun(row.id, { status: 'cancelled' });
+    const par = this.parallelRuns.get(row.id);
+    this.parallelRuns.delete(row.id);
+    for (const runId of this.h.activeRunIds(taskId)) await this.h.stopRun(runId);
+    if (par) await this.h.cleanupWorktrees(par.keys);
+    this.finish(row.id, 'cancelled', 'Cancelado por el usuario.');
+  }
+
+  /** Applies step.onFail if configured; returns true if the flow retries or pauses, false if no onFail applies. */
+  private handleOnFail(wfId: string, row: Record<string, any>, flow: Flow, i: number, reason: string): boolean {
+    const step = flow.steps[i]!;
+    if (!step.onFail) return false;
+    const target = resolveGoto(flow.steps, i, step.onFail.goto);
+    if (target === undefined) return false;
+    const attempts = parseAttempts(row.attempts);
+    const used = attempts[String(i)] ?? 0;
+    if (used < step.onFail.max) {
+      attempts[String(i)] = used + 1;
+      this.h.repo.updateWorkflowRun(wfId, { attempts });
+      this.h.emit({
+        t: 'notice',
+        tone: 'warn',
+        message: `${stepLabel(step)} falló (${reason}); vuelve a ${stepLabel(flow.steps[target]!)} (intento ${used + 1}/${step.onFail.max}).`,
+      });
+      this.h.track(
+        this.startStep(wfId, target, {
+          note: `Reintento tras fallo en ${stepLabel(step)} (intento ${used + 1}/${step.onFail.max}): ${reason}. Revisa el traspaso y corrige el problema.`,
+        }).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err))),
+      );
+      return true;
+    }
+    const times = step.onFail.max === 1 ? '1 vez' : `${step.onFail.max} veces`;
+    this.finish(wfId, 'paused', `${stepLabel(step)} falló ${times}: revisa.`);
+    this.h.emit({ t: 'notice', tone: 'warn', message: `Flujo «${flow.name}» en pausa: ${stepLabel(step)} falló ${times}.` });
+    return true;
+  }
+
+  // ── Hooks from the run pump ────────────────────────────────────────────────
+
+  /** Whether the user-configured project test command should run after this step (Fase 7.3). */
+  shouldRunTests(runId: string, changedFiles: boolean): boolean {
+    const runRow = this.h.repo.runRow(runId);
+    const wfId: string | undefined = runRow?.workflow_run_id ?? undefined;
+    if (!wfId) return false;
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row || row.status !== 'running') return false;
+    const flow = this.def(row);
+    if (runRow!.role === 'tester') return true;
+    return !!flow.options.runTests && changedFiles;
+  }
+
+  /**
+   * Called when a run ends. Returns true when the flow continues (another run
+   * starts right away), so the task stays "En curso".
+   */
+  onRunFinished(run: Run, outcome: Outcome): boolean {
+    const runRow = this.h.repo.runRow(run.id);
+    const wfId: string | undefined = runRow?.workflow_run_id ?? undefined;
+    if (!wfId) return false;
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row) return false;
+    const flow = this.def(row);
+    const i: number = runRow!.step_index;
+
+    // Parallel step branch: wait until all branches finish, then merge and advance.
+    const par = this.parallelRuns.get(wfId);
+    if (par && par.stepIndex === i) {
+      if (row.status !== 'running' || outcome.cancelled) return false;
+      par.outcomes.set(run.id, outcome);
+      this.emitView(wfId);
+      if (par.launched && par.outcomes.size >= par.expected) {
+        this.finishParallel(wfId, par);
+      }
+      // Keep task 'running' while sibling branches or worktree merge run.
+      return true;
+    }
+
+    // Paused (budget, user) while the step was finishing well: resume goes to the next step.
+    if (row.status === 'paused' && outcome.ok && i === row.step) {
+      if (i + 1 < flow.steps.length) this.h.repo.updateWorkflowRun(wfId, { step: i + 1 });
+      else this.finish(wfId, 'done');
+      return false;
+    }
+    // Paused, cancelled or handed to another model: someone else already decided.
+    if (row.status !== 'running' || outcome.cancelled) return false;
+    if (i !== row.step) return false;
+
+    if (outcome.ok) {
+      if (i + 1 < flow.steps.length) {
+        const nextItem = flow.steps[i + 1];
+        const nextIsApproval = !!nextItem && !isParallelStep(nextItem) && nextItem.role === 'approval';
+        this.h.track(this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err))));
+        return !nextIsApproval;
+      }
+      this.finish(wfId, 'done');
+      return false;
+    }
+    // Out of quota: the provider-switch flow (with its notice) takes over.
+    if (outcome.quotaExhausted) return true;
+    // Per-step fallback (SPEC §8.5): one retry on the fallback model (skipped for explicit report_step_result failures).
+    const step = flow.steps[i]!;
+    if (!isParallelStep(step) && !outcome.reportedFailure) {
+      const tried = new Set(this.h.repo.workflowStepRuns(wfId).filter((r) => r.step === i).map((r) => r.model));
+      const fallback = step.fallback && !tried.has(step.fallback) ? this.pickModel({ ...step, model: step.fallback, fallback: undefined }) : undefined;
+      if (fallback) {
+        this.h.emit({ t: 'notice', tone: 'warn', message: `${stepLabel(step)} falló con ${run.model.label}; sigue con su respaldo ${this.h.modelRef(fallback).label}.` });
+        this.h.track(
+          this.startStep(wfId, i, { model: fallback, note: `El modelo anterior falló (${outcome.error ?? 'sin detalle'}). Continúa el paso.` }).catch((err) =>
+            this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err)),
+          ),
+        );
+        return true;
+      }
+    }
+    // Conditional retry (Fase 6.3): jump back to an earlier step up to onFail.max times.
+    if (this.handleOnFail(wfId, row, flow, i, outcome.error ?? 'sin detalle')) {
+      return this.h.repo.workflowRun(wfId)?.status === 'running';
+    }
+    this.finish(wfId, 'failed', `${stepLabel(step)} falló: ${outcome.error ?? 'sin detalle'}`);
+    return false;
+  }
+
+  /** The switch found nowhere to go: the flow can't continue now. */
+  onStuck(taskId: string, reason: string): void {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row || row.status !== 'running' || this.h.isRunning(taskId)) return;
+    this.finish(row.id, 'paused', `Sin cuota: ${reason}`);
+  }
+
+  /** Budgets (SPEC §8.5): alert at 80 %; at 100 % pause or switch to the fallback. */
+  onUsage(run: Run): void {
+    // Arena contenders count towards the flow's tokens but are never switched or paused one by one.
+    if (run.arenaId) return;
+    const runRow = this.h.repo.runRow(run.id);
+    const wfId: string | undefined = runRow?.workflow_run_id ?? undefined;
+    if (!wfId) return;
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row || row.status !== 'running') return;
+    const flow = this.def(row);
+    const i: number = runRow!.step_index;
+    const step = flow.steps[i];
+    if (!step) return;
+    const boost = row.boost ?? 0;
+    const runs = this.h.repo.workflowStepRuns(wfId);
+    const stepTokens = runs.filter((r) => r.step === i).reduce((a, r) => a + r.tokens, 0);
+    const flowTokens = runs.reduce((a, r) => a + r.tokens, 0);
+    const stepMax = isParallelStep(step) ? undefined : step.maxTokens;
+    const stepFallback = isParallelStep(step) ? undefined : step.fallback;
+    const checks = [
+      { scope: `paso ${i + 1}`, used: stepTokens, limit: stepMax && stepMax * (1 + boost) },
+      { scope: 'flujo', used: flowTokens, limit: flow.budget && flow.budget.tokens * (1 + boost) },
+    ];
+    let changed = false;
+    for (const c of checks) {
+      const level = budgetLevel(c.used, c.limit);
+      if (level === 'ok') continue;
+      const key = `${wfId}:${c.scope}:${boost}:${level}`;
+      if (this.alerted.has(key)) continue;
+      this.alerted.add(key);
+      changed = true;
+      const pct = Math.round((c.used / c.limit!) * 100);
+      if (level === 'warn') {
+        this.h.emit({ t: 'notice', tone: 'warn', message: `«${flow.name}» · ${c.scope} al ${pct} % de su presupuesto (${fmt(c.used)} de ${fmt(c.limit!)} tokens).` });
+        continue;
+      }
+      const useFallback =
+        c.scope !== 'flujo' && flow.budget?.onExceed === 'fallback' && stepFallback && run.model.model !== stepFallback && this.h.routing.hasQuota(this.h.modelRef(stepFallback).provider);
+      if (useFallback) {
+        this.h.repo.updateWorkflowRun(wfId, { boost: boost + BOOST_STEP });
+        this.h.emit({ t: 'notice', tone: 'warn', message: `«${flow.name}» · ${c.scope} llegó a su presupuesto: sigue con el respaldo ${this.h.modelRef(stepFallback).label}.` });
+        this.h.track(this.switchStepModel(wfId, i, stepFallback, `Presupuesto del paso agotado con ${run.model.label}. Termina el paso de forma concisa.`));
+      } else {
+        const note = `Presupuesto del ${c.scope} agotado (${fmt(c.used)} de ${fmt(c.limit!)} tokens).`;
+        this.h.emit({ t: 'notice', tone: 'warn', message: `«${flow.name}» en pausa: ${note} Puedes reanudarlo con 50 % más.` });
+        this.h.track(this.pause(row.task_id, note));
+      }
+      break;
+    }
+    if (changed) this.emitView(wfId);
+  }
+
+  private async switchStepModel(wfId: string, i: number, model: string, note: string): Promise<void> {
+    const row = this.h.repo.workflowRun(wfId)!;
+    // Mark paused while stopping, so the cancelled run isn't read as the step ending.
+    this.h.repo.updateWorkflowRun(wfId, { status: 'paused' });
+    const runId = this.h.activeRunId(row.task_id);
+    if (runId) await this.h.stopRun(runId);
+    const now = this.h.repo.workflowRun(wfId)!;
+    if (now.status === 'done') return;
+    // The step ended on its own meanwhile: carry on with the next one.
+    if (now.step !== i) return this.startStep(wfId, now.step);
+    await this.startStep(wfId, i, { model, note });
+  }
+
+  // ── Triggers (SPEC §9.3) ───────────────────────────────────────────────────
+
+  /** task_level_gte: a classified task that nobody started yet gets the matching flow. */
+  autoApply(taskId: string, level: number): void {
+    const task = this.h.repo.taskRow(taskId);
+    if (!task || task.status !== 'todo' || this.h.isRunning(taskId) || this.h.repo.openWorkflowFor(taskId)) return;
+    if (this.h.repo.lastRun(taskId)) return;
+    const match = flowForLevel(this.h.library.valid(), level);
+    if (!match) return;
+    this.h.emit({ t: 'notice', tone: 'info', message: `Tarea de nivel ${level}: se aplica el flujo «${match.flow.name}» automáticamente.` });
+    this.h.track(this.apply(taskId, match.slug, { auto: true }));
+  }
+
+  /** schedule: create the task and run the flow on it. */
+  onSchedule(entry: LoadedFlow): void {
+    if (entry.flow.trigger.type !== 'schedule') return;
+    const task = this.h.createTask(entry.flow.trigger.task, `Creada por el flujo programado «${entry.flow.name}».`, { skipTriggers: true });
+    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo programado «${entry.flow.name}»: nueva tarea en marcha.` });
+    this.h.track(this.apply(task.id, entry.slug, { auto: true }));
+  }
+
+  // ── Generation (SPEC §9.2, path 1) ─────────────────────────────────────────
+
+  async generate(
+    description: string,
+    models: { id: string; label: string }[],
+    extra?: { suggestedCommands?: string[]; source?: string },
+  ): Promise<void> {
+    const known = new Set(models.map((m) => m.id));
+    const answer = await this.h.routing.structured(generatePrompt(description, models), GENERATE_SCHEMA, (out) => {
+      const r = validateFlow(extractFlowObject(out), known);
+      return r.ok ? r : undefined;
+    });
+    if (!answer) throw new Error('No pude generar un flujo válido con los modelos baratos disponibles. Prueba a describirlo de otra forma o ármalo a mano.');
+    const { value, usage, model } = answer;
+    if (usage) this.h.repo.insertUsage({ runId: '', taskId: '', model, ...usage });
+    if (!value.ok) return;
+    this.h.emit({
+      t: 'flow.generated',
+      yaml: flowToYaml(value.flow),
+      model: model.label,
+      warnings: value.warnings.map((w) => `${w.path}: ${w.message}`),
+      ...(extra?.suggestedCommands?.length ? { suggestedCommands: extra.suggestedCommands } : {}),
+      ...(extra?.source ? { source: extra.source } : {}),
+    });
+  }
+}
+
+function fmt(n: number): string {
+  return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
+}
+
+/** "a las 14:30", "mañana a las 9:00", "el lunes a las 9:00". */
+export function whenText(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(d) - day(now)) / 86_400_000);
+  if (days <= 0) return `a las ${time}`;
+  if (days === 1) return `mañana a las ${time}`;
+  return `el ${d.toLocaleDateString('es', { weekday: 'long' })} a las ${time}`;
+}

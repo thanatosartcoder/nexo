@@ -1,0 +1,11 @@
+node_modules
+dist
+.turbo
+target
+.hub/worktrees
+.DS_Store
+*.log
+.hub/models
+.hub/*.sqlite*
+.hub/runs
+apps/desktop/src-tauri/resources/core

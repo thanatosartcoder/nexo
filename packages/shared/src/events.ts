@@ -1,0 +1,235 @@
+import type {
+  WorktreeView,
+  SimilarWork,
+  WeeklyReport,
+  ArenaView,
+  Building,
+  CityBreadcrumb,
+  CityImpact,
+  CliToolStatus,
+  DocCandidate,
+  DoctorFixAction,
+  DoctorReport,
+  FileDiff,
+  GameView,
+  CityRoad,
+  FlowEntry,
+  TaskDiff,
+  HubSettings,
+  ImportedTicket,
+  LanguageSlice,
+  MemoryEntry,
+  MemorySource,
+  ModelPrice,
+  ModelRef,
+  PermissionRequest,
+  PrDetail,
+  PrPanelError,
+  PrStateFilter,
+  PrSummary,
+  QuotaForecast,
+  QuotaWindow,
+  RepoRef,
+  Role,
+  Run,
+  Snapshot,
+  Task,
+  Usage,
+  WorkflowView,
+  WorkspaceProfile,
+} from './types';
+
+/** Events from core to UI (SPEC §14, plus snapshot/task.updated/workflow.updated for state sync). */
+export type HubEvent =
+  | { t: 'snapshot'; snapshot: Snapshot }
+  | { t: 'task.created'; task: Task }
+  | { t: 'task.updated'; task: Task }
+  | { t: 'task.classified'; taskId: string; level: number; reasons: string[] }
+  | { t: 'run.started'; run: Run }
+  | { t: 'run.updated'; run: Run }
+  | { t: 'run.output'; runId: string; chunk: string }
+  | { t: 'run.backlog'; runId: string; chunks: string[] }
+  | { t: 'run.file_changed'; runId: string; path: string; module: string }
+  | { t: 'run.usage'; runId: string; usage: Usage }
+  | { t: 'run.finished'; runId: string; ok: boolean; underBudget: boolean }
+  | { t: 'quota.updated'; window: QuotaWindow }
+  | { t: 'forecast.updated'; forecasts: QuotaForecast[] }
+  | { t: 'worktrees.listed'; worktrees: WorktreeView[] }
+  | { t: 'memory.listed'; entries: MemoryEntry[]; contextMd: string; query?: string }
+  | { t: 'memory.docs'; candidates: DocCandidate[] }
+  | { t: 'task.similar'; taskId: string; matches: SimilarWork[] }
+  | { t: 'report.ready'; report: WeeklyReport }
+  | { t: 'settings.updated'; settings: HubSettings; prices: ModelPrice[]; models?: ModelRef[] }
+  | {
+      t: 'switch.proposed';
+      taskId: string;
+      from: ModelRef;
+      to: ModelRef;
+      reason: string;
+      /** ISO time at which the switch happens if nobody answers. */
+      autoAt: string;
+    }
+  | { t: 'switch.confirmed' | 'switch.cancelled' | 'switch.undone'; taskId: string }
+  | { t: 'handoff.written'; taskId: string; handoffId: string }
+  | { t: 'workflow.step'; taskId: string; module: string; step: number; total: number; role: Role }
+  | { t: 'workflow.updated'; workflow: WorkflowView }
+  | { t: 'workflow.finished'; id: string; taskId: string; module: string; slug: string }
+  | {
+      t: 'city.updated';
+      scope?: string[];
+      breadcrumbs?: CityBreadcrumb[];
+      buildings: Building[];
+      roads?: CityRoad[];
+      customized?: boolean;
+      repoLanguages?: LanguageSlice[];
+    }
+  | { t: 'city.impact'; impact?: CityImpact }
+  | { t: 'game.updated'; game: GameView }
+  | { t: 'arena.updated'; arena: ArenaView }
+  | { t: 'arena.diff'; arenaId: string; runId: string; diff: TaskDiff }
+  /** A reward to celebrate: "+120 XP" over the building, achievement unlocked. */
+  | { t: 'game.reward'; amount: number; label: string; module?: string; achievement?: { id: string; name: string; cosmetic: string } }
+  | { t: 'xp.gained'; amount: number; reason: string }
+  | { t: 'achievement.unlocked'; id: string }
+  | { t: 'flows.updated'; flows: FlowEntry[] }
+  | { t: 'flow.generated'; yaml: string; model: string; warnings: string[]; suggestedCommands?: string[]; source?: string }
+  | { t: 'permission.requested'; request: PermissionRequest }
+  | { t: 'permission.resolved'; requestId: string; decision: 'once' | 'always' | 'deny' }
+  | { t: 'ticket.imported'; input: string; ticket?: ImportedTicket; error?: string }
+  | { t: 'shell.opened'; taskId: string; cwd: string; shell: string }
+  | { t: 'shell.output'; taskId: string; data: string }
+  | { t: 'shell.closed'; taskId: string; code?: number }
+  | { t: 'workspace.profiles'; profiles: WorkspaceProfile[]; repos: RepoRef[] }
+  | { t: 'task.diff'; diff: TaskDiff }
+  | { t: 'git.branches'; current?: string; branches: string[] }
+  | { t: 'cli.status'; tools: CliToolStatus[] }
+  /** System & workspace diagnostic report (Plan 4, Fase 14.3). */
+  | { t: 'doctor.report'; report: DoctorReport }
+  | {
+      t: 'pr.listed';
+      state: PrStateFilter;
+      prs: PrSummary[];
+      viewerLogin?: string;
+      updatedAt: string;
+      pollingMs?: number;
+      error?: PrPanelError;
+    }
+  | { t: 'pr.detailed'; detail: PrDetail; updatedAt: string }
+  | { t: 'pr.detailError'; number: number; message: string }
+  | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string }
+  | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string }
+  | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; message: string; url?: string }
+  /** Non-error information for a toast (budget alerts, automatic triggers). */
+  | { t: 'notice'; message: string; tone: 'info' | 'warn' }
+  | { t: 'error'; message: string };
+
+/** Commands from UI to core. */
+export type HubCommand =
+  | { c: 'hello' }
+  | { c: 'switch.confirm'; taskId: string }
+  | { c: 'switch.cancel'; taskId: string }
+  | { c: 'switch.undo'; taskId: string }
+  | { c: 'task.create'; title: string; description?: string; model?: string; baseBranch?: string; repoPath?: string }
+  | { c: 'run.start'; taskId: string; model?: string; prompt?: string; /** Start from this similar task's handoff. */ reuseFrom?: string }
+  | { c: 'task.similar'; taskId: string }
+  | { c: 'report.get'; days?: 7 | 30 }
+  /** Run the task by itself when its model has quota again (or stop waiting). */
+  | { c: 'run.queue'; taskId: string; queued: boolean }
+  /** Kanban moves, title/description/baseBranch edits and manual model choice; model null = back to the router. */
+  | { c: 'task.update'; taskId: string; status?: Task['status']; model?: string | null; title?: string; description?: string | null; baseBranch?: string | null }
+  | { c: 'settings.update'; patch: Partial<HubSettings> }
+  | { c: 'price.update'; price: ModelPrice }
+  | { c: 'run.cancel'; runId: string }
+  | { c: 'run.backlog'; runId: string }
+  /** "Pasar la posta": hand the task to another model with a handoff (SPEC §6.3). */
+  | { c: 'handoff.pass'; taskId: string; toModel: string; note?: string }
+  /** Flows (SPEC §9): save validates and writes .hub/flujos/<slug>.yaml. */
+  | { c: 'flow.save'; yaml: string; previousSlug?: string }
+  | { c: 'flow.delete'; slug: string }
+  | { c: 'flow.generate'; description: string }
+  /** Generate a flow YAML + suggested safe commands by reading CLAUDE.md / repo conventions (Plan 4, Fase 11.3). */
+  | { c: 'flow.generateFromRepo' }
+  /** Answer a live interactive command permission request (Plan 4, Fase 11.1). */
+  | { c: 'permission.respond'; requestId: string; decision: 'once' | 'always' | 'deny' }
+  /** Import title, description, checklist & suggested base branch from Jira, GitHub Issues or Linear (Plan 4, Fase 11.4). */
+  | { c: 'ticket.import'; input: string }
+  /** Interactive shell PTY bound to a task's worktree (Plan 4, Fase 12.2). */
+  | { c: 'shell.open'; taskId: string; cols?: number; rows?: number }
+  | { c: 'shell.input'; taskId: string; data: string }
+  | { c: 'shell.resize'; taskId: string; cols: number; rows: number }
+  | { c: 'shell.close'; taskId: string }
+  | { c: 'flow.apply'; taskId: string; slug: string }
+  | { c: 'workflow.pause'; taskId: string }
+  /** Resume after a pause; after a budget stop the limit grows by 50 %. */
+  | { c: 'workflow.resume'; taskId: string }
+  | { c: 'workflow.cancel'; taskId: string }
+  /** Human approval step (Fase 6.2): approve to continue, or reject with a note to repeat the previous step. */
+  | { c: 'workflow.approve'; workflowRunId: string; note?: string }
+  | { c: 'workflow.reject'; workflowRunId: string; note: string }
+  | { c: 'task.diff'; taskId: string }
+  | { c: 'game.claim'; goalId: string; week: string }
+  | { c: 'cosmetic.equip'; id: string; equipped: boolean }
+  | { c: 'city.enter'; scope: string[] }
+  | { c: 'city.relayout'; scope?: string[] }
+  /** Ask a cheap model to group the repo's folder tree (or a building's interior) into clean modules and save `.hub/city.json`. */
+  | { c: 'city.organize'; scope?: string[] }
+  /** Drop custom/AI children for a building scope and return to automatic folder detection. */
+  | { c: 'city.resetScope'; scope: string[] }
+  /** Compute (or clear) Impact X-Ray for a task or git branch against the active city view (Plan 4, Fase 10.2). */
+  | { c: 'city.impact'; taskId?: string; branch?: string }
+  | { c: 'workflow.removeStep'; workflowRunId: string; index: number }
+  | { c: 'worktrees.list' }
+  | { c: 'worktrees.remove'; keys: string[] }
+  /** Context Hub explorer (Fase 8.1–8.3). */
+  | { c: 'memory.list'; source?: MemorySource; module?: string; paths?: string[]; days?: number }
+  | { c: 'memory.search'; query: string; source?: MemorySource; module?: string; paths?: string[]; days?: number }
+  | { c: 'memory.update'; source: 'decision' | 'note' | 'context'; ref: string; title?: string; body: string }
+  | { c: 'memory.createNote'; title: string; body: string; module?: string }
+  | { c: 'memory.delete'; source: MemorySource; ref: string }
+  | { c: 'memory.listDocs' }
+  | { c: 'memory.importDocs'; paths: string[] }
+  /** Canvas, live view: one more step on a flow run; it runs when its turn comes (now, if the flow had finished). */
+  | { c: 'workflow.addStep'; workflowRunId: string; step: { role: string; model?: string; name?: string; instructions?: string; message?: string }; at?: number }
+  | { c: 'arena.start'; taskId: string; models: string[] }
+  | { c: 'arena.pick'; arenaId: string; runId: string }
+  | { c: 'arena.cancel'; arenaId: string }
+  | { c: 'arena.diff'; arenaId: string; runId: string }
+  | { c: 'task.merge'; taskId: string }
+  /** Reverse-merges target into the worktree and launches an implementer agent to resolve conflicts (Fase 7.4). */
+  | { c: 'task.resolveConflicts'; taskId: string; model?: string }
+  | { c: 'task.discard'; taskId: string }
+  /** Multi-repo workspace commands (Plan 2, Fase 9.4, ADR-0022). */
+  | { c: 'workspace.addRepo'; path: string }
+  | { c: 'workspace.switchRepo'; path: string }
+  | { c: 'workspace.removeRepo'; path: string }
+  /** Workspace profiles grouping repositories (Plan 4, Fase 13.2). */
+  | {
+      c: 'workspace.saveProfile';
+      profile: { id?: string; name: string; color?: string; repos: string[]; allowedCommands?: string[]; favoriteFlows?: string[] };
+    }
+  | { c: 'workspace.deleteProfile'; profileId: string }
+  /** Refresh git branch list for the active repository. */
+  | { c: 'git.branches' }
+  /** Re-probe installed CLI tools and login state (SPEC §12.1 #7). */
+  | { c: 'cli.refresh' }
+  /** Run full Nexo Doctor diagnostics or apply a 1-click fix (Plan 4, Fase 14.3). */
+  | { c: 'doctor.run' }
+  | { c: 'doctor.fix'; action: DoctorFixAction }
+  /** Interactive GitHub PRs & CI panel (Plan 5, Fase 15). */
+  | { c: 'pr.list'; state?: PrStateFilter; force?: boolean }
+  | { c: 'pr.detail'; number: number; force?: boolean }
+  | { c: 'pr.diff'; number: number }
+  | { c: 'pr.checkLog'; number: number; runId: string; checkName?: string }
+  | { c: 'pr.watch'; active: boolean; state?: PrStateFilter; number?: number }
+  | { c: 'pr.comment'; number: number; body: string }
+  | { c: 'pr.review'; number: number; event: 'approve' | 'request_changes' | 'comment'; body?: string }
+  | { c: 'pr.merge'; number: number; method: 'squash' | 'merge' | 'rebase'; deleteBranch?: boolean }
+  | { c: 'pr.rerunCheck'; number: number; runId: string; failedOnly?: boolean }
+  | { c: 'pr.create'; title: string; body?: string; head: string; base?: string; draft?: boolean }
+  | { c: 'pr.checkoutTask'; number: number }
+  | { c: 'pr.fixCi'; number: number; runId?: string; checkName?: string; logExcerpt?: string }
+  | { c: 'pr.addressReview'; number: number; commentIds?: number[] }
+  /** Dev only: pretend a provider's 5 h quota reached pct. */
+  | { c: 'dev.simulateQuota'; provider: 'claude' | 'gemini'; pct: number };
+
+export type HubEventType = HubEvent['t'];

@@ -1,0 +1,101 @@
+/* Design tokens (PLAN §1.2). Values mirror src/tokens.ts; tokens.test.ts keeps them in sync. */
+@theme {
+  --color-bg-glow: #C9A47E;
+  --color-bg-top: #3A2B20;
+  --color-bg: #1C1511;
+  --color-bg-deep: #140F0C;
+  --color-panel-solid: #241B15;
+  --color-surface: #2C221B;
+  --color-surface-raised: #362A21;
+
+  --color-text: #F4EDE4;
+  --color-text-2: #CDBFAE;
+  --color-text-muted: #A8977F;
+
+  --color-gemini: #7DB38E;
+  --color-claude: #D9895B;
+  --color-blueprint: #7B9BD1;
+  --color-level-low: #7B9BD1;
+  --color-level-mid: #E3B25E;
+  --color-level-high: #E0795A;
+  --color-warning: #E3B25E;
+  --color-danger: #E0795A;
+  --color-gold: #EBC77A;
+  --color-cta: #F4EDE4;
+  --color-cta-text: #1C1511;
+
+  --bg-glow-rgb: 201 164 126;
+  --glass-rgb: 255 236 214;
+  --color-glass: rgb(var(--glass-rgb) / 0.05);
+  --color-glass-hover: rgb(var(--glass-rgb) / 0.08);
+  --color-line: rgb(var(--glass-rgb) / 0.10);
+  --color-line-strong: rgb(var(--glass-rgb) / 0.18);
+
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+
+  --radius-chip: 10px;
+  --radius-card: 16px;
+  --radius-canvas: 24px;
+
+  --shadow-float: 0 8px 32px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(var(--glass-rgb) / 0.06);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    /* Essence: atmospheric light from above falling into the chosen dark base theme. */
+    background:
+      radial-gradient(120% 70% at 50% -10%, rgb(var(--bg-glow-rgb) / 0.45), transparent 60%),
+      linear-gradient(180deg, var(--color-bg-top) 0%, var(--color-bg) 45%, var(--color-bg-deep) 100%);
+    background-attachment: fixed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-cta);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 150ms !important;
+    }
+  }
+}
+
+@layer components {
+  .glass {
+    background: var(--color-glass);
+    border: 1px solid var(--color-line);
+    box-shadow: var(--shadow-float);
+    backdrop-filter: blur(20px) saturate(120%);
+  }
+
+  @supports not (backdrop-filter: blur(1px)) {
+    .glass {
+      background: var(--color-panel-solid);
+    }
+  }
+
+  /* Small uppercase mono label (Essence "MARTIN · BRATISLAVA"). */
+  .label-mono {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+  }
+}

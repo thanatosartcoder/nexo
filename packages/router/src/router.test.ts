@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import type { ModelRef } from '@hub/shared';
+import {
+  DEFAULT_TABLE,
+  candidatesFor,
+  classifyHeuristic,
+  forecast,
+  hourlyRate,
+  parseClassification,
+  project,
+  quotaPenalty,
+  select,
+  shortReason,
+  type CandidateState,
+} from './index';
+
+const H = 3_600_000;
+const ref = (model: string): ModelRef => ({ provider: model.startsWith('gemini') ? 'gemini' : 'claude', model, label: model });
+
+describe('classifyHeuristic', () => {
+  it('scores keywords, critical modules, files and size', () => {
+    expect(classifyHeuristic({ title: 'Renombrar la variable usr a usuario' }).level).toBe(1);
+    expect(classifyHeuristic({ title: 'Agregar tests al formateador de fechas' }).level).toBe(2);
+    expect(classifyHeuristic({ title: 'Exportar reportes a CSV' })).toMatchObject({ level: 3, reasons: ['feature normal'] });
+    expect(classifyHeuristic({ title: 'Refactorizar el servicio de notificaciones' }).level).toBe(4);
+    const pay = classifyHeuristic({ title: 'Migrar la autenticación a JWT en pagos' });
+    expect(pay.level).toBe(5);
+    expect(pay.reasons).toContain('toca módulos críticos (pagos)');
+    const many = classifyHeuristic({ title: 'Ajustar a.ts', description: 'src/a/b.ts src/a/c.ts src/a/d.ts src/a/e.ts src/a/f.ts src/a/g.ts' });
+    expect(many.level).toBe(3);
+    expect(many.reasons).toContain('menciona 6 archivos');
+  });
+
+  it('ignores accents and respects configured critical modules', () => {
+    expect(classifyHeuristic({ title: 'MIGRACIÓN de la base' }).level).toBe(4);
+    expect(classifyHeuristic({ title: 'Ajustar estilos de facturas', criticalModules: ['facturas'] }).level).toBe(3);
+  });
+
+  it('caps the level at 5 and estimates tokens', () => {
+    const c = classifyHeuristic({ title: 'Reescribir auth desde cero', description: 'x'.repeat(1300) });
+    expect(c.level).toBe(5);
+    expect(c.estimatedTokens).toBe(350_000);
+  });
+});
+
+describe('parseClassification', () => {
+  it('accepts objects and JSON inside prose (agy)', () => {
+    expect(parseClassification({ level: 4, reasons: ['a', 'b', 'c', 'd'], estimatedTokens: 120000 })).toEqual({
+      level: 4,
+      reasons: ['a', 'b', 'c'],
+      estimatedTokens: 120000,
+      source: 'llm',
+    });
+    const prose = '```json\n{"complexity": 4}\n```\n{"estimatedTokens":100,"level":4.4,"reasons":["x"]}\n';
+    expect(parseClassification(prose)).toEqual({ level: 4, reasons: ['x'], estimatedTokens: 180_000, source: 'llm' });
+    expect(parseClassification('sin json')).toBeUndefined();
+    expect(parseClassification({ level: 'alto' })).toBeUndefined();
+  });
+});
+
+describe('hourlyRate / project', () => {
+  const now = 10 * H;
+  it('measures the slope of the last hour only', () => {
+    const samples = [
+      { at: now - 3 * H, usedPct: 0 },
+      { at: now - H, usedPct: 40 },
+      { at: now - 0.5 * H, usedPct: 50 },
+      { at: now, usedPct: 60 },
+    ];
+    expect(hourlyRate(samples, now)).toBeCloseTo(20);
+    expect(hourlyRate([{ at: now - 60_000, usedPct: 1 }, { at: now, usedPct: 9 }], now)).toBe(0);
+  });
+
+  it('measures after a reset inside the hour', () => {
+    const samples = [
+      { at: now - H, usedPct: 90 },
+      { at: now - 0.5 * H, usedPct: 2 },
+      { at: now, usedPct: 12 },
+    ];
+    expect(hourlyRate(samples, now)).toBeCloseTo(20);
+  });
+
+  it('finds when the window runs out and scales with effort', () => {
+    const samples = [{ at: now - H, usedPct: 40 }, { at: now, usedPct: 60 }];
+    const p = project({ usedPct: 60, resetsAt: now + 3 * H, now, samples });
+    // 40 % left at 20 %/h → 2 h, reset in 3 h → 60 min before.
+    expect(p.minutesBeforeReset).toBe(60);
+    expect(p.pctAtReset).toBeCloseTo(120);
+    const low = project({ usedPct: 60, resetsAt: now + 3 * H, now, samples, effort: 'low' });
+    expect(low.ratePerHour).toBeCloseTo(12);
+    expect(low.minutesBeforeReset).toBeUndefined();
+  });
+
+  it('checks whether the task fits', () => {
+    expect(project({ usedPct: 80, now, samples: [], taskPct: 15 }).taskFits).toBe(true);
+    expect(project({ usedPct: 80, now, samples: [], taskPct: 15, effort: 'high' }).taskFits).toBe(false);
+  });
+});
+
+describe('forecast', () => {
+  const now = 10 * H;
+  it('writes the SPEC §8.4 messages', () => {
+    const samples = [{ at: now - H, usedPct: 70 }, { at: now, usedPct: 82 }];
+    const f = forecast('5h', { usedPct: 82, resetsAt: now + 2 * H, now, samples, effort: 'high' }, 'Opus');
+    // 18 %/h at high effort → 100 % in 1 h; reset in 2 h.
+    expect(f[0]).toEqual({ text: 'Sesión · se agota 1 h antes del reinicio', tone: 'warn' });
+    expect(f[1]).toEqual({ text: 'Con esfuerzo bajo, Opus duraría hasta después del reinicio.', tone: 'ok' });
+    expect(forecast('7d', { usedPct: 100, now, samples: [] }, 'x')[0]!.tone).toBe('danger');
+  });
+});
+
+describe('select', () => {
+  const state = (model: string, used5h = 10, used7d = 10, extra: Partial<CandidateState> = {}): CandidateState => ({
+    model: ref(model),
+    used5h,
+    used7d,
+    ...extra,
+  });
+
+  it('uses the level row plus the default model as candidates', () => {
+    expect(candidatesFor(DEFAULT_TABLE, 1)).toEqual(['gemini-4-hydrogen', 'claude-haiku-5-5', 'gemini-4-neon', 'claude-sonnet-5-5']);
+    expect(candidatesFor(DEFAULT_TABLE, 3)).toEqual(['gemini-4-neon', 'claude-sonnet-5-5']);
+  });
+
+  it('prefers Neon for normal work and stronger models for hard work', () => {
+    const level3 = select({ level: 3, defaultModel: 'gemini-4-neon', candidates: candidatesFor(DEFAULT_TABLE, 3).map((m) => state(m)) });
+    expect(level3.chosen?.model).toBe('gemini-4-neon');
+    const level5 = select({ level: 5, defaultModel: 'gemini-4-neon', candidates: candidatesFor(DEFAULT_TABLE, 5).map((m) => state(m)) });
+    expect(['gemini-4-carbon', 'claude-opus-5-5']).toContain(level5.chosen?.model);
+  });
+
+  it('moves away from a provider with little quota left', () => {
+    const r = select({
+      level: 3,
+      defaultModel: 'gemini-4-neon',
+      candidates: [state('gemini-4-neon', 96), state('claude-sonnet-5-5', 20)],
+    });
+    expect(r.chosen?.model).toBe('claude-sonnet-5-5');
+    expect(r.ranked.find((x) => x.model.model === 'gemini-4-neon')?.discarded).toBe('sesión al 96 %');
+    // Heavily used (not exhausted) also loses against a fresh provider.
+    const r2 = select({ level: 3, defaultModel: 'gemini-4-neon', candidates: [state('gemini-4-neon', 88), state('claude-sonnet-5-5', 10)] });
+    expect(r2.chosen?.model).toBe('claude-sonnet-5-5');
+  });
+
+  it('drops candidates whose projection does not fit and respects overrides and exclusions', () => {
+    const r = select({
+      level: 3,
+      defaultModel: 'gemini-4-neon',
+      candidates: [state('gemini-4-neon', 10, 10, { projection: { ratePerHour: 0, taskFits: false } }), state('claude-sonnet-5-5')],
+    });
+    expect(r.chosen?.model).toBe('claude-sonnet-5-5');
+    expect(select({ level: 1, defaultModel: 'gemini-4-neon', manual: 'claude-opus-5-5', candidates: [state('claude-opus-5-5', 99)] }).chosen?.model).toBe('claude-opus-5-5');
+    expect(select({ level: 3, defaultModel: 'gemini-4-neon', exclude: ['gemini'], candidates: [state('gemini-4-neon'), state('claude-sonnet-5-5')] }).chosen?.model).toBe('claude-sonnet-5-5');
+    expect(select({ level: 3, defaultModel: 'x', candidates: [state('gemini-4-neon', 99)] }).chosen).toBeUndefined();
+  });
+
+  it('penalizes quota smoothly', () => {
+    expect(quotaPenalty(40, 50)).toBe(0);
+    expect(quotaPenalty(75, 0)).toBeCloseTo(0.15);
+    expect(quotaPenalty(100, 100)).toBeCloseTo(1);
+  });
+});
+
+describe('shortReason', () => {
+  it('keeps short tags as they are (lowercased first letter)', () => {
+    expect(shortReason('Toca autenticación')).toBe('toca autenticación');
+  });
+  it('cuts sentences to their first clause and to 40 chars on a word', () => {
+    expect(shortReason('Crea un archivo nuevo con una función simple, sin dependencias externas.')).toBe('crea un archivo nuevo con una función…');
+    expect(shortReason('Requiere entender el flujo completo de pagos y conciliación bancaria del sistema').length).toBeLessThanOrEqual(41);
+  });
+  it('applies to LLM classifications', () => {
+    const c = parseClassification({ level: 2, reasons: ['Es una tarea sencilla que solo requiere crear un archivo con una función.'], estimatedTokens: 20000 });
+    expect(c?.reasons[0]).toBe('es una tarea sencilla que solo requiere…');
+  });
+});

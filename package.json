@@ -1,0 +1,17 @@
+{
+  "name": "hub-ia",
+  "private": true,
+  "packageManager": "pnpm@11.1.2",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "app": "pnpm --filter @hub/context-hub build && pnpm --filter @hub/desktop tauri dev",
+    "fake-core": "pnpm --filter @hub/fake-core serve",
+    "core": "pnpm --filter @hub/context-hub build && pnpm --filter @hub/core dev --"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.14"
+  }
+}

@@ -1,0 +1,853 @@
+import { create } from 'zustand';
+import { parse } from 'yaml';
+import type { CoreStatus } from './core';
+import { emptyGame } from './game';
+import { notifySystem } from './notifications';
+import { emitShellEvent } from './shellBus';
+import { applyTheme, loadSavedTheme } from './theme';
+import { isThemeId } from '@hub/ui';
+import type {
+  ArenaView,
+  WorktreeView,
+  SimilarWork,
+  WeeklyReport,
+  Building,
+  CityBreadcrumb,
+  CityImpact,
+  CityRoad,
+  CliToolStatus,
+  DocCandidate,
+  DoctorReport,
+  FileDiff,
+  GameView,
+  FlowEntry,
+  TaskDiff,
+  HubCommand,
+  HubEvent,
+  HubSettings,
+  ImportedTicket,
+  LanguageSlice,
+  MemoryEntry,
+  ModelPrice,
+  ModelRef,
+  PermissionRequest,
+  PrDetail,
+  PrPanelError,
+  PrStateFilter,
+  PrSummary,
+  QuotaForecast,
+  PlayerState,
+  QuotaWindow,
+  RepoRef,
+  Run,
+  Task,
+  ThemeId,
+  WorkflowView,
+  WorkspaceProfile,
+} from '@hub/shared';
+
+/** Max output chunks kept per run in memory (the core keeps the full log). */
+const OUTPUT_CAP = 4000;
+
+export type Section =
+  | 'tasks'
+  | 'canvas'
+  | 'map'
+  | 'workflows'
+  | 'achievements'
+  | 'context'
+  | 'quotas'
+  | 'worktrees'
+  | 'prs'
+  | 'settings';
+
+export interface SwitchProposal {
+  taskId: string;
+  from: ModelRef;
+  to: ModelRef;
+  reason: string;
+  autoAt: number;
+}
+
+export interface Toast {
+  id: number;
+  kind: 'xp' | 'undo' | 'info' | 'warn' | 'error';
+  text: string;
+  taskId?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+interface HubState {
+  connected: 'connecting' | 'ws' | 'in-process';
+  /** Desktop app only: orchestrator process status from the Tauri shell. */
+  core?: CoreStatus;
+  mode: 'live' | 'simulated';
+  projectName: string;
+  repoPath?: string;
+  /** Open repositories in the Workspace (Fase 9.4). */
+  repos: RepoRef[];
+  /** Workspace profiles grouping repositories (Fase 13.2). */
+  profiles: WorkspaceProfile[];
+  currentBranch?: string;
+  branches: string[];
+  cliTools: CliToolStatus[];
+  detectedTestCommand?: string;
+  defaultModel?: ModelRef;
+  models: ModelRef[];
+  /** Every OpenCode model, for Ajustes (ADR-0014). */
+  opencodeCatalog: ModelRef[];
+  runs: Run[];
+  /** Live output per run id. */
+  output: Record<string, string[]>;
+  /** Task whose detail drawer is open. */
+  openTaskId?: string;
+  tasks: Task[];
+  buildings: Building[];
+  roads: CityRoad[];
+  /** GitHub-style language breakdown for the entire active repository (Plan 4, Fase 10.1). */
+  repoLanguages: LanguageSlice[];
+  /** Active Impact X-Ray overlay (Plan 4, Fase 10.2). */
+  cityImpact?: CityImpact;
+  /** Plan 3 (City Drill-Down): active path inside buildings; [] = root city. */
+  cityScope: string[];
+  cityBreadcrumbs: CityBreadcrumb[];
+  cityCustomized: boolean;
+  quotas: QuotaWindow[];
+  workflow?: WorkflowView;
+  player: PlayerState;
+  /** Fase 4: XP, achievements, goals and cosmetics. */
+  game: GameView;
+  /** "+120 XP" bubbles over buildings, removed after the animation. */
+  celebrations: Celebration[];
+  /** Live core only (Fase 2). */
+  settings?: HubSettings;
+  prices: ModelPrice[];
+  forecasts: QuotaForecast[];
+  /** Fase 3: flow library, flow executions and the editor draft. */
+  flows: FlowEntry[];
+  workflows: WorkflowView[];
+  draft?: FlowDraft;
+  /** Pending live command permission approvals (Plan 4, Fase 11.1). */
+  pendingPermissions: PermissionRequest[];
+  /** Safe commands suggested by "Generar flujo desde CLAUDE.md" (Plan 4, Fase 11.3). */
+  suggestedCommands: string[];
+  clearSuggestedCommands: () => void;
+  /** Latest ticket import attempt (Jira / GitHub Issues / Linear, Fase 11.4). */
+  ticketImport?: { loading: boolean; input: string; source?: 'topbar' | 'modal' | 'quick-capture'; ticket?: ImportedTicket; error?: string; seq: number };
+  importTicket: (input: string, source?: 'topbar' | 'modal' | 'quick-capture') => void;
+  clearTicketImport: () => void;
+  generating: boolean;
+  organizingCity: boolean;
+  /** Task whose diff view is open, and the last diff received per task. */
+  diffTaskId?: string;
+  diffs: Record<string, TaskDiff>;
+  /** Fase 4: Arenas, the task whose Arena view is open and diffs per contender run. */
+  arenas: ArenaView[];
+  /** Worktrees screen (ADR-0016); undefined until listed. */
+  worktrees?: WorktreeView[];
+  /** Interactive GitHub PRs & CI panel (Plan 5, Fase 15). */
+  prs: PrSummary[];
+  prStateFilter: PrStateFilter;
+  prViewerLogin?: string;
+  prUpdatedAt?: string;
+  prPollingMs?: number;
+  prError?: PrPanelError;
+  prLoading: boolean;
+  prSelectedNumber?: number;
+  prDetails: Record<number, PrDetail>;
+  prDiffs: Record<number, FileDiff[]>;
+  prDiffErrors: Record<number, string | undefined>;
+  prDetailErrors: Record<number, string | undefined>;
+  prCheckLogs: Record<string, { log: string; truncated: boolean; loading?: boolean; error?: string }>;
+  prActionBusy?: string;
+  prLastAction?: { seq: number; action: string; number?: number; ok: boolean; message: string; url?: string };
+  setPrStateFilter: (state: PrStateFilter) => void;
+  selectPr: (number?: number) => void;
+  loadPrDiff: (number: number) => void;
+  loadPrCheckLog: (number: number, runId: string, checkName?: string) => void;
+  /** Similar previous work per task (Fase 5.3). */
+  similar: Record<string, SimilarWork[]>;
+  report?: WeeklyReport;
+  memoryEntries: MemoryEntry[];
+  contextMd: string;
+  docCandidates?: DocCandidate[];
+  memoryFilterModule?: string;
+  memorySelectedId?: string;
+  paletteOpen: boolean;
+  setPaletteOpen: (open: boolean) => void;
+  /** Doctor & Onboarding modal state (Plan 4, Fase 14.3). */
+  doctorOpen: boolean;
+  doctorTab: 'doctor' | 'onboarding';
+  doctorReport?: DoctorReport;
+  doctorLoading: boolean;
+  openDoctor: (tab?: 'doctor' | 'onboarding') => void;
+  closeDoctor: () => void;
+  runDoctor: () => void;
+  theme: ThemeId;
+  setTheme: (theme: ThemeId) => void;
+  arenaTaskId?: string;
+  arenaDiffs: Record<string, TaskDiff>;
+  openArena: (taskId?: string) => void;
+
+  section: Section;
+  selectedModule?: string;
+  proposal?: SwitchProposal;
+  toasts: Toast[];
+  send: (cmd: HubCommand) => void;
+
+  setSection: (s: Section) => void;
+  selectModule: (m?: string) => void;
+  enterCity: (scope: string[]) => void;
+  openTask: (id?: string) => void;
+  dismissToast: (id: number) => void;
+  setDraft: (d?: FlowDraft) => void;
+  openDiff: (taskId?: string) => void;
+  openMemory: (opts?: { module?: string; entryId?: string }) => void;
+  apply: (e: HubEvent) => void;
+}
+
+export interface Celebration {
+  id: number;
+  module: string;
+  amount: number;
+  label: string;
+}
+
+/** The flow being edited in Flujos / Canvas (a plain object: it may be invalid while editing). */
+export interface FlowDraft {
+  /** Slug of the saved file it came from (renames replace it). */
+  previousSlug?: string;
+  origin: 'template' | 'saved' | 'new' | 'generated';
+  flow: Record<string, any>;
+  dirty: boolean;
+}
+
+const OPEN_FLOW = new Set(['running', 'paused']);
+
+let toastSeq = 0;
+
+/**
+ * Buffers high-frequency `run.output` chunks and flushes them once per frame so
+ * live agent streaming doesn't allocate O(N * OUTPUT_CAP) arrays or trigger
+ * hundreds of synchronous React renders per second.
+ */
+const pendingOutput = new Map<string, string[]>();
+let flushScheduled = false;
+
+function scheduleOutputFlush(flush: () => void) {
+  if (flushScheduled) return;
+  flushScheduled = true;
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(flush);
+  } else {
+    setTimeout(flush, 16);
+  }
+}
+
+/** YAML from the core is already valid; parse it into a plain object for the editor. */
+function parseYamlObject(text: string): Record<string, any> {
+  return (parse(text) as Record<string, any>) ?? {};
+}
+
+export const useHub = create<HubState>((set, get) => ({
+  connected: 'connecting',
+  mode: 'simulated',
+  models: [],
+  opencodeCatalog: [],
+  runs: [],
+  output: {},
+  projectName: '',
+  repos: [],
+  profiles: [],
+  branches: [],
+  cliTools: [],
+  tasks: [],
+  buildings: [],
+  roads: [],
+  repoLanguages: [],
+  cityImpact: undefined,
+  cityScope: [],
+  cityBreadcrumbs: [],
+  cityCustomized: false,
+  game: emptyGame({ xp: 0, level: 1, streakDays: 0 }),
+  celebrations: [],
+  quotas: [],
+  prices: [],
+  forecasts: [],
+  flows: [],
+  workflows: [],
+  pendingPermissions: [],
+  suggestedCommands: [],
+  clearSuggestedCommands: () => set({ suggestedCommands: [] }),
+  ticketImport: undefined,
+  importTicket: (input, source) => {
+    const seq = (get().ticketImport?.seq ?? 0) + 1;
+    set({ ticketImport: { loading: true, input, source, seq } });
+    get().send({ c: 'ticket.import', input });
+  },
+  clearTicketImport: () => set({ ticketImport: undefined }),
+  generating: false,
+  organizingCity: false,
+  diffs: {},
+  arenas: [],
+  arenaDiffs: {},
+  prs: [],
+  prStateFilter: 'open',
+  prLoading: false,
+  prDetails: {},
+  prDiffs: {},
+  prDiffErrors: {},
+  prDetailErrors: {},
+  prCheckLogs: {},
+  setPrStateFilter: (state) => {
+    set({ prStateFilter: state, prLoading: true });
+    get().send({ c: 'pr.list', state, force: true });
+  },
+  selectPr: (number) => {
+    if (number !== undefined && get().prDetailErrors[number]) {
+      set((s) => ({
+        prSelectedNumber: number,
+        prDetailErrors: { ...s.prDetailErrors, [number]: undefined },
+      }));
+    } else {
+      set({ prSelectedNumber: number });
+    }
+    if (number !== undefined) get().send({ c: 'pr.detail', number });
+  },
+  loadPrDiff: (number) => {
+    if (get().prDiffErrors[number]) {
+      set((s) => ({
+        prDiffErrors: { ...s.prDiffErrors, [number]: undefined },
+      }));
+    }
+    get().send({ c: 'pr.diff', number });
+  },
+  loadPrCheckLog: (number, runId, checkName) => {
+    const key = `${number}:${runId}`;
+    const prev = get().prCheckLogs[key];
+    set({
+      prCheckLogs: {
+        ...get().prCheckLogs,
+        [key]: { log: prev?.log ?? '', truncated: prev?.truncated ?? false, loading: true, error: undefined },
+      },
+    });
+    get().send({ c: 'pr.checkLog', number, runId, checkName });
+  },
+  player: { xp: 0, level: 1, streakDays: 0 },
+  section: 'map',
+  similar: {},
+  memoryEntries: [],
+  contextMd: '',
+  paletteOpen: false,
+  setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+  doctorOpen: false,
+  doctorTab: 'doctor',
+  doctorReport: undefined,
+  doctorLoading: false,
+  openDoctor: (tab = 'doctor') => {
+    set({ doctorOpen: true, doctorTab: tab });
+    if (get().mode === 'live' && !get().doctorReport && !get().doctorLoading) {
+      set({ doctorLoading: true });
+      get().send({ c: 'doctor.run' });
+    }
+  },
+  closeDoctor: () => set({ doctorOpen: false }),
+  runDoctor: () => {
+    if (get().mode !== 'live') return;
+    set({ doctorLoading: true });
+    get().send({ c: 'doctor.run' });
+  },
+  theme: loadSavedTheme(),
+  setTheme: (theme) => {
+    applyTheme(theme);
+    set({ theme });
+    if (get().mode === 'live') get().send({ c: 'settings.update', patch: { theme } });
+  },
+  toasts: [],
+  send: () => {},
+
+  setSection: (section) => set({ section }),
+  selectModule: (selectedModule) => set({ selectedModule }),
+  enterCity: (scope) => {
+    set({ selectedModule: undefined });
+    get().send({ c: 'city.enter', scope });
+  },
+  openTask: (openTaskId) => {
+    set({ openTaskId });
+    const task = get().tasks.find((t) => t.id === openTaskId);
+    if (task && task.module !== '—') set({ selectedModule: task.module });
+    // Fetch the full log of the latest run once, the live stream appends to it.
+    const run = get().runs.find((r) => r.taskId === openTaskId);
+    if (run && !get().output[run.id]) get().send({ c: 'run.backlog', runId: run.id });
+  },
+  dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  setDraft: (draft) => set({ draft }),
+  openArena: (arenaTaskId) => set({ arenaTaskId }),
+  openDiff: (diffTaskId) => {
+    set({ diffTaskId });
+    if (diffTaskId) get().send({ c: 'task.diff', taskId: diffTaskId });
+  },
+  openMemory: (opts) =>
+    set({
+      section: 'context',
+      memoryFilterModule: opts?.module,
+      memorySelectedId: opts?.entryId,
+    }),
+
+  apply: (e) => {
+    const flushOutput = () => {
+      flushScheduled = false;
+      if (pendingOutput.size === 0) return;
+      const prevMap = get().output;
+      const nextMap: Record<string, string[]> = { ...prevMap };
+      for (const [runId, batch] of pendingOutput) {
+        const prev = prevMap[runId] ?? [];
+        const combined =
+          prev.length + batch.length > OUTPUT_CAP
+            ? [...prev.slice(-(OUTPUT_CAP - batch.length)), ...batch]
+            : [...prev, ...batch];
+        nextMap[runId] = combined;
+      }
+      pendingOutput.clear();
+      set({ output: nextMap });
+    };
+
+    const pushToast = (t: Omit<Toast, 'id'>) => {
+      const toast = { ...t, id: ++toastSeq };
+      set({ toasts: [...get().toasts, toast] });
+      return toast.id;
+    };
+
+    switch (e.t) {
+      case 'snapshot': {
+        pendingOutput.clear();
+        flushScheduled = false;
+        const s = e.snapshot;
+        const switchedRepo = Boolean(get().repoPath && s.repoPath && get().repoPath !== s.repoPath);
+        if (isThemeId(s.settings?.theme) && s.settings.theme !== get().theme) {
+          applyTheme(s.settings.theme);
+        }
+        set({
+          mode: s.mode,
+          ...(isThemeId(s.settings?.theme) ? { theme: s.settings.theme } : {}),
+          models: s.models,
+          opencodeCatalog: s.opencodeCatalog ?? [],
+          runs: s.runs,
+          projectName: s.projectName,
+          repoPath: s.repoPath,
+          repos: s.repos ?? [],
+          profiles: s.profiles ?? [],
+          currentBranch: s.currentBranch,
+          branches: s.branches ?? [],
+          ...(s.cliTools ? { cliTools: s.cliTools } : {}),
+          detectedTestCommand: s.detectedTestCommand,
+          defaultModel: s.defaultModel,
+          tasks: s.tasks,
+          buildings: s.buildings,
+          roads: s.roads ?? [],
+          repoLanguages: s.repoLanguages ?? [],
+          cityImpact: undefined,
+          cityScope: [],
+          cityBreadcrumbs: [],
+          cityCustomized: false,
+          quotas: s.quotas,
+          workflow: s.workflow,
+          player: s.player,
+          game: s.game ?? emptyGame(s.player),
+          arenas: s.arenas ?? [],
+          pendingPermissions: s.pendingPermissions ?? [],
+          settings: s.settings,
+          prices: s.prices ?? [],
+          forecasts: s.forecasts ?? [],
+          flows: s.flows ?? [],
+          workflows: s.workflows ?? [],
+          selectedModule: switchedRepo ? s.workflow?.module : (get().selectedModule ?? s.workflow?.module),
+          // A new snapshot may come from another project: drop stale UI state.
+          openTaskId: s.tasks.some((t) => t.id === get().openTaskId) ? get().openTaskId : undefined,
+          proposal: undefined,
+          prActionBusy: undefined,
+          prLoading: false,
+          ...(switchedRepo
+            ? {
+                output: {},
+                diffs: {},
+                arenaDiffs: {},
+                diffTaskId: undefined,
+                arenaTaskId: undefined,
+                worktrees: undefined,
+                similar: {},
+                memoryEntries: [],
+                contextMd: '',
+                docCandidates: undefined,
+                memoryFilterModule: undefined,
+                memorySelectedId: undefined,
+                draft: undefined,
+                suggestedCommands: [],
+                ticketImport: undefined,
+                generating: false,
+                organizingCity: false,
+                doctorReport: undefined,
+                doctorLoading: false,
+                prs: [],
+                prStateFilter: 'open',
+                prViewerLogin: undefined,
+                prUpdatedAt: undefined,
+                prPollingMs: undefined,
+                prError: undefined,
+                prSelectedNumber: undefined,
+                prDetails: {},
+                prDiffs: {},
+                prDiffErrors: {},
+                prDetailErrors: {},
+                prCheckLogs: {},
+                prLastAction: undefined,
+              }
+            : {}),
+        });
+        break;
+      }
+      case 'task.created':
+        set({ tasks: [...get().tasks, e.task] });
+        break;
+      case 'run.started':
+      case 'run.updated': {
+        if (pendingOutput.has(e.run.id)) flushOutput();
+        const rest = get().runs.filter((r) => r.id !== e.run.id);
+        set({ runs: [e.run, ...rest].sort((a, b) => b.startedAt.localeCompare(a.startedAt)) });
+        break;
+      }
+      case 'run.backlog': {
+        pendingOutput.delete(e.runId);
+        set({ output: { ...get().output, [e.runId]: e.chunks.slice(-OUTPUT_CAP) } });
+        break;
+      }
+      case 'run.output': {
+        let queue = pendingOutput.get(e.runId);
+        if (!queue) {
+          queue = [];
+          pendingOutput.set(e.runId, queue);
+        }
+        queue.push(e.chunk);
+        scheduleOutputFlush(flushOutput);
+        break;
+      }
+      case 'handoff.written':
+        pushToast({ kind: 'info', text: 'Traspaso listo. El siguiente agente arranca con el contexto del Context Hub.' });
+        break;
+      case 'error':
+        set({ generating: false, organizingCity: false, prLoading: false, prActionBusy: undefined });
+        pushToast({ kind: 'error', text: e.message });
+        break;
+      case 'notice':
+        pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text: e.message });
+        if (/Tests del proyecto en rojo/.test(e.message)) notifySystem('testsFailed', 'Tests en rojo', e.message);
+        else if (/^(PR #|CI falló)/.test(e.message)) notifySystem('prOrCi', 'Actividad en GitHub', e.message);
+        break;
+      case 'flows.updated':
+        set({ flows: e.flows });
+        break;
+      case 'flow.generated':
+        set({
+          generating: false,
+          organizingCity: false,
+          draft: { origin: 'generated', flow: parseYamlObject(e.yaml), dirty: true },
+          suggestedCommands: e.suggestedCommands ?? [],
+        });
+        pushToast({
+          kind: e.warnings.length ? 'warn' : 'info',
+          text: `${e.source ? `Flujo generado desde ${e.source}` : 'Flujo generado'} con ${e.model}. Revísalo y guárdalo.${e.warnings.length ? ` Avisos: ${e.warnings.join('; ')}` : ''}`,
+        });
+        break;
+      case 'permission.requested':
+        set((s) => ({
+          pendingPermissions: [...s.pendingPermissions.filter((p) => p.id !== e.request.id), e.request],
+        }));
+        notifySystem('approvalPending', 'Permiso de comando', `«${e.request.taskTitle}» pide ejecutar: ${e.request.command}`, {
+          sound: 'permissionRequested',
+          action: { type: 'permission', taskId: e.request.taskId },
+        });
+        break;
+      case 'permission.resolved':
+        set((s) => ({
+          pendingPermissions: s.pendingPermissions.filter((p) => p.id !== e.requestId),
+        }));
+        break;
+      case 'ticket.imported':
+        set((s) => ({
+          ticketImport: {
+            loading: false,
+            input: e.input,
+            source: s.ticketImport?.source,
+            ticket: e.ticket,
+            error: e.error,
+            seq: (s.ticketImport?.seq ?? 0) + 1,
+          },
+        }));
+        if (e.error) pushToast({ kind: 'warn', text: e.error });
+        break;
+      case 'shell.opened':
+      case 'shell.output':
+      case 'shell.closed':
+        emitShellEvent(e);
+        break;
+      case 'workspace.profiles':
+        set({ profiles: e.profiles, repos: e.repos });
+        break;
+      case 'task.diff':
+        set({ diffs: { ...get().diffs, [e.diff.taskId]: e.diff } });
+        break;
+      case 'git.branches':
+        set({ currentBranch: e.current, branches: e.branches });
+        break;
+      case 'cli.status':
+        set({ cliTools: e.tools });
+        break;
+      case 'doctor.report':
+        set({ doctorReport: e.report, doctorLoading: false });
+        break;
+      case 'pr.listed': {
+        const prevSelected = get().prSelectedNumber;
+        const stillExists = prevSelected !== undefined && e.prs.some((p) => p.number === prevSelected);
+        const nextSelected = stillExists
+          ? prevSelected
+          : get().section === 'prs'
+            ? e.prs[0]?.number
+            : undefined;
+        set({
+          prs: e.prs,
+          prStateFilter: e.state,
+          prViewerLogin: e.viewerLogin ?? get().prViewerLogin,
+          prUpdatedAt: e.updatedAt,
+          prPollingMs: e.pollingMs,
+          prError: e.error,
+          prLoading: false,
+          prSelectedNumber: nextSelected,
+        });
+        break;
+      }
+      case 'pr.detailed': {
+        const {
+          body: _body,
+          reviews: _reviews,
+          comments: _comments,
+          reviewThreads: _reviewThreads,
+          commits: _commits,
+          files: _files,
+          ...summary
+        } = e.detail;
+        const prevPrs = get().prs;
+        const idx = prevPrs.findIndex((p) => p.number === e.detail.number);
+        const nextPrs = idx >= 0 ? prevPrs.map((p, i) => (i === idx ? { ...p, ...summary } : p)) : prevPrs;
+        set((s) => ({
+          prs: nextPrs,
+          prDetails: { ...s.prDetails, [e.detail.number]: e.detail },
+          prDetailErrors: s.prDetailErrors[e.detail.number]
+            ? { ...s.prDetailErrors, [e.detail.number]: undefined }
+            : s.prDetailErrors,
+          prUpdatedAt: e.updatedAt,
+        }));
+        break;
+      }
+      case 'pr.detailError':
+        set((s) => ({
+          prDetailErrors: { ...s.prDetailErrors, [e.number]: e.message },
+        }));
+        break;
+      case 'pr.diff':
+        if (e.error) {
+          set((s) => ({
+            prDiffErrors: { ...s.prDiffErrors, [e.number]: e.error },
+          }));
+        } else {
+          set((s) => ({
+            prDiffs: { ...s.prDiffs, [e.number]: e.files },
+            prDiffErrors: s.prDiffErrors[e.number] ? { ...s.prDiffErrors, [e.number]: undefined } : s.prDiffErrors,
+          }));
+        }
+        break;
+      case 'pr.checkLog':
+        set({
+          prCheckLogs: {
+            ...get().prCheckLogs,
+            [`${e.number}:${e.runId}`]: { log: e.log, truncated: e.truncated, loading: false, error: e.error },
+          },
+        });
+        break;
+      case 'pr.actionResult':
+        set((s) => ({
+          prActionBusy: undefined,
+          prLastAction: {
+            seq: (s.prLastAction?.seq ?? 0) + 1,
+            action: e.action,
+            number: e.number,
+            ok: e.ok,
+            message: e.message,
+            url: e.url,
+          },
+        }));
+        pushToast({ kind: e.ok ? 'info' : 'error', text: e.message });
+        break;
+      case 'workflow.finished':
+        pushToast({
+          kind: 'info',
+          text: 'Flujo terminado: revisa los cambios y fusiona.',
+          actionLabel: 'Ver cambios',
+          onAction: () => get().openDiff(e.taskId),
+        });
+        notifySystem('workflowFinished', 'Flujo terminado', `«${e.slug}» terminó en ${e.module || 'el repo'}. Revisa los cambios.`, {
+          action: { type: 'diff', taskId: e.taskId },
+        });
+        break;
+      case 'task.updated':
+        set({ tasks: get().tasks.map((t) => (t.id === e.task.id ? e.task : t)) });
+        break;
+      case 'city.updated': {
+        const nextScope = e.scope ?? get().cityScope;
+        const scopeChanged = nextScope.join('/') !== get().cityScope.join('/');
+        set({
+          organizingCity: false,
+          buildings: e.buildings,
+          ...(e.roads ? { roads: e.roads } : {}),
+          ...(e.repoLanguages ? { repoLanguages: e.repoLanguages } : {}),
+          ...(e.scope !== undefined ? { cityScope: e.scope } : {}),
+          ...(e.breadcrumbs !== undefined ? { cityBreadcrumbs: e.breadcrumbs } : {}),
+          ...(e.customized !== undefined ? { cityCustomized: e.customized } : {}),
+          ...(scopeChanged ? { selectedModule: undefined } : {}),
+        });
+        break;
+      }
+      case 'city.impact':
+        set({ cityImpact: e.impact });
+        break;
+      case 'report.ready':
+        set({ report: e.report });
+        break;
+      case 'task.similar':
+        set((s) => ({ similar: { ...s.similar, [e.taskId]: e.matches } }));
+        break;
+      case 'worktrees.listed':
+        set({ worktrees: e.worktrees });
+        break;
+      case 'memory.listed':
+        set({ memoryEntries: e.entries, contextMd: e.contextMd });
+        break;
+      case 'memory.docs':
+        set({ docCandidates: e.candidates });
+        break;
+      case 'arena.updated':
+        set({ arenas: [e.arena, ...get().arenas.filter((a) => a.id !== e.arena.id)] });
+        break;
+      case 'arena.diff':
+        set({ arenaDiffs: { ...get().arenaDiffs, [e.runId]: e.diff } });
+        break;
+      case 'game.updated':
+        set({ game: e.game, player: e.game.player });
+        break;
+      case 'game.reward': {
+        if (e.achievement) {
+          pushToast({ kind: 'info', text: `Logro desbloqueado: ${e.achievement.name}. Su premio ya está equipado en el mapa.` });
+          break;
+        }
+        pushToast({ kind: 'xp', text: `+${e.amount} XP` });
+        if (e.module) {
+          const c = { id: ++toastSeq, module: e.module, amount: e.amount, label: e.label };
+          set({ celebrations: [...get().celebrations, c] });
+          setTimeout(() => set({ celebrations: get().celebrations.filter((x) => x.id !== c.id) }), 3600);
+        }
+        break;
+      }
+      case 'workflow.updated': {
+        const w = e.workflow;
+        const prev = get().workflows.find((x) => x.id === w.id);
+        if (w.status === 'waiting_approval' && prev?.status !== 'waiting_approval') {
+          notifySystem('approvalPending', 'Aprobación pendiente', w.note || `«${w.name}» espera tu visto bueno.`, {
+            action: { type: 'task', taskId: w.taskId },
+          });
+        }
+        const rest = get().workflows.filter((x) => x.id !== w.id);
+        const workflows = [w, ...rest].sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''));
+        const current = get().workflow;
+        set({
+          workflows,
+          // The map panel follows the open flow; a finished one stays until another starts.
+          workflow: OPEN_FLOW.has(w.status ?? '') || !current || current.id === w.id ? w : current,
+        });
+        break;
+      }
+      case 'quota.updated': {
+        const q = e.window;
+        const prev = get().quotas.find((x) => x.provider === q.provider && x.model === q.model && x.window === q.window);
+        if (q.model === '*' && !q.stale) {
+          const name = q.provider === 'claude' ? 'Claude' : q.provider === 'gemini' ? 'Gemini' : q.provider;
+          if (q.usedPct >= 100 && (!prev || prev.usedPct < 100)) {
+            notifySystem('quotaExhausted', 'Cuota agotada', `${name} (${q.window}) llegó al 100 %.`, { action: { type: 'quotas' } });
+          } else if (prev && prev.usedPct >= 95 && q.usedPct < 90) {
+            const waiting = get().tasks.some((t) => t.queuedAt) || get().workflows.some((w) => w.status === 'paused' && w.note?.startsWith('Esperando cuota'));
+            if (waiting) {
+              notifySystem('quotaRecovered', 'Cuota recuperada', `${name} vuelve a tener cuota para el trabajo en espera.`, {
+                action: { type: 'quotas' },
+              });
+            }
+          }
+        }
+        const rest = get().quotas.filter(
+          (x) => !(x.provider === q.provider && x.model === q.model && x.window === q.window),
+        );
+        set({ quotas: [...rest, q] });
+        break;
+      }
+      case 'settings.updated':
+        if (isThemeId(e.settings.theme) && e.settings.theme !== get().theme) {
+          applyTheme(e.settings.theme);
+        }
+        set({
+          settings: e.settings,
+          prices: e.prices,
+          ...(e.models ? { models: e.models } : {}),
+          ...(isThemeId(e.settings.theme) ? { theme: e.settings.theme } : {}),
+        });
+        break;
+      case 'forecast.updated':
+        set({ forecasts: e.forecasts });
+        break;
+      case 'switch.proposed':
+        set({
+          proposal: {
+            taskId: e.taskId,
+            from: e.from,
+            to: e.to,
+            reason: e.reason,
+            autoAt: Date.parse(e.autoAt),
+          },
+        });
+        break;
+      case 'switch.confirmed': {
+        const p = get().proposal;
+        set({ proposal: undefined });
+        pushToast({
+          kind: 'undo',
+          taskId: e.taskId,
+          text: p ? `Ahora en ${p.to.label}. El contexto viajó por el Context Hub.` : 'Proveedor cambiado.',
+        });
+        break;
+      }
+      case 'switch.cancelled':
+        set({ proposal: undefined });
+        break;
+      case 'switch.undone':
+        pushToast({ kind: 'info', text: 'Cambio deshecho. La tarea volvió a su modelo original.' });
+        break;
+      case 'xp.gained': {
+        const p = get().player;
+        const xp = p.xp + e.amount;
+        const player = { ...p, xp, level: Math.floor(xp / 500) + 1 };
+        set({ player, game: { ...get().game, player } });
+        pushToast({ kind: 'xp', text: `+${e.amount} XP` });
+        break;
+      }
+      default:
+        break;
+    }
+  },
+}));

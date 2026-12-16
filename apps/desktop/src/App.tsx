@@ -1,0 +1,233 @@
+import { Component, Suspense, lazy, useEffect, useRef, type ErrorInfo, type ReactNode } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { CoreGate } from './components/CoreGate';
+import { IconRail } from './components/IconRail';
+import { inTauri } from './state/core';
+import { initNotificationActions } from './state/notifications';
+import { TopBar } from './components/TopBar';
+import { SwitchNotice } from './components/SwitchNotice';
+import { PermissionPrompt } from './components/PermissionPrompt';
+import { Toasts } from './components/Toasts';
+import { Glass, Pill } from './components/primitives';
+import { CommandPalette } from './components/CommandPalette';
+import { MapScreen } from './screens/MapScreen';
+import { useHub } from './state/store';
+
+// Secondary screens and heavy overlays load on demand to keep initial startup & parse time small.
+const TaskDrawer = lazy(() => import('./components/TaskDrawer').then((m) => ({ default: m.TaskDrawer })));
+const DiffView = lazy(() => import('./components/DiffView').then((m) => ({ default: m.DiffView })));
+const ArenaView = lazy(() => import('./components/ArenaView').then((m) => ({ default: m.ArenaView })));
+const DoctorModal = lazy(() => import('./components/DoctorModal').then((m) => ({ default: m.DoctorModal })));
+const TasksScreen = lazy(() => import('./screens/TasksScreen').then((m) => ({ default: m.TasksScreen })));
+const CanvasScreen = lazy(() => import('./screens/CanvasScreen').then((m) => ({ default: m.CanvasScreen })));
+const WorkflowsScreen = lazy(() => import('./screens/WorkflowsScreen').then((m) => ({ default: m.WorkflowsScreen })));
+const WorktreesScreen = lazy(() => import('./screens/WorktreesScreen').then((m) => ({ default: m.WorktreesScreen })));
+const PrsScreen = lazy(() => import('./screens/PrsScreen').then((m) => ({ default: m.PrsScreen })));
+const AchievementsScreen = lazy(() => import('./screens/AchievementsScreen').then((m) => ({ default: m.AchievementsScreen })));
+const ContextScreen = lazy(() => import('./screens/ContextScreen').then((m) => ({ default: m.ContextScreen })));
+const QuotasScreen = lazy(() => import('./screens/QuotasScreen').then((m) => ({ default: m.QuotasScreen })));
+const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
+
+class ScreenErrorBoundary extends Component<{ resetKey: string; children: ReactNode }, { error?: Error }> {
+  override state: { error?: Error } = {};
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  override componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.error) {
+      this.setState({ error: undefined });
+    }
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Screen render error:', error, info.componentStack);
+  }
+
+  override render() {
+    if (this.state.error) {
+      return (
+        <div className="grid flex-1 place-items-center p-6">
+          <Glass className="max-w-lg p-6 text-center">
+            <p className="label-mono text-danger">Error al renderizar esta vista</p>
+            <p className="mt-2 font-mono text-xs text-text-2">{this.state.error.message}</p>
+            <div className="mt-4 flex justify-center">
+              <Pill variant="cta" onClick={() => this.setState({ error: undefined })}>
+                Reintentar
+              </Pill>
+            </div>
+          </Glass>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+/** Syncs quotas, active tasks, >90% alert tint and close-to-tray with the macOS menu bar icon (Fase 9.3). */
+function TrayBridge() {
+  const quotas = useHub((s) => s.quotas);
+  const tasks = useHub((s) => s.tasks);
+  const workflows = useHub((s) => s.workflows);
+  const minimizeToTray = useHub((s) => !!s.settings?.minimizeToTray);
+  const quickShortcut = useHub((s) => s.settings?.quickCaptureShortcut);
+  const send = useHub((s) => s.send);
+  const lastPayloadRef = useRef('');
+  const lastShortcutRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    initNotificationActions();
+  }, []);
+
+  // First-run onboarding: open once automatically only on a fresh empty workspace.
+  const onboardingCheckedRef = useRef(false);
+  const mode = useHub((s) => s.mode);
+  const connected = useHub((s) => s.connected);
+  useEffect(() => {
+    if (onboardingCheckedRef.current || mode !== 'live' || connected !== 'ws') return;
+    onboardingCheckedRef.current = true;
+    try {
+      if (localStorage.getItem('nexo:onboarding-seen')) return;
+    } catch {
+      return;
+    }
+    if (useHub.getState().tasks.length === 0) {
+      useHub.getState().openDoctor('onboarding');
+    }
+  }, [mode, connected]);
+
+  useEffect(() => {
+    if (!inTauri()) return;
+    void invoke('tray_set_minimize', { enabled: minimizeToTray }).catch(() => undefined);
+  }, [minimizeToTray]);
+
+  useEffect(() => {
+    if (!inTauri()) return;
+    const effective = quickShortcut === undefined ? 'CommandOrControl+Alt+N' : quickShortcut;
+    if (effective === lastShortcutRef.current) return;
+    lastShortcutRef.current = effective;
+    void invoke('shortcut_set', { shortcut: effective }).catch(() => undefined);
+  }, [quickShortcut]);
+
+  useEffect(() => {
+    if (!inTauri()) return;
+    const providerLines: string[] = [];
+    let alert = false;
+    for (const [prov, label] of [
+      ['claude', 'Claude'],
+      ['gemini', 'Gemini'],
+    ] as const) {
+      const w5 = quotas.find((q) => q.provider === prov && q.model === '*' && q.window === '5h' && !q.stale);
+      const w7 = quotas.find((q) => q.provider === prov && q.model === '*' && q.window === '7d' && !q.stale);
+      if ((w5 && w5.usedPct > 90) || (w7 && w7.usedPct > 90)) alert = true;
+      const p5 = w5 ? `${Math.round(w5.usedPct)}%` : '—';
+      const p7 = w7 ? `${Math.round(w7.usedPct)}%` : '—';
+      providerLines.push(`${label} · 5h ${p5} · sem ${p7}`);
+    }
+    const activeTasks: string[] = [];
+    for (const t of tasks) {
+      if (t.status !== 'running') continue;
+      const wf = workflows.find((w) => w.taskId === t.id && (w.status === 'running' || w.status === 'waiting_approval'));
+      if (wf) {
+        const cur = wf.steps[wf.step ?? 0];
+        activeTasks.push(`${t.title} (${(wf.step ?? 0) + 1}/${wf.steps.length} · ${cur?.label ?? cur?.role ?? 'paso'})`);
+      } else {
+        activeTasks.push(`${t.title} (${t.model.label})`);
+      }
+    }
+    const payload = JSON.stringify({ quotas: providerLines, activeTasks, alert });
+    if (payload === lastPayloadRef.current) return;
+    lastPayloadRef.current = payload;
+    void invoke('tray_update', { quotas: providerLines, activeTasks, alert }).catch(() => undefined);
+  }, [quotas, tasks, workflows]);
+
+  useEffect(() => {
+    if (!inTauri()) return;
+    let unlisten: (() => void) | undefined;
+    void listen('tray:pause-all', () => {
+      const state = useHub.getState();
+      for (const w of state.workflows.filter((x) => x.status === 'running')) send({ c: 'workflow.pause', taskId: w.taskId });
+      for (const r of state.runs.filter((x) => x.status === 'running')) send({ c: 'run.cancel', runId: r.id });
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, [send]);
+
+  return null;
+}
+
+export function App() {
+  const section = useHub((s) => s.section);
+  const connected = useHub((s) => s.connected);
+  const taskOpen = useHub((s) => Boolean(s.openTaskId));
+  const diffOpen = useHub((s) => Boolean(s.diffTaskId));
+  const arenaOpen = useHub((s) => Boolean(s.arenaTaskId));
+  const doctorOpen = useHub((s) => s.doctorOpen);
+  return (
+    <div className="flex h-full">
+      <IconRail />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar />
+        <main className="flex min-h-0 flex-1 pb-5 pr-5">
+          <ScreenErrorBoundary resetKey={section}>
+            <Suspense fallback={<p className="label-mono m-auto">Cargando vista…</p>}>
+              {inTauri() && connected !== 'ws' ? (
+                <CoreGate />
+              ) : connected === 'connecting' ? (
+                <p className="label-mono m-auto">Conectando con el orquestador…</p>
+              ) : section === 'map' ? (
+                <MapScreen />
+              ) : section === 'tasks' ? (
+                <TasksScreen />
+              ) : section === 'quotas' ? (
+                <QuotasScreen />
+              ) : section === 'settings' ? (
+                <SettingsScreen />
+              ) : section === 'workflows' ? (
+                <WorkflowsScreen />
+              ) : section === 'canvas' ? (
+                <CanvasScreen />
+              ) : section === 'worktrees' ? (
+                <WorktreesScreen />
+              ) : section === 'prs' ? (
+                <PrsScreen />
+              ) : section === 'achievements' ? (
+                <AchievementsScreen />
+              ) : (
+                <ContextScreen />
+              )}
+            </Suspense>
+          </ScreenErrorBoundary>
+        </main>
+      </div>
+      {taskOpen && (
+        <Suspense fallback={null}>
+          <TaskDrawer />
+        </Suspense>
+      )}
+      {diffOpen && (
+        <Suspense fallback={null}>
+          <DiffView />
+        </Suspense>
+      )}
+      {arenaOpen && (
+        <Suspense fallback={null}>
+          <ArenaView />
+        </Suspense>
+      )}
+      {doctorOpen && (
+        <Suspense fallback={null}>
+          <DoctorModal />
+        </Suspense>
+      )}
+      <CommandPalette />
+      <TrayBridge />
+      <PermissionPrompt />
+      <SwitchNotice />
+      <Toasts />
+    </div>
+  );
+}

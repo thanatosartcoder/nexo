@@ -1,0 +1,159 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { openDb } from '@hub/db';
+import { HashEmbedder } from './embedder';
+import { Memory, ftsQuery } from './memory';
+import { createContextHubServer } from './server';
+import { ContextStore, buildHandoffPrompt } from './store';
+import { syncInstructionFiles } from './sync';
+
+function setup() {
+  const repo = mkdtempSync(join(tmpdir(), 'hub-ctx-'));
+  const db = openDb(':memory:');
+  const memory = new Memory(db, new HashEmbedder());
+  const store = new ContextStore(db, memory, repo);
+  return { repo, db, memory, store };
+}
+
+describe('Memory (hybrid search)', () => {
+  it('escapes free text into a safe FTS query', () => {
+    expect(ftsQuery('¿cómo "manejamos" auth?')).toBe('"manejamos" OR "auth"');
+    expect(ftsQuery('?! a')).toBeUndefined();
+    expect(ftsQuery('informes en excel para el jefe')).toBe('"informes" OR "excel" OR "jefe"');
+  });
+
+  it('finds by keyword and ranks the best match first', async () => {
+    const { memory } = setup();
+    await memory.index('decision', 'd1', 'Login con JWT firmado en el gateway');
+    await memory.index('decision', 'd2', 'Exportar reportes a CSV con streaming');
+    await memory.index('note', null, 'El gateway valida el token JWT en cada request');
+    const hits = await memory.search('jwt gateway', 3);
+    expect(hits[0]?.text).toMatch(/JWT/);
+    expect(hits.map((h) => h.ref)).not.toContain('d2');
+  });
+
+  it('re-indexing the same ref replaces the old text', async () => {
+    const { memory, db } = setup();
+    await memory.index('context', 'CONTEXT.md#1', 'versión vieja');
+    await memory.index('context', 'CONTEXT.md#1', 'versión nueva');
+    expect(db.prepare('SELECT COUNT(*) AS n FROM memory_chunks').get()).toEqual({ n: 1 });
+    expect((await memory.search('nueva'))[0]?.text).toBe('versión nueva');
+  });
+
+  it('works keyword-only without an embedder', async () => {
+    const db = openDb(':memory:');
+    const memory = new Memory(db);
+    await memory.index('note', null, 'pagos con stripe');
+    expect(await memory.search('stripe')).toHaveLength(1);
+  });
+});
+
+describe('Memory with a slow embedder', () => {
+  it('never blocks: indexes and searches by keyword, then backfills vectors', async () => {
+    const db = openDb(':memory:');
+    if (!db.hasVec) return;
+    const real = new HashEmbedder();
+    let release!: () => void;
+    const ready = new Promise<void>((r) => (release = r));
+    // Simulates a model still downloading: embed() waits until released.
+    const slow = { dim: real.dim, embed: async (t: string[]) => (await ready, real.embed(t)) };
+    const memory = new Memory(db, slow, 50);
+
+    const t0 = Date.now();
+    await memory.index('decision', 'd1', 'Usamos JWT firmado en el gateway');
+    expect((await memory.search('JWT gateway')).map((h) => h.ref)).toEqual(['d1']);
+    expect(Date.now() - t0).toBeLessThan(1_000);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM memory_vec').get()).toEqual({ n: 0 });
+
+    release();
+    await memory.backfill();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM memory_vec').get()).toEqual({ n: 1 });
+  });
+});
+
+describe('ContextStore', () => {
+  it('returns the latest handoff and builds a bootstrap prompt from it', async () => {
+    const { store } = setup();
+    await store.writeHandoff({ taskId: 't1', goal: 'Exportar CSV', done: ['endpoint'], pending: ['tests'], files: ['a.ts'], decisions: [] }, 'claude-sonnet-5-5');
+    await store.writeHandoff({ taskId: 't1', goal: 'Exportar CSV', done: ['endpoint', 'tests'], pending: ['docs'], files: ['a.ts'], decisions: [] }, 'claude-sonnet-5-5');
+    const h = store.getHandoff('t1')!;
+    expect(h.payload.pending).toEqual(['docs']);
+    const prompt = buildHandoffPrompt(h, '# Contexto', 'usa pnpm');
+    expect(prompt).toContain('Pendiente:\n- docs');
+    expect(prompt).toContain('usa pnpm');
+  });
+
+  it('project context includes CONTEXT.md, decisions and topic memory', async () => {
+    const { store, repo } = setup();
+    writeFileSync(join(repo, 'CONTEXT.md'), 'Monorepo pnpm. Usar zod.');
+    await store.saveDecision({ title: 'Fechas en UTC', rationale: 'Siempre ISO 8601 en UTC' });
+    const ctx = await store.getProjectContext('fechas');
+    expect(ctx).toContain('Monorepo pnpm');
+    expect(ctx).toContain('**Fechas en UTC**');
+    expect(ctx).toContain('Memoria relacionada con «fechas»');
+  });
+});
+
+describe('MCP server', () => {
+  let client: Client;
+
+  beforeEach(async () => {
+    const { store, memory } = setup();
+    const server = createContextHubServer(store, memory, { taskId: 'task-env', model: 'gemini-4-neon' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(a);
+    client = new Client({ name: 'test', version: '0' });
+    await client.connect(b);
+  });
+
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+    return { text: r.content[0]?.text ?? '', isError: r.isError };
+  };
+
+  it('exposes the six tools of SPEC §6.1', async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      ['get_handoff', 'get_project_context', 'list_files_touched', 'save_decision', 'search_memory', 'write_handoff'].sort(),
+    );
+  });
+
+  it('write_handoff then get_handoff, using the taskId from the run env', async () => {
+    await call('write_handoff', { goal: 'CSV', done: ['a'], pending: ['b'], files: [], decisions: [] });
+    const r = await call('get_handoff', {});
+    expect(r.text).toContain('Traspaso de la tarea task-env (desde gemini-4-neon)');
+    expect(r.text).toContain('Pendiente:\n- b');
+  });
+
+  it('write_handoff accepts risks as a list', async () => {
+    await call('write_handoff', { goal: 'g', done: [], pending: [], files: [], decisions: [], risks: ['sin tests', 'sin tsc'] });
+    expect((await call('get_handoff', {})).text).toContain('Riesgos: sin tests; sin tsc');
+  });
+
+  it('save_decision is searchable through search_memory', async () => {
+    await call('save_decision', { title: 'Usar Redis para colas', rationale: 'BullMQ ya está en el stack' });
+    expect((await call('search_memory', { query: 'colas redis' })).text).toContain('Usar Redis para colas');
+  });
+});
+
+describe('syncInstructionFiles', () => {
+  it('generates, refreshes, and never clobbers manual or foreign files', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'hub-sync-'));
+    writeFileSync(join(repo, 'CONTEXT.md'), 'v1');
+    writeFileSync(join(repo, 'AGENTS.md'), 'mío');
+    expect(syncInstructionFiles(repo).map((r) => r.status)).toEqual(['written', 'written', 'foreign']);
+
+    writeFileSync(join(repo, 'CONTEXT.md'), 'v2');
+    const gemini = join(repo, 'GEMINI.md');
+    writeFileSync(gemini, readFileSync(gemini, 'utf8') + 'nota a mano\n');
+    const r = syncInstructionFiles(repo);
+    expect(r.map((x) => x.status)).toEqual(['written', 'edited', 'foreign']);
+    expect(r[1]?.body).toContain('nota a mano');
+    expect(readFileSync(join(repo, 'CLAUDE.md'), 'utf8')).toMatch(/hash:[0-9a-f]{12} -->\nv2\n$/);
+    expect(syncInstructionFiles(repo)[0]?.status).toBe('unchanged');
+  });
+});

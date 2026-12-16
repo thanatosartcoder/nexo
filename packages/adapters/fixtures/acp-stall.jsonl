@@ -1,0 +1,9 @@
+{"update": {"sessionUpdate": "tool_call", "toolCallId": "c1", "name": "run_command", "kind": "execute", "title": "ls", "status": "pending", "rawInput": {"CommandLine": "ls"}}}
+{"permission": {"toolCall": {"toolCallId": "c1", "name": "run_command", "kind": "execute", "title": "ls", "rawInput": {"CommandLine": "ls"}}, "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}}
+{"update": {"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "failed"}}
+{"result": {"stopReason": "end_turn", "usage": {"inputTokens": 1000, "outputTokens": 10, "thoughtTokens": 5}}}
+{"update": {"sessionUpdate": "tool_call", "toolCallId": "c2", "name": "write_file", "kind": "edit", "title": "Write nota.txt", "status": "pending", "locations": [{"path": "/WT/nota.txt"}]}}
+{"permission": {"toolCall": {"toolCallId": "c2", "name": "write_file", "kind": "edit", "title": "Write nota.txt", "locations": [{"path": "/WT/nota.txt"}]}, "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}}
+{"update": {"sessionUpdate": "tool_call_update", "toolCallId": "c2", "status": "completed"}}
+{"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Creé nota.txt sin usar la terminal."}}}
+{"result": {"stopReason": "end_turn", "usage": {"inputTokens": 2000, "outputTokens": 20, "thoughtTokens": 5, "cachedReadTokens": 500}}}

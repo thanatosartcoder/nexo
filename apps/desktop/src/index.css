@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+@import '@hub/ui/tokens.css';
+@source '../../../packages/ui/src';
+
+@keyframes pop {
+  0% { transform: scale(0.5); opacity: 0; }
+  60% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes shrink-fade {
+  to { transform: scale(0.7); opacity: 0.25; filter: grayscale(1); }
+}
+@keyframes travel {
+  0% { transform: translateX(0) scale(0.6); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateX(var(--dist, 120px)) scale(1); opacity: 0; }
+}
+@keyframes drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes rise-fade {
+  0% { transform: translateY(8px); opacity: 0; }
+  20% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-28px); opacity: 0; }
+}
+@keyframes glow-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(235 199 122 / 0.0); }
+  50% { box-shadow: 0 0 24px 2px rgb(235 199 122 / 0.45); }
+}
+
+/* React Flow on the glass gradient theme (Canvas de agentes). */
+.hub-flow .react-flow {
+  --xy-background-color: transparent;
+  --xy-node-background-color: transparent;
+  --xy-node-border: none;
+  --xy-edge-stroke: rgb(var(--glass-rgb) / 0.3);
+  --xy-controls-button-background-color: var(--color-panel-solid);
+  --xy-controls-button-background-color-hover: var(--color-surface-raised);
+  --xy-controls-button-color: var(--color-text-2);
+  --xy-controls-button-color-hover: var(--color-text);
+  --xy-controls-button-border-color: var(--color-line);
+}
+.hub-flow .react-flow__node {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 18px;
+}
+.hub-flow .react-flow__controls {
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow-float);
+}
+.hub-flow .react-flow__controls-button {
+  width: 32px;
+  height: 32px;
+}

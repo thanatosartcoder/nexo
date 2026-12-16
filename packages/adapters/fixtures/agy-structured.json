@@ -1,0 +1,1 @@
+{"conversation_id": "c", "status": "SUCCESS", "response": "```json\n{\"complexity\": 4}\n```\n{\"estimatedTokens\":100,\"level\":4,\"reasons\":[\"x\"]}\n", "usage": {"input_tokens": 14877, "output_tokens": 259, "thinking_tokens": 159, "cache_read_tokens": 10472, "total_tokens": 15136}}

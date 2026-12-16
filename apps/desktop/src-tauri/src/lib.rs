@@ -1,0 +1,489 @@
+mod core;
+
+use core::{CoreManager, CoreStatus};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{
+  image::Image,
+  menu::{Menu, MenuItem, PredefinedMenuItem},
+  tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+  AppHandle, Emitter, Manager, PhysicalPosition, Rect, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+#[cfg(desktop)]
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+#[derive(Clone, Default)]
+struct TrayPrefs {
+  minimize_to_tray: Arc<AtomicBool>,
+}
+
+#[derive(Clone, Default)]
+struct ShortcutPrefs {
+  current: Arc<Mutex<Option<String>>>,
+}
+
+const DEFAULT_QUICK_SHORTCUT: &str = "CommandOrControl+Alt+N";
+
+#[tauri::command]
+fn tray_set_minimize(prefs: State<'_, TrayPrefs>, enabled: bool) {
+  prefs.minimize_to_tray.store(enabled, Ordering::Relaxed);
+}
+
+const TRAY_NORMAL_PNG: &[u8] = include_bytes!("../icons/tray.png");
+const TRAY_ALERT_PNG: &[u8] = include_bytes!("../icons/tray-alert.png");
+
+/// Loads the crisp transparent Nexo knot glyph for the macOS menu bar (normal template or alert with red dot).
+fn tray_glyph(alert: bool) -> Option<Image<'static>> {
+  let bytes = if alert { TRAY_ALERT_PNG } else { TRAY_NORMAL_PNG };
+  Image::from_bytes(bytes).ok().map(|img| img.to_owned())
+}
+
+#[tauri::command]
+fn tray_update(app: AppHandle, quotas: Vec<String>, active_tasks: Vec<String>, alert: bool) -> Result<(), String> {
+  let Some(tray) = app.tray_by_id("hub-ia") else {
+    return Ok(());
+  };
+  let menu = Menu::new(&app).map_err(|e| e.to_string())?;
+  if !quotas.is_empty() {
+    for (i, line) in quotas.iter().enumerate() {
+      let item = MenuItem::with_id(&app, format!("q-{i}"), line, false, None::<&str>).map_err(|e| e.to_string())?;
+      menu.append(&item).map_err(|e| e.to_string())?;
+    }
+    let sep = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+    menu.append(&sep).map_err(|e| e.to_string())?;
+  }
+  if active_tasks.is_empty() {
+    let none = MenuItem::with_id(&app, "t-none", "Sin tareas en curso", false, None::<&str>).map_err(|e| e.to_string())?;
+    menu.append(&none).map_err(|e| e.to_string())?;
+  } else {
+    for (i, line) in active_tasks.iter().take(6).enumerate() {
+      let item = MenuItem::with_id(&app, format!("t-{i}"), line, false, None::<&str>).map_err(|e| e.to_string())?;
+      menu.append(&item).map_err(|e| e.to_string())?;
+    }
+  }
+  let sep2 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+  let open = MenuItem::with_id(&app, "open", "Abrir Nexo", true, None::<&str>).map_err(|e| e.to_string())?;
+  let quick_cap = MenuItem::with_id(&app, "quick-capture", "Captura rápida", true, None::<&str>).map_err(|e| e.to_string())?;
+  let quotas_win = MenuItem::with_id(&app, "quotas", "Cuotas y uso", true, None::<&str>).map_err(|e| e.to_string())?;
+  let pause_all = MenuItem::with_id(&app, "pause-all", "Pausar todo", !active_tasks.is_empty(), None::<&str>).map_err(|e| e.to_string())?;
+  let quit = MenuItem::with_id(&app, "quit", "Salir", true, None::<&str>).map_err(|e| e.to_string())?;
+  menu.append_items(&[&sep2, &open, &quick_cap, &quotas_win, &pause_all, &quit]).map_err(|e| e.to_string())?;
+  tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+
+  if alert {
+    if let Some(icon) = tray_glyph(true) {
+      let _ = tray.set_icon(Some(icon));
+    }
+    let _ = tray.set_tooltip(Some("Nexo · Cuota por encima del 90 %"));
+  } else {
+    if let Some(icon) = tray_glyph(false) {
+      let _ = tray.set_icon_templated(Some(icon));
+    }
+    let _ = tray.set_tooltip(Some("Nexo · Cuotas"));
+  }
+  Ok(())
+}
+
+/// The secret the core writes to ~/.hub-ia/core-token (ADR-0012); the UI needs it to connect.
+#[tauri::command]
+fn core_token() -> Result<String, String> {
+  std::fs::read_to_string(core::hub_home().join("core-token"))
+    .map(|t| t.trim().to_string())
+    .map_err(|_| "El núcleo todavía no creó su token.".to_string())
+}
+
+#[tauri::command]
+fn core_status(core: State<'_, CoreManager>) -> CoreStatus {
+  core.status()
+}
+
+// Stopping waits for the old process and starting may run a login shell: keep both off the IPC thread.
+#[tauri::command]
+async fn core_set_repo(app: AppHandle, repo: String) -> Result<CoreStatus, String> {
+  let core = app.state::<CoreManager>().inner().clone();
+  tauri::async_runtime::spawn_blocking(move || core.set_repo(&app, repo))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn core_restart(app: AppHandle) -> Result<CoreStatus, String> {
+  let core = app.state::<CoreManager>().inner().clone();
+  tauri::async_runtime::spawn_blocking(move || {
+    core.stop();
+    core.start(&app);
+    core.status()
+  })
+  .await
+  .map_err(|e| e.to_string())
+}
+
+fn find_cli(bin: &str) -> Option<PathBuf> {
+  if bin.contains('/') {
+    let p = PathBuf::from(bin);
+    return p.exists().then_some(p);
+  }
+  if !bin.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+    return None;
+  }
+  let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+  if let Ok(out) = Command::new(shell).args(["-lc", &format!("command -v {bin}")]).output() {
+    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !p.is_empty() && Path::new(&p).exists() {
+      return Some(PathBuf::from(p));
+    }
+  }
+  ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+    .iter()
+    .map(|dir| Path::new(dir).join(bin))
+    .find(|p| p.exists())
+}
+
+/// Opens a Hub IA worktree in the user's editor or Terminal (Fase 7.2, 9.4).
+/// Strictly limited to directories directly inside `<repo>/.hub/worktrees/*`
+/// of an initialized Hub IA repository (works across all open repos in the Workspace).
+#[tauri::command]
+fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result<(), String> {
+  let target = std::fs::canonicalize(&path).map_err(|_| "Ese worktree ya no existe en disco.".to_string())?;
+  let worktrees_dir = target
+    .parent()
+    .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("worktrees"))
+    .ok_or_else(|| "Solo se pueden abrir worktrees dentro de .hub/worktrees.".to_string())?;
+  let hub_dir = worktrees_dir
+    .parent()
+    .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some(".hub"))
+    .ok_or_else(|| "Solo se pueden abrir worktrees dentro de .hub/worktrees.".to_string())?;
+  if !target.is_dir() || !hub_dir.join("hub.sqlite").exists() {
+    return Err("Solo se pueden abrir worktrees dentro de .hub/worktrees.".to_string());
+  }
+  let target_str = target.to_string_lossy().to_string();
+
+  if app == "terminal" {
+    #[cfg(target_os = "macos")]
+    {
+      Command::new("open")
+        .args(["-a", "Terminal", &target_str])
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir Terminal: {e}"))?;
+      return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+      for bin in ["x-terminal-emulator", "gnome-terminal", "konsole", "alacritty"] {
+        if let Some(p) = find_cli(bin) {
+          Command::new(p).current_dir(&target).spawn().map_err(|e| e.to_string())?;
+          return Ok(());
+        }
+      }
+      return Err("No encontré ninguna terminal instalada.".to_string());
+    }
+  }
+
+  let requested = app.trim();
+  if !requested.is_empty() && requested != "editor" {
+    if let Some(bin) = find_cli(requested) {
+      Command::new(bin)
+        .arg(&target_str)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir «{requested}»: {e}"))?;
+      return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+      if Command::new("open").args(["-a", requested, &target_str]).spawn().is_ok() {
+        return Ok(());
+      }
+    }
+    return Err(format!("No encontré el editor «{requested}». Revisa su comando en Ajustes."));
+  }
+
+  for candidate in ["cursor", "code", "zed", "phpstorm", "subl"] {
+    if let Some(bin) = find_cli(candidate) {
+      Command::new(bin)
+        .arg(&target_str)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir {candidate}: {e}"))?;
+      return Ok(());
+    }
+  }
+  #[cfg(target_os = "macos")]
+  {
+    Command::new("open")
+      .arg(&target_str)
+      .spawn()
+      .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+    return Ok(());
+  }
+  #[cfg(not(target_os = "macos"))]
+  Err("No encontré ningún editor instalado (cursor, code, zed). Configura uno en Ajustes.".to_string())
+}
+
+/// Label of the menu-bar / tray window with the quota view (SPEC Fase 2 #6).
+const QUOTAS: &str = "cuotas";
+const QUOTAS_W: f64 = 400.0;
+const QUOTAS_H: f64 = 560.0;
+
+/// Places the window under the tray icon (macOS menu bar) or above it (taskbar at the bottom).
+fn place(window: &WebviewWindow, anchor: Option<Rect>) -> tauri::Result<()> {
+  let Some(rect) = anchor else { return Ok(()) };
+  let scale = window.scale_factor()?;
+  let pos = rect.position.to_physical::<f64>(scale);
+  let size = rect.size.to_physical::<f64>(scale);
+  let (w, h) = (QUOTAS_W * scale, QUOTAS_H * scale);
+  let x = (pos.x + size.width / 2.0 - w / 2.0).max(0.0);
+  let y = if pos.y < 200.0 { pos.y + size.height + 6.0 } else { pos.y - h - 6.0 };
+  window.set_position(PhysicalPosition::new(x, y))
+}
+
+fn toggle_quotas(app: &AppHandle, anchor: Option<Rect>) -> tauri::Result<()> {
+  if let Some(window) = app.get_webview_window(QUOTAS) {
+    if window.is_visible()? {
+      return window.hide();
+    }
+    place(&window, anchor)?;
+    window.show()?;
+    return window.set_focus();
+  }
+  let window = WebviewWindowBuilder::new(app, QUOTAS, WebviewUrl::App("index.html?view=cuotas".into()))
+    .title("Nexo · Cuotas")
+    .inner_size(QUOTAS_W, QUOTAS_H)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .background_color(tauri::window::Color(0x1C, 0x15, 0x11, 0xFF))
+    .build()?;
+  // Behaves like a menu-bar popover: it goes away when it loses focus.
+  let handle = window.clone();
+  window.on_window_event(move |event| {
+    if let WindowEvent::Focused(false) = event {
+      let _ = handle.hide();
+    }
+  });
+  place(&window, anchor)?;
+  window.show()?;
+  window.set_focus()
+}
+
+/// Floating system-wide Quick Capture window (Plan 4, Fase 14.1).
+const QUICK_CAPTURE: &str = "quick-capture";
+const QUICK_W: f64 = 540.0;
+const QUICK_H: f64 = 440.0;
+
+fn show_quick_capture(app: &AppHandle, toggle: bool) -> tauri::Result<()> {
+  if let Some(window) = app.get_webview_window(QUICK_CAPTURE) {
+    if toggle && window.is_visible()? {
+      return window.hide();
+    }
+    let _ = window.center();
+    window.show()?;
+    window.set_focus()?;
+    let _ = window.emit("quick-capture:open", ());
+    return Ok(());
+  }
+  let window = WebviewWindowBuilder::new(app, QUICK_CAPTURE, WebviewUrl::App("index.html?view=quick-capture".into()))
+    .title("Nexo · Captura rápida")
+    .inner_size(QUICK_W, QUICK_H)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .center()
+    .visible(false)
+    .background_color(tauri::window::Color(0x1C, 0x15, 0x11, 0xFF))
+    .build()?;
+  let handle = window.clone();
+  window.on_window_event(move |event| {
+    if let WindowEvent::Focused(false) = event {
+      let _ = handle.hide();
+    }
+  });
+  let _ = window.center();
+  window.show()?;
+  window.set_focus()?;
+  let _ = window.emit("quick-capture:open", ());
+  Ok(())
+}
+
+#[tauri::command]
+fn quick_capture_open(app: AppHandle) -> Result<(), String> {
+  show_quick_capture(&app, false).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn quick_capture_hide(app: AppHandle) -> Result<(), String> {
+  if let Some(window) = app.get_webview_window(QUICK_CAPTURE) {
+    window.hide().map_err(|e| e.to_string())?;
+  }
+  Ok(())
+}
+
+#[tauri::command]
+fn focus_main(app: AppHandle) {
+  show_main(&app);
+}
+
+#[cfg(desktop)]
+fn apply_global_shortcut(app: &AppHandle, prefs: &ShortcutPrefs, raw: &str) -> Result<(), String> {
+  let mut guard = prefs.current.lock().map_err(|_| "Error interno al actualizar atajo.".to_string())?;
+  let trimmed = raw.trim();
+  if guard.as_deref() == Some(trimmed) || (trimmed.is_empty() && guard.is_none()) {
+    return Ok(());
+  }
+  if let Some(prev) = guard.take() {
+    if let Ok(prev_sc) = prev.parse::<Shortcut>() {
+      let _ = app.global_shortcut().unregister(prev_sc);
+    }
+  }
+  if trimmed.is_empty() {
+    return Ok(());
+  }
+  let parsed = trimmed
+    .parse::<Shortcut>()
+    .map_err(|_| format!("Atajo no válido: «{trimmed}». Usa formato como CommandOrControl+Alt+N o Alt+Shift+N."))?;
+  app
+    .global_shortcut()
+    .register(parsed)
+    .map_err(|e| format!("No se pudo registrar el atajo «{trimmed}» (puede estar en uso por otra app): {e}"))?;
+  *guard = Some(trimmed.to_string());
+  Ok(())
+}
+
+#[tauri::command]
+fn shortcut_set(app: AppHandle, prefs: State<'_, ShortcutPrefs>, shortcut: String) -> Result<(), String> {
+  #[cfg(desktop)]
+  {
+    return apply_global_shortcut(&app, &prefs, &shortcut);
+  }
+  #[cfg(not(desktop))]
+  {
+    let _ = (app, prefs, shortcut);
+    Ok(())
+  }
+}
+
+fn show_main(app: &AppHandle) {
+  if let Some(main) = app.get_webview_window("main") {
+    let _ = main.unminimize();
+    let _ = main.show();
+    let _ = main.set_focus();
+  }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+  let core = CoreManager::new();
+  let tray_prefs = TrayPrefs::default();
+  let shortcut_prefs = ShortcutPrefs::default();
+  let close_prefs = tray_prefs.clone();
+  let setup_shortcuts = shortcut_prefs.clone();
+  tauri::Builder::default()
+    .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_notification::init())
+    .manage(core.clone())
+    .manage(tray_prefs)
+    .manage(shortcut_prefs)
+    .invoke_handler(tauri::generate_handler![
+      core_status,
+      core_set_repo,
+      core_restart,
+      core_token,
+      open_path,
+      tray_update,
+      tray_set_minimize,
+      shortcut_set,
+      quick_capture_open,
+      quick_capture_hide,
+      focus_main
+    ])
+    .setup(move |app| {
+      if cfg!(debug_assertions) {
+        app.handle().plugin(
+          tauri_plugin_log::Builder::default()
+            .level(log::LevelFilter::Info)
+            .build(),
+        )?;
+      }
+
+      #[cfg(desktop)]
+      {
+        app.handle().plugin(
+          tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, _shortcut, event| {
+              if event.state() == ShortcutState::Pressed {
+                let _ = show_quick_capture(app, true);
+              }
+            })
+            .build(),
+        )?;
+        if let Err(err) = apply_global_shortcut(app.handle(), &setup_shortcuts, DEFAULT_QUICK_SHORTCUT) {
+          log::warn!("Global shortcut init skipped: {err}");
+        }
+      }
+
+      if let Some(main) = app.get_webview_window("main") {
+        let hide_flag = close_prefs.minimize_to_tray.clone();
+        let main_handle = main.clone();
+        main.on_window_event(move |event| {
+          if let WindowEvent::CloseRequested { api, .. } = event {
+            if hide_flag.load(Ordering::Relaxed) {
+              api.prevent_close();
+              let _ = main_handle.hide();
+            }
+          }
+        });
+      }
+
+      let open = MenuItem::with_id(app, "open", "Abrir Nexo", true, None::<&str>)?;
+      let quick_cap = MenuItem::with_id(app, "quick-capture", "Captura rápida", true, None::<&str>)?;
+      let quotas = MenuItem::with_id(app, "quotas", "Cuotas y uso", true, None::<&str>)?;
+      let pause_all = MenuItem::with_id(app, "pause-all", "Pausar todo", false, None::<&str>)?;
+      let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
+      let menu = Menu::with_items(app, &[&open, &quick_cap, &quotas, &pause_all, &quit])?;
+
+      let mut tray = TrayIconBuilder::with_id("hub-ia")
+        .tooltip("Nexo · Cuotas")
+        .menu(&menu)
+        // Left click opens the quota popover; right click shows the menu.
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+          "open" => show_main(app),
+          "quick-capture" => {
+            let _ = show_quick_capture(app, false);
+          }
+          "quotas" => {
+            let _ = toggle_quotas(app, None);
+          }
+          "pause-all" => {
+            let _ = app.emit("tray:pause-all", ());
+          }
+          "quit" => app.exit(0),
+          _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+          if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
+            let _ = toggle_quotas(tray.app_handle(), Some(rect));
+          }
+        });
+      if let Some(icon) = tray_glyph(false) {
+        tray = tray.icon_templated(icon);
+      }
+      tray.build(app)?;
+
+      // Launch the orchestrator off the main thread (finding node runs a login shell).
+      let handle = app.handle().clone();
+      let core = app.state::<CoreManager>().inner().clone();
+      std::thread::spawn(move || core.start(&handle));
+      Ok(())
+    })
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application")
+    .run(move |_app, event| {
+      if let RunEvent::Exit = event {
+        core.stop();
+      }
+    });
+}

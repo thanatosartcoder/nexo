@@ -1,0 +1,14 @@
+{"update":{"sessionUpdate":"tool_call","toolCallId":"c1","title":"bash","kind":"execute","status":"pending","locations":[{"path":"/WT"}],"rawInput":{"cwd":"/WT"}}}
+{"permission":{"toolCall":{"toolCallId":"c1","title":"ls src","kind":"execute","status":"pending","locations":[],"rawInput":{"command":"ls src"}},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"always","kind":"allow_always","name":"Always allow"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}}
+{"update":{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","title":"ls src","rawOutput":{"output":"suma.ts\n"}}}
+{"update":{"sessionUpdate":"tool_call","toolCallId":"c2","title":"context-hub_get_project_context","kind":"other","status":"pending","locations":[],"rawInput":{}}}
+{"permission":{"toolCall":{"toolCallId":"c2","title":"context-hub_get_project_context","kind":"other","status":"pending","locations":[],"rawInput":{}},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}}
+{"update":{"sessionUpdate":"tool_call","toolCallId":"c3","title":"webfetch","kind":"fetch","status":"pending","locations":[],"rawInput":{"url":"https://example.com"}}}
+{"permission":{"toolCall":{"toolCallId":"c3","title":"https://example.com","kind":"fetch","status":"pending","locations":[],"rawInput":{"url":"https://example.com"}},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}}
+{"update":{"sessionUpdate":"tool_call","toolCallId":"c4","title":"write","kind":"edit","status":"pending","locations":[],"rawInput":{}}}
+{"permission":{"toolCall":{"toolCallId":"c4","title":"/WT/src/resta.ts","kind":"edit","status":"pending","locations":[{"path":"/WT/src/resta.ts"}],"rawInput":{"filepath":"/WT/src/resta.ts","diff":"+export const resta = (a: number, b: number) => a - b;\n"}},"options":[{"optionId":"once","kind":"allow_once","name":"Allow once"},{"optionId":"reject","kind":"reject_once","name":"Reject"}]}}
+{"request":{"method":"fs/write_text_file","params":{"path":"/WT/src/resta.ts","content":"export const resta = (a: number, b: number) => a - b;\n"}}}
+{"update":{"sessionUpdate":"tool_call_update","toolCallId":"c4","status":"completed","title":"src/resta.ts","locations":[{"path":"/WT/src/resta.ts"}]}}
+{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Creé src/resta.ts."}}}
+{"update":{"sessionUpdate":"usage_update","used":35357,"size":200000,"cost":{"amount":0.0042,"currency":"USD"}}}
+{"result":{"stopReason":"end_turn","usage":{"inputTokens":131,"outputTokens":23,"totalTokens":35226,"cachedReadTokens":35072}}}

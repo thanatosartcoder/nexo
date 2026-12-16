@@ -1,0 +1,929 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
+import { appendChecklistItem, parseChecklist, toggleChecklistItem, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
+import { color, providerColor } from '@hub/ui';
+import { openWorktree } from '../state/openWorktree';
+import { useHub } from '../state/store';
+import { MarkdownView } from './MarkdownView';
+import { Pill, ProviderBadge, cx } from './primitives';
+import { StatusBadge } from './TaskCard';
+import { Terminal } from './Terminal';
+import { WorktreeTerminal } from './WorktreeTerminal';
+import { quotaBlock, whenShort } from '../state/quotaBlock';
+
+const EMPTY: string[] = [];
+
+function fmtTokens(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+}
+
+function duration(run: Run, now: number): string {
+  const end = run.endedAt ? Date.parse(run.endedAt) : now;
+  const s = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
+}
+
+function ModelSelect({
+  value,
+  onChange,
+  models,
+  label,
+  auto,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  models: ModelRef[];
+  label: string;
+  /** Label of the "router decides" option (value ''). */
+  auto?: string;
+}) {
+  return (
+    <label className="flex min-w-0 flex-1 flex-col gap-1">
+      <span className="label-mono">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="glass h-11 rounded-full px-4 text-sm text-text focus:outline-none"
+      >
+        {auto && (
+          <option value="" className="bg-panel-solid">
+            {auto}
+          </option>
+        )}
+        {models.map((m) => (
+          <option key={m.model} value={m.model} className="bg-panel-solid">
+            {m.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="label-mono">{label}</p>
+      <p className="mt-0.5 font-mono text-[15px] text-text">{value}</p>
+    </div>
+  );
+}
+
+/** "Aplicar flujo" (SPEC §9.3), or the progress of the flow the task is in. */
+function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
+  const flows = useHub((s) => s.flows);
+  const wf = useHub((s) => s.workflows.find((w) => w.taskId === taskId && (w.status === 'running' || w.status === 'paused' || w.status === 'waiting_approval')));
+  const live = useHub((s) => s.mode === 'live');
+  const send = useHub((s) => s.send);
+  const setSection = useHub((s) => s.setSection);
+  const usable = flows.filter((f) => !f.error);
+  const [slug, setSlug] = useState('');
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    if (!slug && usable[0]) setSlug(usable[0].slug);
+  }, [usable.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (wf) {
+    return (
+      <div className="rounded-[16px] border border-line p-3">
+        <div className="flex items-center gap-2">
+          <Route size={14} className="text-text-muted" />
+          <button type="button" onClick={() => setSection('canvas')} className="min-w-0 flex-1 truncate text-left text-[13px] text-text underline-offset-4 hover:underline">
+            {wf.name} · paso {(wf.step ?? 0) + 1}/{wf.steps.length}
+          </button>
+          <span className="font-mono text-[11px] text-text-muted">
+            {fmtTokens(wf.tokens ?? 0)}
+            {wf.budget ? ` / ${fmtTokens(wf.budget)}` : ''}
+          </span>
+        </div>
+        <ol className="mt-2 flex gap-1" aria-label="Pasos del flujo">
+          {wf.steps.map((s, i) => (
+            <li
+              key={i}
+              title={s.model ? `${s.label} · ${s.model.label}` : s.label}
+              className={cx(
+                'h-1.5 flex-1 rounded-full',
+                s.state === 'done'
+                  ? 'bg-gemini'
+                  : s.state === 'active'
+                    ? 'animate-pulse bg-text'
+                    : s.state === 'paused' || s.state === 'waiting_approval'
+                      ? 'bg-warning'
+                      : s.state === 'failed'
+                        ? 'bg-danger'
+                        : 'bg-surface-raised',
+              )}
+            />
+          ))}
+        </ol>
+        {wf.note && <p className="mt-2 text-[12px] text-warning">{wf.note}</p>}
+        {wf.status === 'waiting_approval' && wf.id ? (
+          <div className="mt-2.5 flex flex-col gap-2">
+            <input
+              aria-label="Nota de aprobación o cambios"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Nota opcional para aprobar, o qué cambiar…"
+              className="glass h-9 w-full rounded-full px-3 text-[12.5px] text-text placeholder:text-text-muted focus:outline-none"
+            />
+            <div className="flex gap-2">
+              <Pill
+                variant="cta"
+                className="h-10 flex-1 text-[13px]"
+                disabled={!live}
+                onClick={() => {
+                  send({ c: 'workflow.approve', workflowRunId: wf.id!, ...(note.trim() ? { note: note.trim() } : {}) });
+                  setNote('');
+                }}
+              >
+                Aprobar
+              </Pill>
+              <Pill
+                variant="warning"
+                className="h-10 flex-1 text-[13px]"
+                disabled={!live || !note.trim() || (wf.step ?? 0) === 0}
+                onClick={() => {
+                  send({ c: 'workflow.reject', workflowRunId: wf.id!, note: note.trim() });
+                  setNote('');
+                }}
+              >
+                Pedir cambios
+              </Pill>
+              <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
+                Cancelar
+              </Pill>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-2.5 flex gap-2">
+            {wf.status === 'running' ? (
+              <Pill className="h-10 flex-1 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.pause', taskId })}>
+                <Pause size={13} /> Pausar flujo
+              </Pill>
+            ) : (
+              <Pill variant="cta" className="h-10 flex-1 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.resume', taskId })}>
+                <Play size={13} /> Reanudar flujo
+              </Pill>
+            )}
+            <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
+              Cancelar
+            </Pill>
+          </div>
+        )}
+      </div>
+    );
+  }
+  if (busy) return null;
+  return (
+    <div className="flex items-end gap-2">
+      <label className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="label-mono">Aplicar flujo</span>
+        <select value={slug} onChange={(e) => setSlug(e.target.value)} className="glass h-11 rounded-full px-4 text-sm text-text focus:outline-none">
+          {usable.map((f) => (
+            <option key={f.slug} value={f.slug} className="bg-panel-solid">
+              {f.name} · {f.steps} pasos · ~{fmtTokens(f.estimate)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Pill disabled={!live || !slug} onClick={() => send({ c: 'flow.apply', taskId, slug })}>
+        <Route size={14} /> Aplicar
+      </Pill>
+    </div>
+  );
+}
+
+/** Previous tasks that look like this one; start from their handoff (Plan 2, Fase 5.3). */
+function SimilarWorkBox({ taskId, live }: { taskId: string; live: boolean }) {
+  const send = useHub((s) => s.send);
+  const openTask = useHub((s) => s.openTask);
+  const matches = useHub((s) => s.similar[taskId]);
+  useEffect(() => {
+    if (live) send({ c: 'task.similar', taskId });
+  }, [taskId, live, send]);
+  if (!matches?.length) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-[14px] border border-line bg-[rgb(255_255_255/0.03)] p-3.5">
+      <p className="label-mono">Trabajo parecido ya hecho</p>
+      {matches.map((m) => (
+        <div key={m.taskId} className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <button type="button" onClick={() => openTask(m.taskId)} className="block max-w-full truncate text-left text-[13px] text-text hover:underline" title={m.title}>
+              {m.title}
+            </button>
+            <p className="truncate text-[11.5px] text-text-muted" title={m.summary}>
+              {m.summary ?? 'Sin traspaso'} · {m.status === 'done' ? 'fusionada' : 'en revisión'}
+            </p>
+          </div>
+          {m.handoffId && (
+            <Pill disabled={!live} title="El agente arranca con el traspaso de esa tarea: menos tokens en investigar" onClick={() => send({ c: 'run.start', taskId, reuseFrom: m.taskId })}>
+              Partir de aquí
+            </Pill>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Wait for quota instead of switching model (ADR-0017). */
+function QueueRow({ taskId, queued, block, label, live }: { taskId: string; queued: boolean; block?: { reason: string; until?: string }; label: string; live: boolean }) {
+  const send = useHub((s) => s.send);
+  if (!queued && !block) return null;
+  return (
+    <div className="flex items-center gap-3 rounded-[14px] border border-line bg-[rgb(255_255_255/0.03)] px-3.5 py-2.5 text-[12.5px]">
+      <Clock size={15} className="shrink-0 text-gold" />
+      <p className="flex-1 text-text-2">
+        {queued ? (
+          <>Esperando cuota: arranca sola cuando {label} tenga cuota{block?.until ? ` (${whenShort(block.until)})` : ''}.</>
+        ) : (
+          <>
+            {label} está {block!.reason}; se reinicia {whenShort(block!.until)}. Puedes esperar en vez de cambiar de modelo.
+          </>
+        )}
+      </p>
+      <Pill disabled={!live} onClick={() => send({ c: 'run.queue', taskId, queued: !queued })}>
+        {queued ? 'Dejar de esperar' : 'Esperar cuota'}
+      </Pill>
+    </div>
+  );
+}
+
+/** Local PR review draft (Fase 7.5): formatted for copy/paste, never posted to GitHub. */
+function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
+  const [copied, setCopied] = useState(false);
+  const copyAll = () => {
+    const lines = [draft.summary];
+    if (draft.comments.length) {
+      lines.push('', ...draft.comments.map((c) => `- **\`${c.path}:${c.line}\`**: ${c.body}`));
+    }
+    void navigator.clipboard?.writeText(lines.join('\n'));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <div className="flex flex-col gap-2.5 rounded-[16px] border border-line bg-[rgb(255_255_255/0.03)] p-3.5 text-[12.5px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="label-mono">Borrador de revisión{draft.prNumber ? ` · PR #${draft.prNumber}` : ''}</span>
+        <div className="flex items-center gap-1.5">
+          {draft.prUrl && (
+            <a
+              href={draft.prUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-8 items-center gap-1 rounded-full border border-line px-2.5 text-[11.5px] text-text-2 transition-colors hover:border-line-strong hover:text-text"
+            >
+              <ExternalLink size={12} /> Abrir PR
+            </a>
+          )}
+          <Pill className="h-8 px-2.5 text-[11.5px]" onClick={copyAll}>
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+            {copied ? 'Copiado' : 'Copiar todo'}
+          </Pill>
+        </div>
+      </div>
+      <MarkdownView content={draft.summary} compact />
+      {draft.comments.length > 0 && (
+        <ul className="space-y-1.5 border-t border-line pt-2">
+          {draft.comments.map((c, i) => (
+            <li key={i} className="rounded-[10px] border border-line/70 px-2.5 py-1.5">
+              <p className="font-mono text-[11px] text-gold">
+                {c.path}:{c.line}
+              </p>
+              <MarkdownView content={c.body} compact className="mt-0.5" />
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[11px] text-text-muted">Borrador local · nada se publica en GitHub.</p>
+    </div>
+  );
+}
+
+/** Task detail (SPEC §12.1 #1): live CLI output, tokens, cost, time and "Pasar la posta". */
+export function TaskDrawer() {
+  const openTaskId = useHub((s) => s.openTaskId);
+  const task = useHub((s) => s.tasks.find((t) => t.id === s.openTaskId));
+  const allRuns = useHub((s) => s.runs);
+  const models = useHub((s) => s.models);
+  const mode = useHub((s) => s.mode);
+  const send = useHub((s) => s.send);
+  const openTask = useHub((s) => s.openTask);
+  const openDiff = useHub((s) => s.openDiff);
+  const openArena = useHub((s) => s.openArena);
+  const output = useHub((s) => s.output);
+  const quotas = useHub((s) => s.quotas);
+  const settings = useHub((s) => s.settings);
+  const branches = useHub((s) => s.branches);
+  const currentBranch = useHub((s) => s.currentBranch);
+  const repoPath = useHub((s) => s.repoPath ?? s.core?.repo);
+
+  const runs = useMemo(() => allRuns.filter((r) => r.taskId === openTaskId), [allRuns, openTaskId]);
+  const [shownRunId, setShownRunId] = useState<string>();
+  const latest = runs[0];
+  const shown = runs.find((r) => r.id === shownRunId) ?? latest;
+  const running = latest?.status === 'running' ? latest : undefined;
+
+  const [model, setModel] = useState('');
+  const [target, setTarget] = useState('');
+  const [note, setNote] = useState('');
+  const [now, setNow] = useState(Date.now());
+  const [consoleTab, setConsoleTab] = useState<'agent' | 'shell'>('agent');
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftDesc, setDraftDesc] = useState('');
+  const [draftChecklist, setDraftChecklist] = useState<{ text: string; checked: boolean }[]>([]);
+  const [draftNewItem, setDraftNewItem] = useState('');
+  const [previewDesc, setPreviewDesc] = useState(false);
+
+  const startEditing = () => {
+    if (!task) return;
+    setDraftTitle(task.title);
+    const items = parseChecklist(task.description);
+    const checklistLines = new Set(items.map((it) => it.lineIndex));
+    const plainLines = (task.description ?? '')
+      .split(/\r?\n/)
+      .filter((_, idx) => !checklistLines.has(idx));
+    setDraftDesc(plainLines.join('\n').trim());
+    setDraftChecklist(items.map((it) => ({ text: it.text, checked: it.checked })));
+    setDraftNewItem('');
+    setPreviewDesc(false);
+    setEditingDetails(true);
+  };
+
+  const addDraftItem = () => {
+    const clean = draftNewItem.trim();
+    if (!clean) return;
+    setDraftChecklist((prev) => [...prev, { text: clean, checked: false }]);
+    setDraftNewItem('');
+  };
+
+  const saveEditing = () => {
+    if (!task) return;
+    const allItems = [
+      ...draftChecklist.filter((it) => it.text.trim()),
+      ...(draftNewItem.trim() ? [{ text: draftNewItem.trim(), checked: false }] : []),
+    ];
+    const parts: string[] = [];
+    if (draftDesc.trim()) parts.push(draftDesc.trim());
+    if (allItems.length) {
+      parts.push(allItems.map((it) => `- [${it.checked ? 'x' : ' '}] ${it.text.trim()}`).join('\n'));
+    }
+    const fullDesc = parts.join('\n\n').trim();
+    send({
+      c: 'task.update',
+      taskId: task.id,
+      title: draftTitle.trim() || task.title,
+      description: fullDesc || null,
+    });
+    setEditingDetails(false);
+  };
+
+  // Follow the newest run when a new one starts (e.g. after passing the baton).
+  useEffect(() => setShownRunId(undefined), [latest?.id]);
+  useEffect(() => {
+    if (shown && !output[shown.id]) send({ c: 'run.backlog', runId: shown.id });
+  }, [shown?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  useEffect(() => {
+    if (!task) return;
+    setModel(task.manual === false ? '' : task.model.model);
+    // Suggest the other provider for the baton (SPEC: cross-provider handoff).
+    const other = models.find((m) => m.provider !== task.model.provider) ?? models.find((m) => m.model !== task.model.model);
+    setTarget(other?.model ?? task.model.model);
+  }, [task?.id, task?.model.model, task?.manual, models.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    setEditingDetails(false);
+    setConsoleTab('agent');
+  }, [task?.id]);
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (editingDetails) setEditingDetails(false);
+      else openTask(undefined);
+    };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [openTask, editingDetails]);
+
+  if (!openTaskId || !task) return null;
+
+  const totalTokens = runs.reduce((s, r) => s + r.tokens, 0);
+  const totalCost = runs.reduce((s, r) => s + r.costUsd, 0);
+  const live = mode === 'live';
+  const worktreePath = live && repoPath && runs.length > 0 && task.status !== 'done' ? `${repoPath}/.hub/worktrees/${task.id}` : undefined;
+
+  return (
+    <aside
+      aria-label={`Detalle: ${task.title}`}
+      className="glass fixed bottom-5 right-5 top-[84px] z-40 flex w-[480px] flex-col rounded-[var(--radius-canvas)] !bg-panel-solid/95"
+    >
+      <header className="flex items-start gap-3 border-b border-line p-5">
+        <ProviderBadge provider={task.model.provider} size={32} />
+        <div className="min-w-0 flex-1">
+          <p className="label-mono flex items-center gap-2">
+            <span>
+              {task.module} · N{task.level}
+            </span>
+            {task.baseBranch && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-blueprint/40 bg-blueprint/10 px-2 py-0.5 text-[10px] normal-case tracking-normal text-blueprint">
+                <GitBranch size={10} />
+                {task.baseBranch}
+              </span>
+            )}
+          </p>
+          <h2 className="mt-1 text-[17px] font-light leading-snug text-text">{task.title}</h2>
+          {task.reasons && task.reasons.length > 0 && (
+            <p className="mt-1.5 text-[12px] leading-snug text-text-muted">
+              Nivel {task.level}: {task.reasons.join(' · ')}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <div className="flex items-center gap-1">
+            <StatusBadge status={task.status} />
+            <button type="button" aria-label="Cerrar" onClick={() => openTask(undefined)} className="-mr-2 -mt-1 grid h-9 w-9 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
+              <X size={18} />
+            </button>
+          </div>
+          {live && latest && (
+            <button
+              type="button"
+              onClick={() => openDiff(task.id)}
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-blueprint/50 bg-blueprint/12 px-2.5 text-[11.5px] font-medium text-blueprint transition-colors hover:bg-blueprint/22"
+            >
+              <GitCompare size={12} /> Cambios
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5 [&>*]:shrink-0">
+        {!live && (
+          <p className="rounded-[12px] border border-warning/40 px-3 py-2 text-[12px] text-warning">
+            Modo simulado: arranca el orquestador con <code className="font-mono">pnpm core -- --repo &lt;ruta&gt;</code> para ejecutar agentes de verdad.
+          </p>
+        )}
+
+        <div className="rounded-[16px] border border-line bg-[rgb(255_255_255/0.025)] p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="label-mono">Descripción</span>
+            {live && !editingDetails && (
+              <button
+                type="button"
+                onClick={startEditing}
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-text-muted transition-colors hover:bg-glass-hover hover:text-text"
+              >
+                <Pencil size={11} />
+                {task.description ? 'Editar' : 'Añadir'}
+              </button>
+            )}
+          </div>
+          {editingDetails ? (
+            <form
+              className="mt-2.5 flex flex-col gap-2.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveEditing();
+              }}
+            >
+              <input
+                aria-label="Título de la tarea"
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                className="h-9 rounded-[10px] border border-line bg-surface px-3 text-[13px] text-text focus:border-cta/60 focus:outline-none"
+              />
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="label-mono">Descripción (Markdown)</span>
+                  <div className="flex rounded-full border border-line bg-surface p-0.5 text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDesc(false)}
+                      className={cx(
+                        'rounded-full px-2.5 py-0.5 transition-colors',
+                        !previewDesc ? 'bg-cta font-medium text-cta-text' : 'text-text-muted hover:text-text',
+                      )}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDesc(true)}
+                      className={cx(
+                        'rounded-full px-2.5 py-0.5 transition-colors',
+                        previewDesc ? 'bg-cta font-medium text-cta-text' : 'text-text-muted hover:text-text',
+                      )}
+                    >
+                      Vista previa
+                    </button>
+                  </div>
+                </div>
+                {previewDesc ? (
+                  <div className="min-h-[96px] rounded-[12px] border border-line bg-surface p-3">
+                    {draftDesc.trim() ? (
+                      <MarkdownView content={draftDesc} compact />
+                    ) : (
+                      <p className="text-xs text-text-muted">Sin descripción aún.</p>
+                    )}
+                  </div>
+                ) : (
+                  <textarea
+                    autoFocus
+                    rows={4}
+                    aria-label="Descripción de la tarea"
+                    value={draftDesc}
+                    onChange={(e) => setDraftDesc(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        saveEditing();
+                      }
+                    }}
+                    placeholder="Contexto, ticket de Jira, criterios de aceptación, rama o archivos clave (soporta Markdown)…"
+                    className="rounded-[12px] border border-line bg-surface p-3 text-[12.5px] leading-relaxed text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
+                  />
+                )}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="label-mono inline-flex items-center gap-1.5">
+                  <CheckSquare size={11} /> Checklist / Subtareas {draftChecklist.length > 0 ? `(${draftChecklist.length})` : ''}
+                </span>
+                {draftChecklist.length > 0 && (
+                  <ul className="space-y-1">
+                    {draftChecklist.map((item, idx) => (
+                      <li key={idx} className="flex items-center gap-2 rounded-[9px] border border-line bg-surface/70 px-2.5 py-1">
+                        <input
+                          type="checkbox"
+                          checked={item.checked}
+                          onChange={() =>
+                            setDraftChecklist((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, checked: !x.checked } : x)),
+                            )
+                          }
+                          className="h-3.5 w-3.5 shrink-0 accent-[var(--color-gemini)]"
+                        />
+                        <input
+                          value={item.text}
+                          onChange={(e) =>
+                            setDraftChecklist((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, text: e.target.value } : x)),
+                            )
+                          }
+                          aria-label={`Subtarea ${idx + 1}`}
+                          className={cx(
+                            'min-w-0 flex-1 bg-transparent text-[12.5px] text-text focus:outline-none',
+                            item.checked && 'text-text-muted line-through',
+                          )}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Quitar subtarea"
+                          onClick={() => setDraftChecklist((prev) => prev.filter((_, i) => i !== idx))}
+                          className="rounded-full p-0.5 text-text-muted hover:bg-glass-hover hover:text-danger"
+                        >
+                          <X size={12} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={draftNewItem}
+                    onChange={(e) => setDraftNewItem(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addDraftItem();
+                      }
+                    }}
+                    placeholder="+ Añadir subtarea (Enter)…"
+                    className="h-8 min-w-0 flex-1 rounded-[9px] border border-line bg-surface px-2.5 text-[12px] text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={!draftNewItem.trim()}
+                    onClick={addDraftItem}
+                    aria-label="Añadir subtarea"
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] border border-line-strong bg-surface-raised text-text hover:bg-glass-hover disabled:opacity-40"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <Pill type="button" className="h-8 px-3 text-[12px]" onClick={() => setEditingDetails(false)}>
+                  Cancelar
+                </Pill>
+                <Pill type="submit" variant="cta" className="h-8 px-3.5 text-[12px]">
+                  Guardar
+                </Pill>
+              </div>
+            </form>
+          ) : task.description ? (
+            <DescriptionWithChecklist
+              description={task.description}
+              editable={live}
+              onToggle={(idx) =>
+                send({
+                  c: 'task.update',
+                  taskId: task.id,
+                  description: toggleChecklistItem(task.description!, idx),
+                })
+              }
+              onAddItem={(item) =>
+                send({
+                  c: 'task.update',
+                  taskId: task.id,
+                  description: appendChecklistItem(task.description, item),
+                })
+              }
+            />
+          ) : (
+            <div className="mt-1.5 space-y-2">
+              <button
+                type="button"
+                disabled={!live}
+                onClick={startEditing}
+                className="block w-full text-left text-[12.5px] text-text-muted transition-colors hover:text-text-2 disabled:cursor-default"
+              >
+                Sin descripción. Haz clic para añadir contexto, criterios de aceptación o notas para el agente…
+              </button>
+              {live && (
+                <QuickSubtaskInput
+                  onAdd={(item) =>
+                    send({
+                      c: 'task.update',
+                      taskId: task.id,
+                      description: appendChecklistItem(undefined, item),
+                    })
+                  }
+                />
+              )}
+            </div>
+          )}
+        </div>
+
+        {live && runs.length === 0 && branches.length > 0 && (
+          <label className="flex items-center gap-2 rounded-[14px] border border-line px-3 py-2 text-xs">
+            <GitBranch size={13} className="shrink-0 text-text-muted" />
+            <span className="label-mono shrink-0">Rama base</span>
+            <input
+              list="drawer-branches"
+              defaultValue={task.baseBranch ?? ''}
+              key={`${task.id}:${task.baseBranch ?? ''}`}
+              placeholder={`Actual (${currentBranch ?? 'HEAD'})`}
+              onBlur={(e) => {
+                const next = e.target.value.trim() || null;
+                if ((task.baseBranch ?? null) !== next) {
+                  send({ c: 'task.update', taskId: task.id, baseBranch: next });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+              }}
+              className="min-w-0 flex-1 bg-transparent font-mono text-xs text-text placeholder:text-text-muted focus:outline-none"
+            />
+            <datalist id="drawer-branches">
+              {branches.map((b) => (
+                <option key={b} value={b} />
+              ))}
+            </datalist>
+          </label>
+        )}
+
+        <div className="grid grid-cols-3 gap-3">
+          <Stat label="Tokens" value={fmtTokens(totalTokens)} />
+          <Stat label="Costo equiv." value={`$${totalCost.toFixed(3)}`} />
+          <Stat label="Tiempo" value={shown ? duration(shown, now) : '—'} />
+        </div>
+
+        {worktreePath && (
+          <div className="flex gap-2">
+            <Pill className="h-9 flex-1 text-[12.5px]" onClick={() => void openWorktree(worktreePath, 'editor')}>
+              <Code2 size={14} /> Abrir en el editor
+            </Pill>
+            <Pill className="h-9 flex-1 text-[12.5px]" onClick={() => void openWorktree(worktreePath, 'terminal')}>
+              <TerminalIcon size={14} /> Abrir terminal
+            </Pill>
+          </div>
+        )}
+
+        {runs.length > 1 && (
+          <div role="tablist" aria-label="Ejecuciones" className="flex gap-1.5 overflow-x-auto">
+            {[...runs].reverse().map((r, i) => (
+              <button
+                key={r.id}
+                type="button"
+                role="tab"
+                aria-selected={r.id === shown?.id}
+                onClick={() => setShownRunId(r.id)}
+                className={cx(
+                  'flex h-9 shrink-0 items-center gap-2 rounded-full border px-3 font-mono text-[11px]',
+                  r.id === shown?.id ? 'border-cta/60 text-text' : 'border-line text-text-muted hover:text-text',
+                )}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: providerColor[r.model.provider as 'claude' | 'gemini'] ?? color.text }} />
+                {i + 1}. {r.model.label.replace(/^(Claude|Gemini 4) /, '')}
+                {r.handoffFrom && <ArrowRightLeft size={11} aria-label="desde traspaso" />}
+                <span>{fmtTokens(r.tokens)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {live && (
+          <div className="flex items-center justify-between gap-2">
+            <div role="tablist" aria-label="Consola de la tarea" className="flex gap-1 rounded-full border border-line bg-surface/60 p-0.5 text-[11.5px]">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={consoleTab === 'agent'}
+                onClick={() => setConsoleTab('agent')}
+                className={cx(
+                  'h-7 rounded-full px-3 transition-colors',
+                  consoleTab === 'agent' ? 'bg-cta font-medium text-cta-text' : 'text-text-2 hover:text-text',
+                )}
+              >
+                Salida del agente
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={consoleTab === 'shell'}
+                onClick={() => setConsoleTab('shell')}
+                className={cx(
+                  'inline-flex h-7 items-center gap-1.5 rounded-full px-3 transition-colors',
+                  consoleTab === 'shell' ? 'bg-cta font-medium text-cta-text' : 'text-text-2 hover:text-text',
+                )}
+              >
+                <TerminalIcon size={12} /> Terminal
+              </button>
+            </div>
+            {consoleTab === 'shell' && (
+              <span className="font-mono text-[10.5px] text-text-muted">Interactiva · worktree</span>
+            )}
+          </div>
+        )}
+
+        <div className={cx('flex-1', consoleTab === 'shell' ? 'min-h-[280px]' : 'min-h-[220px]')}>
+          {consoleTab === 'shell' && live ? (
+            <WorktreeTerminal taskId={task.id} />
+          ) : shown ? (
+            <Terminal runKey={shown.id} chunks={output[shown.id] ?? EMPTY} />
+          ) : (
+            <div className="grid h-full place-items-center rounded-[12px] bg-bg-deep text-sm text-text-muted">Aún no se ha ejecutado.</div>
+          )}
+        </div>
+
+        <FlowSection taskId={task.id} busy={!!running} />
+        {task.reviewDraft && <ReviewDraftCard draft={task.reviewDraft} />}
+
+        {running ? (
+          <Pill onClick={() => send({ c: 'run.cancel', runId: running.id })} disabled={!live}>
+            <Square size={14} /> Detener
+          </Pill>
+        ) : (
+          <div className="flex items-end gap-2">
+            <ModelSelect
+              label="Modelo"
+              value={model}
+              models={models}
+              auto={task.manual === false || model === '' ? `Automático · ${task.model.label}` : 'Automático (router)'}
+              onChange={(v) => {
+                setModel(v);
+                // Persist the choice: '' hands the task back to the router.
+                send({ c: 'task.update', taskId: task.id, model: v || null });
+              }}
+            />
+            <Pill variant="cta" disabled={!live} onClick={() => send({ c: 'run.start', taskId: task.id })}>
+              <Play size={14} /> {latest ? 'Continuar' : 'Iniciar'}
+            </Pill>
+          </div>
+        )}
+        {!latest && task.status === 'todo' && <SimilarWorkBox taskId={task.id} live={live} />}
+        {!running && task.status !== 'done' && <QueueRow taskId={task.id} queued={!!task.queuedAt} block={quotaBlock(quotas, settings, task.model.provider)} label={task.model.label} live={live} />}
+        {task.status === 'review' && (
+          <Pill onClick={() => send({ c: 'task.update', taskId: task.id, status: 'done' })}>
+            <Check size={14} /> Marcar como hecha
+          </Pill>
+        )}
+
+        <fieldset className="flex flex-col gap-2 rounded-[16px] border border-line p-3">
+          <legend className="label-mono px-1">Pasar la posta</legend>
+          <div className="flex items-end gap-2">
+            <ModelSelect label="A" value={target} onChange={setTarget} models={models} />
+            <Pill
+              variant="cta"
+              disabled={!live || !target || !latest}
+              onClick={() => {
+                send({ c: 'handoff.pass', taskId: task.id, toModel: target, note: note.trim() || undefined });
+                setNote('');
+              }}
+            >
+              <ArrowRightLeft size={14} /> Pasar
+            </Pill>
+          </div>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Indicación opcional para el siguiente agente…"
+            aria-label="Indicación para el siguiente agente"
+            className="h-10 rounded-full bg-glass px-4 text-[13px] text-text placeholder:text-text-muted focus:outline-none"
+          />
+        </fieldset>
+
+        <div className="flex gap-2">
+          <Pill className="flex-1" disabled={!live || !latest} onClick={() => openDiff(task.id)}>
+            <GitCompare size={14} /> Cambios
+          </Pill>
+          <Pill className="flex-1" onClick={() => openArena(task.id)} title="Varios modelos resuelven la tarea en paralelo y eliges la mejor propuesta">
+            <Swords size={14} /> Arena
+          </Pill>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function QuickSubtaskInput({ onAdd }: { onAdd: (text: string) => void }) {
+  const [text, setText] = useState('');
+  return (
+    <form
+      className="flex items-center gap-1.5 pt-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!text.trim()) return;
+        onAdd(text.trim());
+        setText('');
+      }}
+    >
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="+ Añadir subtarea / criterio…"
+        aria-label="Añadir subtarea"
+        className="h-7 min-w-0 flex-1 rounded-lg border border-line/70 bg-surface/60 px-2.5 text-[12px] text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
+      />
+      {text.trim() && (
+        <button
+          type="submit"
+          aria-label="Añadir"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-cta text-cta-text hover:opacity-90"
+        >
+          <Plus size={13} />
+        </button>
+      )}
+    </form>
+  );
+}
+
+function DescriptionWithChecklist({
+  description,
+  editable,
+  onToggle,
+  onAddItem,
+}: {
+  description: string;
+  editable: boolean;
+  onToggle: (index: number) => void;
+  onAddItem: (text: string) => void;
+}) {
+  const items = useMemo(() => parseChecklist(description), [description]);
+  const done = items.filter((it) => it.checked).length;
+
+  return (
+    <div className="mt-2 space-y-2">
+      {items.length > 0 && (
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-text-muted">
+            <CheckSquare size={11} className={done === items.length ? 'text-gemini' : 'text-cta'} />
+            {done}/{items.length} completadas
+          </span>
+          <div className="h-1 flex-1 overflow-hidden rounded-full bg-surface-raised">
+            <div
+              className="h-full rounded-full transition-[width] duration-300"
+              style={{
+                width: `${Math.round((done / items.length) * 100)}%`,
+                background: done === items.length ? color.gemini : color.cta,
+              }}
+            />
+          </div>
+        </div>
+      )}
+      <MarkdownView
+        content={description}
+        compact
+        onToggleChecklist={editable ? onToggle : undefined}
+      />
+      {editable && <QuickSubtaskInput onAdd={onAddItem} />}
+    </div>
+  );
+}

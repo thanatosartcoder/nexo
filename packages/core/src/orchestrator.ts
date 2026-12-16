@@ -1,0 +1,2537 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { newId, now, type GlobalDb, type HubDb } from '@hub/db';
+import { ContextStore, Memory, buildHandoffPrompt, syncInstructionFiles, type Embedder, type Handoff } from '@hub/context-hub';
+import type {
+  WorktreeView,
+  AdapterEvent,
+  Building,
+  CityImpact,
+  CliToolStatus,
+  CommandApprovalDecision,
+  CommandApprovalRequest,
+  HubCommand,
+  HubEvent,
+  ModelRef,
+  PermissionRequest,
+  PrDetail,
+  PrPanelError,
+  PrStateFilter,
+  PrSummary,
+  Provider,
+  ProviderAdapter,
+  QuotaWindow,
+  Run,
+  Snapshot,
+  Task,
+} from '@hub/shared';
+import {
+  CITY_ORGANIZE_SCHEMA,
+  fileMatchesPaths,
+  moduleForSpecPath,
+  organizeCityPrompt,
+  organizeSubCityPrompt,
+  parseOrganizedCity,
+  resolveScopeNode,
+  saveCityConfig,
+  saveSubCityConfig,
+  summarizeRepoTree,
+  summarizeSubtree,
+  type SubCityModel,
+} from '@hub/city';
+import { budgetLevel } from '@hub/workflows';
+import { FlowLibrary } from './flow-library';
+import { Arenas } from './arena';
+import { PullRequestWatcher, prTaskDescription } from './pull-requests';
+import { PrPanelService, hasRunningChecks, type GhProbe } from './pr-panel';
+import { TriggerWatcher } from './triggers';
+import { detectTestCommand, runProjectTests } from './tests-runner';
+import { CityService } from './city';
+import { Game } from './game';
+import { findSimilarWork, reusePrompt } from './similar';
+import { importDocuments, listDocCandidates, listMemoryEntries, searchMemoryEntries } from './memory-explorer';
+import { weeklyReport } from './report';
+import { probeCliTools } from './cli-status';
+import { installClaudeStatusLine, runDoctor } from './doctor';
+import { gatherRepoFlowContext } from './repo-flow-assistant';
+import { ShellManager } from './shell';
+import { importTicket } from './ticket-import';
+import {
+  MergeConflictError,
+  changedFilesForBranch,
+  changedFilesForTask,
+  ensureArenaWorktree,
+  ensureTaskWorktree,
+  excludeHubDirs,
+  fetchPullRequest,
+  finalizeConflictWorktree,
+  listBranches,
+  listHubWorktrees,
+  listRepoFiles,
+  isGitRepo,
+  mergeParallelWorktrees,
+  mergeTask,
+  prepareConflictWorktree,
+  remainingConflicts,
+  removeTaskWorktree,
+  resolveStartRef,
+  taskDiff,
+  taskWorktreePath,
+} from './git';
+import { WorkflowEngine, type StepContext } from './workflow-engine';
+import { CoreRepo } from './repo';
+import { Routing } from './routing';
+
+export interface OrchestratorConfig {
+  repoPath: string;
+  db: HubDb;
+  /** Shared global DB (~/.hub-ia/global.sqlite) for quotas, prices and shared settings (ADR-0022). */
+  globalDb?: GlobalDb;
+  /** Aggregated tokensSince across all open repos in a Workspace (ADR-0022). */
+  tokensSince?: (provider: string, since: number) => number;
+  /** Inherited safe command prefixes from the repo's Workspace profile (Plan 4, Fase 13.2). */
+  profileAllowedCommands?: () => string[];
+  /** Bundled Context Hub MCP server (packages/context-hub/dist/context-hub.mjs). */
+  contextHubEntry: string;
+  dbPath: string;
+  modelsDir?: string;
+  adapters: ProviderAdapter[];
+  embedder?: Embedder;
+  /** Disable worktrees (tests or non-git folders). Defaults to true when the repo is git. */
+  worktrees?: boolean;
+  /** Recalculate the city on file changes (default true; tests turn it off). */
+  watchCity?: boolean;
+  /** Countdown before an unanswered provider switch happens (SPEC §7.4). Default 6 s. */
+  switchCountdownMs?: number;
+  /** How often to read quotas outside of runs (agy /usage). 0 disables. Default 5 min. */
+  quotaPollMs?: number;
+  /** How often to look for new pull requests and CI failures (ADR-0015, Fase 6.6); 0 = never. Default 2 min. */
+  prPollMs?: number;
+  /** How often to check local branches for new commits (Fase 6.6); 0 = never. Default 60 s. */
+  commitPollMs?: number;
+  /** GitHub CLI binary (tests use a fake). */
+  ghBin?: string;
+  /** Optional custom `gh` probe (tests inject a mock for PR panel operations). */
+  ghProbe?: GhProbe;
+  /** Live interactive command permission timeout in ms (Plan 4, Fase 11.1). Default 5 min. */
+  permissionTimeoutMs?: number;
+  /** Optional custom fetch implementation (tests mock Jira/Linear API). */
+  fetchFn?: typeof fetch;
+}
+
+interface PendingSwitch {
+  from: ModelRef;
+  to: ModelRef;
+  runId?: string;
+  /** Absent when "avisar antes de cambiar" is off. */
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+const PR_POLL_ACTIVE_MS = 15_000;
+const PR_POLL_IDLE_MS = 60_000;
+const PR_LIST_FRESH_MS = 15_000;
+const PR_DETAIL_FRESH_MS = 10_000;
+
+const AGENT_GUIDE = [
+  'Trabajas desde Hub IA, junto con agentes de otros proveedores.',
+  'El servidor MCP "context-hub" es la fuente de verdad del proyecto:',
+  '- Al empezar, llama a get_project_context.',
+  '- Registra las decisiones técnicas con save_decision.',
+  '- Antes de terminar, llama a write_handoff con objetivo, hecho, pendiente, archivos y decisiones.',
+  '- Ejecuta un solo comando simple por llamada en terminal (sin encadenar con &&, ;, | ni redirecciones).',
+].join('\n');
+
+interface ActiveRun {
+  run: Run;
+  adapter: ProviderAdapter;
+  module?: string;
+  lastFile?: string;
+  finished: Promise<void>;
+}
+
+/**
+ * Real orchestrator (Fase 1): tasks, runs through the official CLIs, usage and
+ * quota tracking, the Context Hub and "Pasar la posta". Speaks the same HubEvent
+ * protocol as FakeCore.
+ */
+export class Orchestrator {
+  private readonly repo: CoreRepo;
+  readonly store: ContextStore;
+  private readonly memory: Memory;
+  private readonly listeners = new Set<(e: HubEvent) => void>();
+  private readonly active = new Map<string, ActiveRun>();
+  private readonly projectId: string;
+  private catalog = new Map<string, ModelRef>();
+  readonly city: CityService;
+  readonly game: Game;
+  readonly arenas: Arenas;
+  readonly pullRequests: PullRequestWatcher;
+  readonly triggers: TriggerWatcher;
+  private readonly prPanel: PrPanelService;
+  private prWatch: {
+    active: boolean;
+    state: PrStateFilter;
+    number?: number;
+    timer?: ReturnType<typeof setTimeout>;
+    busy: boolean;
+  } = { active: false, state: 'open', busy: false };
+  private prCache = new Map<PrStateFilter, { prs: PrSummary[]; viewerLogin?: string; updatedAt: string; error?: PrPanelError }>();
+  private prDetailCache = new Map<number, { detail: PrDetail; updatedAt: string }>();
+  private prTaskPending = new Map<number, Promise<{ taskId: string; detail: PrDetail; created: boolean }>>();
+  private readonly shells: ShellManager;
+  private prTimer?: ReturnType<typeof setInterval>;
+  private commitTimer?: ReturnType<typeof setInterval>;
+  private useWorktrees = false;
+  readonly routing: Routing;
+  private readonly proposals = new Map<string, PendingSwitch>();
+  /** Last confirmed switch per task, for "Deshacer". */
+  private readonly lastSwitch = new Map<string, { from: ModelRef; to: ModelRef }>();
+  /** Runs whose switch the user declined: don't ask again. */
+  private readonly declined = new Set<string>();
+  private readonly background = new Set<Promise<unknown>>();
+  private pollTimer?: ReturnType<typeof setInterval>;
+  readonly library: FlowLibrary;
+  readonly workflows: WorkflowEngine;
+  /** Tasks whose triggers must not fire (created by a schedule). */
+  private readonly noTriggers = new Set<string>();
+  /** Run-budget alerts already shown. */
+  private readonly runAlerts = new Set<string>();
+  /** Active conflict-resolution agent runs (Fase 7.4), keyed by runId. */
+  private readonly conflictRuns = new Map<string, { taskId: string; target: string; files: string[] }>();
+  /** Pending live command permission approvals (Plan 4, Fase 11.1), keyed by requestId. */
+  private readonly pendingPermissions = new Map<
+    string,
+    {
+      request: PermissionRequest;
+      resolve: (d: CommandApprovalDecision) => void;
+      timer: ReturnType<typeof setTimeout>;
+      liveAllowed: string[];
+    }
+  >();
+  /** Current drill-down scope in the code city (Plan 3); [] = root city. */
+  private cityScope: string[] = [];
+  private currentCityView?: SubCityModel;
+  /** Active Impact X-Ray target (Plan 4, Fase 10.2), re-projected when entering/leaving sub-cities. */
+  private activeImpact?: { kind: 'task' | 'branch'; id: string; label: string; baseBranch: string; files: string[] };
+  private cachedBranches: { current?: string; branches: string[] } = { branches: [] };
+  private cachedCliTools: CliToolStatus[] = [];
+
+  constructor(private readonly cfg: OrchestratorConfig) {
+    this.memory = new Memory(cfg.db, cfg.embedder);
+    this.store = new ContextStore(cfg.db, this.memory, cfg.repoPath);
+    this.repo = new CoreRepo(cfg.db, (id) => this.modelRef(id), cfg.globalDb, cfg.tokensSince);
+    this.repo.migrateToGlobal();
+    this.shells = new ShellManager({
+      onOpened: (info) => this.emit({ t: 'shell.opened', ...info }),
+      onOutput: (taskId, data) => this.emit({ t: 'shell.output', taskId, data }),
+      onClosed: (taskId, code) => this.emit({ t: 'shell.closed', taskId, code }),
+    });
+    this.projectId = basename(cfg.repoPath);
+    this.repo.ensureProject(this.projectId, this.projectId, cfg.repoPath);
+    this.routing = new Routing({
+      repo: this.repo,
+      catalog: () => this.catalog,
+      adapterFor: (p) => this.cfg.adapters.find((a) => a.provider === p && this.installed.has(a)),
+      repoPath: cfg.repoPath,
+    });
+    this.city = new CityService(cfg.db, cfg.repoPath, () => {
+      if (this.cityScope.length) {
+        this.track(this.enterCityScope(this.cityScope));
+      } else {
+        this.emitCity();
+      }
+      this.game.check();
+    });
+    this.game = new Game(cfg.db, {
+      emit: (e) => this.emit(e),
+      savedFlows: () => this.library.entries().filter((f) => f.source === 'saved' && !f.error).length,
+      maxFloors: () => this.city.maxFloors(),
+    });
+    this.library = new FlowLibrary(cfg.repoPath, {
+      knownModels: () => new Set(this.catalog.keys()),
+      exclusive: () => this.game.isEquipped('exclusive_template'),
+      onChange: () => {
+        this.emit({ t: 'flows.updated', flows: this.library.entries() });
+        this.game.check();
+      },
+      onSchedule: (entry) => this.workflows.onSchedule(entry),
+    });
+    this.workflows = new WorkflowEngine({
+      repo: this.repo,
+      routing: this.routing,
+      library: this.library,
+      emit: (e) => this.emit(e),
+      track: (p) => this.track(p),
+      modelRef: (id) => this.modelRef(id),
+      hasModel: (id) => this.catalog.has(id),
+      isRunning: (taskId) => !!this.runningFor(taskId),
+      activeRunId: (taskId) => this.runningFor(taskId)?.run.id,
+      activeRunIds: (taskId) => [...this.active.values()].filter((a) => a.run.taskId === taskId).map((a) => a.run.id),
+      stopRun: (runId) => this.cancelRun(runId),
+      startRun: (taskId, opts) => this.startRun(taskId, opts),
+      mergeParallel: (taskId, keys) => mergeParallelWorktrees(cfg.repoPath, taskId, keys),
+      cleanupWorktrees: async (keys) => {
+        for (const k of keys) await removeTaskWorktree(cfg.repoPath, k).catch(() => undefined);
+      },
+      handoffFor: (taskId) => this.handoffFor(taskId),
+      handoffPrompt: async (taskId, handoff, note) =>
+        buildHandoffPrompt(handoff, await this.store.getProjectContext(this.repo.taskRow(taskId)?.title), note),
+      createTask: (title, description, opts) => this.createTask(title, description, undefined, opts),
+      startArena: (taskId, models, opts) => this.arenas.start(taskId, models, opts),
+    });
+    this.arenas = new Arenas({
+      db: cfg.db,
+      repo: this.repo,
+      repoPath: cfg.repoPath,
+      emit: (e) => this.emit(e),
+      modelRef: (id) => this.modelRef(id),
+      hasQuota: (model) => this.routing.hasQuota(this.modelRef(model).provider),
+      startRun: (taskId, opts) => this.startRun(taskId, opts),
+      cancelRun: (runId) => this.cancelRun(runId),
+      isRunning: (taskId) => !!this.runningFor(taskId),
+      onPicked: (a) => {
+        if (a.workflowRunId !== undefined && a.step !== undefined) this.workflows.arenaPicked(a.workflowRunId, a.step);
+      },
+      keyFor: (taskId, n) => `${taskId}--${n}`,
+    });
+    this.pullRequests = new PullRequestWatcher({
+      db: cfg.db,
+      repoPath: cfg.repoPath,
+      gh: cfg.ghBin ?? 'gh',
+      emit: (e) => this.emit(e),
+      flows: () => this.library.valid(),
+      createTask: (title, description) => this.createTask(title, description, undefined, { skipTriggers: true }),
+      apply: async (taskId, slug) => void (await this.workflows.apply(taskId, slug, { auto: true })),
+      setting: (k) => this.repo.setting(k),
+      setSetting: (k, v) => this.repo.setSetting(k, v),
+    });
+    this.prPanel = new PrPanelService(cfg.repoPath, cfg.ghBin ?? 'gh', cfg.ghProbe);
+    this.triggers = new TriggerWatcher({
+      db: cfg.db,
+      repoPath: cfg.repoPath,
+      gh: cfg.ghBin ?? 'gh',
+      emit: (e) => this.emit(e),
+      flows: () => this.library.valid(),
+      createTask: (title, description) => this.createTask(title, description, undefined, { skipTriggers: true }),
+      apply: async (taskId, slug) => void (await this.workflows.apply(taskId, slug, { auto: true })),
+      setting: (k) => this.repo.setting(k),
+      setSetting: (k, v) => this.repo.setSetting(k, v),
+    });
+  }
+
+  private readonly installed = new Set<ProviderAdapter>();
+
+  async init(): Promise<void> {
+    for (const a of this.cfg.adapters) {
+      if (!(await a.isInstalled())) continue;
+      this.installed.add(a);
+      for (const m of await a.listModels()) this.catalog.set(m.id, { provider: m.provider, model: m.id, label: m.label });
+    }
+    const git = await isGitRepo(this.cfg.repoPath);
+    this.useWorktrees = (this.cfg.worktrees ?? true) && git;
+    if (git) {
+      await excludeHubDirs(this.cfg.repoPath);
+      this.cachedBranches = await listBranches(this.cfg.repoPath);
+    }
+    syncInstructionFiles(this.cfg.repoPath);
+    this.library.start();
+    await this.refreshCity();
+    if (this.cfg.watchCity !== false) this.city.watch();
+    this.game.check();
+    const pollMs = this.cfg.quotaPollMs ?? 300_000;
+    if (pollMs > 0) {
+      this.track(this.refreshCliTools());
+      this.track(this.pollQuotas());
+      this.pollTimer = setInterval(() => this.track(this.pollQuotas()), pollMs);
+      this.pollTimer.unref?.();
+      // Cheap check every minute: a window that resets shows up at zero right away.
+      this.resetTimer = setInterval(() => this.track(this.checkQuotaResets()), 60_000);
+      this.resetTimer.unref?.();
+    }
+    const prMs = this.cfg.prPollMs ?? 120_000;
+    if (prMs > 0 && this.useWorktrees) {
+      const pollRemote = () => {
+        this.track(this.pullRequests.poll());
+        this.track(this.triggers.pollCi());
+      };
+      this.prTimer = setInterval(pollRemote, prMs);
+      this.prTimer.unref?.();
+      pollRemote();
+    }
+    const commitMs = this.cfg.commitPollMs ?? (this.cfg.prPollMs === 0 ? 0 : 60_000);
+    if (commitMs > 0 && this.useWorktrees) {
+      this.commitTimer = setInterval(() => this.track(this.triggers.pollCommits()), commitMs);
+      this.commitTimer.unref?.();
+      this.track(this.triggers.pollCommits());
+    }
+  }
+
+  /** Stops timers (tests and shutdown). */
+  close(): void {
+    this.shells.closeAll();
+    for (const id of [...this.pendingPermissions.keys()]) this.respondPermission(id, 'deny');
+    this.library.close();
+    this.city.close();
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.resetTimer) clearInterval(this.resetTimer);
+    if (this.prTimer) clearInterval(this.prTimer);
+    if (this.commitTimer) clearInterval(this.commitTimer);
+    this.stopPrWatch();
+    for (const p of this.proposals.values()) clearTimeout(p.timer);
+    this.proposals.clear();
+  }
+
+  /** Background work: awaited by idle(); failures surface as an error event, never silently. */
+  private track<T>(p: Promise<T>): Promise<T> {
+    this.background.add(p);
+    void p
+      .catch((err: unknown) => this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) }))
+      .finally(() => this.background.delete(p));
+    return p;
+  }
+
+  /** Reads quotas that adapters can report outside of a run (agy /usage). */
+  private lastQuotaCheck = Date.now();
+  private resetTimer?: ReturnType<typeof setInterval>;
+
+  get repoPath(): string {
+    return this.cfg.repoPath;
+  }
+
+  get db(): HubDb {
+    return this.cfg.db;
+  }
+
+  get activeCount(): number {
+    return this.active.size;
+  }
+
+  localTokensSince(provider: string, since: number): number {
+    return this.repo.localTokensSince(provider, since);
+  }
+
+  async checkQuotaResets(): Promise<void> {
+    const at = Date.now();
+    for (const window of this.repo.expiredQuotas(this.lastQuotaCheck, at)) this.emit({ t: 'quota.updated', window });
+    this.lastQuotaCheck = at;
+    // Local quota sources (the Claude status line file) are free to read.
+    for (const a of this.installed) {
+      if (!a.localQuota || !a.readQuota) continue;
+      for (const ev of await a.readQuota(this.cfg.repoPath).catch(() => [])) if (ev.type === 'quota_hint') this.recordQuota(a.provider, ev);
+    }
+    await this.startWaiting();
+  }
+
+  private reusePromptFor(taskId: string, fromId: string): string {
+    const row = this.repo.taskRow(taskId);
+    const from = this.repo.taskRow(fromId);
+    const handoff = this.store.getHandoff(fromId);
+    if (!row || !from || !handoff) throw new Error('Esa tarea no dejó un traspaso para reutilizar.');
+    return reusePrompt(row.title, row.description ?? undefined, from as any, handoff);
+  }
+
+  /** Flows and tasks waiting for quota start once there is quota (ADR-0017). */
+  async startWaiting(): Promise<void> {
+    await this.workflows.resumeWaiting();
+    for (const row of this.repo.queuedTasks()) {
+      if (this.runningFor(row.id) || this.repo.openWorkflowFor(row.id) || row.status === 'done') {
+        this.repo.setQueued(row.id, false);
+        continue;
+      }
+      const model = this.queuedModel(row);
+      if (!model) continue;
+      this.repo.setQueued(row.id, false);
+      this.emit({ t: 'notice', tone: 'info', message: `«${row.title}»: ${this.modelRef(model).label} tiene cuota de nuevo; la tarea arranca.` });
+      await this.startRun(row.id, { model }).catch((err) => {
+        this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+        this.emit({ t: 'task.updated', task: this.repo.task(row.id)! });
+      });
+    }
+  }
+
+  /** The model a queued task would run on now, if it has quota: its own if chosen by hand, else the router's. */
+  private queuedModel(row: Record<string, any>): string | undefined {
+    if (row.manual_override) return this.routing.hasQuota(this.modelRef(row.assigned_model).provider) ? row.assigned_model : undefined;
+    return this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined })?.model;
+  }
+
+  private queueRun(taskId: string, queued: boolean): void {
+    const row = this.repo.taskRow(taskId);
+    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    if (queued && (this.runningFor(taskId) || this.repo.openWorkflowFor(taskId))) throw new Error('La tarea ya está en marcha o tiene un flujo abierto.');
+    if (queued && row.status === 'done') throw new Error('La tarea ya está terminada.');
+    this.repo.setQueued(taskId, queued);
+    this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+    if (queued) this.track(this.startWaiting());
+  }
+
+  async pollQuotas(): Promise<void> {
+    for (const a of this.installed) {
+      if (!a.readQuota) continue;
+      try {
+        for (const ev of await a.readQuota(this.cfg.repoPath)) {
+          if (ev.type === 'quota_hint') this.recordQuota(a.provider, ev);
+        }
+      } catch {
+        // Best effort.
+      }
+    }
+  }
+
+  subscribe(listener: (e: HubEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(e: HubEvent): void {
+    for (const l of this.listeners) l(e);
+    // Flow progress changes what the buildings show.
+    if (e.t === 'workflow.updated') this.emitCity();
+    if (e.t === 'workflow.finished') this.track(this.onFlowDone(e.id, e.taskId, e.module));
+    // Arquitecto unlocks an exclusive template in the library.
+    if (e.t === 'game.reward' && e.achievement?.cosmetic === 'exclusive_template') this.emit({ t: 'flows.updated', flows: this.library.entries() });
+  }
+
+  // ── Commands ───────────────────────────────────────────────────────────────
+
+  async handle(cmd: HubCommand): Promise<void> {
+    try {
+      switch (cmd.c) {
+        case 'hello':
+          this.emit({ t: 'snapshot', snapshot: this.snapshot() });
+          break;
+        case 'task.create':
+          this.createTask(cmd.title, cmd.description, cmd.model, { baseBranch: cmd.baseBranch });
+          break;
+        case 'run.start':
+          await this.startRun(cmd.taskId, { model: cmd.model, prompt: cmd.prompt ?? (cmd.reuseFrom ? this.reusePromptFor(cmd.taskId, cmd.reuseFrom) : undefined) });
+          break;
+        case 'report.get':
+          this.emit({
+            t: 'report.ready',
+            report: weeklyReport(this.cfg.db, (id) => this.modelRef(id), Date.now(), cmd.days ?? 7, this.projectId),
+          });
+          break;
+        case 'task.similar': {
+          const row = this.repo.taskRow(cmd.taskId);
+          if (!row) break;
+          const others = this.repo.taskRows();
+          this.emit({ t: 'task.similar', taskId: cmd.taskId, matches: await findSimilarWork(row as any, others as any, this.memory, this.store) });
+          break;
+        }
+        case 'run.queue':
+          this.queueRun(cmd.taskId, cmd.queued);
+          break;
+        case 'run.cancel':
+          await this.userStop(cmd.runId);
+          break;
+        case 'run.backlog':
+          this.emit({ t: 'run.backlog', runId: cmd.runId, chunks: this.repo.output(cmd.runId) });
+          break;
+        case 'handoff.pass':
+          await this.passBaton(cmd.taskId, cmd.toModel, cmd.note);
+          break;
+        case 'task.update':
+          this.updateTask(cmd.taskId, cmd.status, cmd.model, cmd.title, cmd.description, cmd.baseBranch);
+          break;
+        case 'settings.update':
+          this.routing.updateSettings(cmd.patch);
+          this.emitSettings();
+          break;
+        case 'price.update':
+          this.repo.setPrice(cmd.price);
+          this.emitSettings();
+          break;
+        case 'switch.confirm':
+          await this.confirmSwitch(cmd.taskId);
+          break;
+        case 'switch.cancel':
+          this.cancelSwitch(cmd.taskId);
+          break;
+        case 'switch.undo':
+          await this.undoSwitch(cmd.taskId);
+          break;
+        case 'dev.simulateQuota':
+          this.simulateQuota(cmd.provider, cmd.pct);
+          break;
+        case 'flow.save': {
+          const { warnings } = this.library.save(cmd.yaml, cmd.previousSlug);
+          this.emit({ t: 'flows.updated', flows: this.library.entries() });
+          this.game.check();
+          if (warnings.length) this.emit({ t: 'notice', tone: 'warn', message: `Flujo guardado con avisos: ${warnings.join('; ')}` });
+          break;
+        }
+        case 'flow.delete':
+          this.library.remove(cmd.slug);
+          this.emit({ t: 'flows.updated', flows: this.library.entries() });
+          break;
+        case 'flow.generate':
+          await this.workflows.generate(cmd.description, [...this.catalog.values()].map((m) => ({ id: m.model, label: m.label })));
+          break;
+        case 'flow.generateFromRepo': {
+          const ctx = gatherRepoFlowContext(this.cfg.repoPath, this.routing.settings().allowedCommands);
+          const sourceLabel = ctx.sources.length ? ctx.sources.join(', ') : ctx.repoName;
+          await this.workflows.generate(
+            ctx.promptDescription,
+            [...this.catalog.values()].map((m) => ({ id: m.model, label: m.label })),
+            { suggestedCommands: ctx.suggestedCommands, source: sourceLabel },
+          );
+          break;
+        }
+        case 'permission.respond':
+          this.respondPermission(cmd.requestId, cmd.decision);
+          break;
+        case 'ticket.import':
+          await this.handleTicketImport(cmd.input);
+          break;
+        case 'shell.open': {
+          const wt = taskWorktreePath(this.cfg.repoPath, cmd.taskId);
+          const cwd = existsSync(wt) ? wt : this.cfg.repoPath;
+          this.shells.open(cmd.taskId, cwd, cmd.cols, cmd.rows);
+          break;
+        }
+        case 'shell.input':
+          this.shells.write(cmd.taskId, cmd.data);
+          break;
+        case 'shell.resize':
+          this.shells.resize(cmd.taskId, cmd.cols, cmd.rows);
+          break;
+        case 'shell.close':
+          this.shells.close(cmd.taskId);
+          break;
+        case 'flow.apply':
+          await this.workflows.apply(cmd.taskId, cmd.slug);
+          break;
+        case 'workflow.pause':
+          await this.workflows.pause(cmd.taskId);
+          break;
+        case 'workflow.resume':
+          await this.workflows.resume(cmd.taskId);
+          break;
+        case 'workflow.cancel': {
+          const arena = this.arenas.openFor(cmd.taskId);
+          if (arena) await this.arenas.cancel(arena.id);
+          await this.workflows.cancel(cmd.taskId);
+          break;
+        }
+        case 'workflow.approve':
+          await this.workflows.approve(cmd.workflowRunId, cmd.note);
+          break;
+        case 'workflow.reject':
+          await this.workflows.reject(cmd.workflowRunId, cmd.note);
+          break;
+        case 'task.diff':
+          this.emit({ t: 'task.diff', diff: await this.diff(cmd.taskId) });
+          break;
+        case 'task.merge':
+          await this.merge(cmd.taskId);
+          break;
+        case 'task.resolveConflicts':
+          await this.resolveConflicts(cmd.taskId, cmd.model);
+          break;
+        case 'task.discard':
+          await this.discard(cmd.taskId);
+          break;
+        case 'game.claim':
+          this.game.claim(cmd.goalId, cmd.week);
+          break;
+        case 'cosmetic.equip':
+          this.game.equip(cmd.id, cmd.equipped);
+          if (cmd.id === 'exclusive_template') this.emit({ t: 'flows.updated', flows: this.library.entries() });
+          break;
+        case 'workflow.removeStep':
+          this.workflows.removeStep(cmd.workflowRunId, cmd.index);
+          break;
+        case 'workflow.addStep':
+          await this.workflows.addStep(cmd.workflowRunId, cmd.step, cmd.at);
+          break;
+        case 'worktrees.list':
+          this.emit({ t: 'worktrees.listed', worktrees: await this.worktrees() });
+          break;
+        case 'worktrees.remove':
+          await this.removeWorktrees(cmd.keys);
+          break;
+        case 'memory.list':
+          this.emit({
+            t: 'memory.listed',
+            entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p), cmd),
+            contextMd: this.store.readMasterContext(),
+          });
+          break;
+        case 'memory.search':
+          this.emit({
+            t: 'memory.listed',
+            entries: await searchMemoryEntries(this.cfg.db, this.store, this.memory, (p) => this.city.moduleFor(p), cmd.query, cmd),
+            contextMd: this.store.readMasterContext(),
+            query: cmd.query,
+          });
+          break;
+        case 'memory.update': {
+          if (cmd.source === 'context') {
+            await this.store.writeMasterContext(cmd.body);
+            this.emit({ t: 'notice', tone: 'info', message: 'CONTEXT.md guardado y reindexado.' });
+          } else if (cmd.source === 'decision') {
+            const ok = await this.store.updateDecision(cmd.ref, cmd.title ?? '', cmd.body);
+            if (!ok) throw new Error('Esa decisión ya no existe.');
+            this.emit({ t: 'notice', tone: 'info', message: 'Decisión actualizada y reindexada.' });
+          } else if (cmd.source === 'note') {
+            await this.store.saveNote(cmd.ref, cmd.title ?? '', cmd.body);
+            this.emit({ t: 'notice', tone: 'info', message: 'Nota actualizada y reindexada.' });
+          }
+          this.emit({
+            t: 'memory.listed',
+            entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
+            contextMd: this.store.readMasterContext(),
+          });
+          break;
+        }
+        case 'memory.createNote':
+          await this.store.saveNote(undefined, cmd.title, cmd.body, cmd.module);
+          this.emit({ t: 'notice', tone: 'info', message: 'Nota guardada en el Context Hub.' });
+          this.emit({
+            t: 'memory.listed',
+            entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
+            contextMd: this.store.readMasterContext(),
+          });
+          break;
+        case 'memory.delete':
+          if (cmd.source === 'decision') this.store.deleteDecision(cmd.ref);
+          else if (cmd.source === 'handoff') this.store.deleteHandoff(cmd.ref);
+          else if (cmd.source === 'note') this.store.deleteNote(cmd.ref);
+          else if (cmd.source === 'doc') this.store.deleteDoc(cmd.ref);
+          else throw new Error('CONTEXT.md se edita, no se borra desde aquí.');
+          this.emit({ t: 'notice', tone: 'info', message: 'Entrada eliminada de la memoria.' });
+          this.emit({
+            t: 'memory.listed',
+            entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
+            contextMd: this.store.readMasterContext(),
+          });
+          break;
+        case 'memory.listDocs': {
+          const files = (await isGitRepo(this.cfg.repoPath)) ? await listRepoFiles(this.cfg.repoPath) : [];
+          this.emit({ t: 'memory.docs', candidates: listDocCandidates(this.cfg.repoPath, files, this.cfg.db) });
+          break;
+        }
+        case 'memory.importDocs': {
+          const res = await importDocuments(this.cfg.repoPath, this.memory, cmd.paths);
+          const files = (await isGitRepo(this.cfg.repoPath)) ? await listRepoFiles(this.cfg.repoPath) : [];
+          this.emit({ t: 'memory.docs', candidates: listDocCandidates(this.cfg.repoPath, files, this.cfg.db) });
+          this.emit({
+            t: 'memory.listed',
+            entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
+            contextMd: this.store.readMasterContext(),
+          });
+          this.emit({
+            t: 'notice',
+            tone: 'info',
+            message: `${res.files} documento${res.files === 1 ? '' : 's'} importado${res.files === 1 ? '' : 's'} (${res.chunks} secciones indexadas localmente).`,
+          });
+          break;
+        }
+        case 'arena.start':
+          await this.arenas.start(cmd.taskId, cmd.models);
+          break;
+        case 'arena.pick':
+          await this.arenas.pick(cmd.arenaId, cmd.runId);
+          break;
+        case 'arena.cancel':
+          await this.arenas.cancel(cmd.arenaId);
+          break;
+        case 'arena.diff':
+          this.emit({ t: 'arena.diff', arenaId: cmd.arenaId, runId: cmd.runId, diff: await this.arenas.diff(cmd.arenaId, cmd.runId) });
+          break;
+        case 'city.enter':
+          await this.enterCityScope(cmd.scope);
+          break;
+        case 'city.relayout': {
+          const targetScope = cmd.scope ?? this.cityScope;
+          await this.city.relayout(targetScope);
+          if (targetScope.length) await this.enterCityScope(targetScope);
+          else this.emitCity();
+          break;
+        }
+        case 'city.organize':
+          await this.organizeCity(cmd.scope);
+          break;
+        case 'city.resetScope':
+          await this.resetCityScope(cmd.scope);
+          break;
+        case 'city.impact':
+          await this.computeCityImpact(cmd.taskId, cmd.branch);
+          break;
+        case 'git.branches':
+          await this.refreshBranches();
+          break;
+        case 'cli.refresh':
+          await this.refreshCliTools();
+          break;
+        case 'doctor.run':
+          await this.runDoctorDiagnostics(true);
+          break;
+        case 'doctor.fix':
+          await this.applyDoctorFix(cmd.action);
+          break;
+        case 'pr.list':
+          await this.refreshPrList(cmd.state ?? 'open', !!cmd.force);
+          break;
+        case 'pr.detail':
+          await this.handlePrDetail(cmd.number, !!cmd.force);
+          break;
+        case 'pr.diff':
+          await this.handlePrDiff(cmd.number);
+          break;
+        case 'pr.checkLog':
+          await this.handlePrCheckLog(cmd.number, cmd.runId);
+          break;
+        case 'pr.watch':
+          this.handlePrWatch(cmd.active, cmd.state, cmd.number);
+          break;
+        case 'pr.comment':
+          await this.handlePrComment(cmd.number, cmd.body);
+          break;
+        case 'pr.review':
+          await this.handlePrReview(cmd.number, cmd.event, cmd.body);
+          break;
+        case 'pr.merge':
+          await this.handlePrMerge(cmd.number, cmd.method, cmd.deleteBranch);
+          break;
+        case 'pr.rerunCheck':
+          await this.handlePrRerunCheck(cmd.number, cmd.runId, cmd.failedOnly ?? true);
+          break;
+        case 'pr.create':
+          await this.handlePrCreate(cmd);
+          break;
+        case 'pr.checkoutTask':
+          await this.handlePrCheckoutTask(cmd.number);
+          break;
+        case 'pr.fixCi':
+          await this.handlePrFixCi(cmd);
+          break;
+        case 'pr.addressReview':
+          await this.handlePrAddressReview(cmd);
+          break;
+      }
+    } catch (err) {
+      this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  snapshot(): Snapshot {
+    const game = this.game.view();
+    return {
+      mode: 'live',
+      projectName: this.projectId,
+      repoPath: this.cfg.repoPath,
+      currentBranch: this.cachedBranches.current,
+      branches: this.cachedBranches.branches,
+      cliTools: this.cachedCliTools,
+      detectedTestCommand: detectTestCommand(this.cfg.repoPath),
+      models: this.offeredModels(),
+      opencodeCatalog: [...this.catalog.values()].filter((m) => m.provider === 'opencode'),
+      runs: this.repo.runs(),
+      defaultModel: this.defaultModel(),
+      tasks: this.repo.tasks(),
+      buildings: this.buildingsWithAgents(),
+      roads: this.city.roads,
+      repoLanguages: this.city.languages,
+      quotas: this.repo.quotas(),
+      player: game.player,
+      game,
+      arenas: this.arenas.views(),
+      pendingPermissions: [...this.pendingPermissions.values()].map((p) => p.request),
+      settings: this.routing.settings(),
+      prices: this.repo.prices(),
+      forecasts: this.routing.forecasts(),
+      flows: this.library.entries(),
+      workflows: this.workflows.views(),
+      workflow: this.workflows.views().find((w) => w.status === 'running' || w.status === 'paused'),
+    };
+  }
+
+  private emitSettings(): void {
+    this.emit({ t: 'settings.updated', settings: this.routing.settings(), prices: this.repo.prices(), models: this.offeredModels() });
+    this.emit({ t: 'forecast.updated', forecasts: this.routing.forecasts() });
+  }
+
+  /**
+   * New task: heuristic level and route right away, then (in the background)
+   * the cheap-LLM classifier refines the level and re-routes (SPEC §7.1).
+   */
+  createTask(title: string, description?: string, model?: string, opts: { skipTriggers?: boolean; baseBranch?: string } = {}) {
+    const id = newId('task');
+    const h = this.routing.heuristic(title, description, this.moduleNames());
+    const chosen = model ?? this.routing.route(h.level, { estimatedTokens: h.estimatedTokens })?.model ?? this.defaultModel().model;
+    const baseBranch = opts.baseBranch?.trim() || undefined;
+    this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model });
+    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, estimatedTokens: h.estimatedTokens });
+    const task = this.repo.task(id)!;
+    this.emit({ t: 'task.created', task });
+    if (opts.skipTriggers || model) this.noTriggers.add(id);
+    if (this.routing.settings().llmClassifier) this.track(this.refineClassification(id));
+    else if (!this.noTriggers.has(id)) this.workflows.autoApply(id, h.level);
+    return task;
+  }
+
+  private async refineClassification(taskId: string): Promise<void> {
+    const row = this.repo.taskRow(taskId);
+    if (!row) return;
+    const { result, usage, model } = await this.routing.classify(row.title, row.description ?? undefined, this.moduleNames());
+    if (usage && model) this.repo.insertUsage({ runId: '', taskId, model, ...usage });
+    const now = this.repo.taskRow(taskId)!;
+    const patch: Parameters<CoreRepo['updateTask']>[1] = { level: result.level, reasons: result.reasons, estimatedTokens: result.estimatedTokens };
+    // Re-route only if nobody picked a model and it hasn't started.
+    if (!now.manual_override && now.status === 'todo') {
+      const routed = this.routing.route(result.level, { estimatedTokens: result.estimatedTokens });
+      if (routed) patch.model = routed.model;
+    }
+    this.repo.updateTask(taskId, patch);
+    this.emit({ t: 'task.classified', taskId, level: result.level, reasons: result.reasons });
+    this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+    if (!this.noTriggers.has(taskId)) this.workflows.autoApply(taskId, result.level);
+  }
+
+  /** Kanban moves, title/description/baseBranch edits and manual model choice; model null hands the task back to the router. */
+  private updateTask(
+    taskId: string,
+    status?: Task['status'],
+    model?: string | null,
+    title?: string,
+    description?: string | null,
+    baseBranch?: string | null,
+  ): void {
+    const row = this.repo.taskRow(taskId);
+    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    const textPatch: { title?: string; description?: string | null; baseBranch?: string | null } = {};
+    if (title !== undefined && title.trim()) textPatch.title = title.trim();
+    if (description !== undefined) textPatch.description = description ? description.trim() || null : null;
+    if (baseBranch !== undefined && !this.repo.lastRun(taskId)) {
+      textPatch.baseBranch = baseBranch ? baseBranch.trim() || null : null;
+    }
+    if (textPatch.title !== undefined || textPatch.description !== undefined || textPatch.baseBranch !== undefined) {
+      this.repo.updateTask(taskId, textPatch);
+    }
+    if (status && status !== 'running' && !this.runningFor(taskId)) {
+      this.repo.updateTask(taskId, { status });
+      if (status === 'done') this.onTaskDone(taskId);
+    }
+    if (model === null) {
+      const routed = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined });
+      this.repo.updateTask(taskId, { manual: false, model: routed?.model });
+    } else if (model) {
+      this.repo.updateTask(taskId, { manual: true, model: this.modelRef(model).model });
+    }
+    this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+  }
+
+  private moduleNames(): string[] {
+    return this.city.buildings.map((b) => b.module);
+  }
+
+  /** Starts a run of the task on a model; resolves once the run is launched (not finished). */
+  async startRun(
+    taskId: string,
+    opts: { model?: string; prompt?: string; handoff?: Handoff; step?: StepContext; role?: Run['role']; arena?: { id: string; key: string }; worktreeKey?: string } = {},
+  ): Promise<Run> {
+    const row = this.repo.taskRow(taskId);
+    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    // Arena contenders and parallel workflow branches run side by side; anything else waits for the task's run.
+    if (!opts.arena && !opts.worktreeKey && this.runningFor(taskId)) throw new Error('La tarea ya tiene una ejecución en curso.');
+    if (!opts.arena && this.arenas.openFor(taskId)) throw new Error('La tarea tiene una Arena abierta: elige una propuesta o cancélala.');
+    // A run started on a task with a flow in progress (provider switch, undo) belongs to its current step.
+    const step = opts.step ?? this.workflows.stepContext(taskId);
+    if (!step && this.repo.openWorkflowFor(taskId)) {
+      throw new Error('La tarea tiene un flujo en pausa: reanúdalo o cancélalo antes de lanzar otra ejecución.');
+    }
+
+    // Without an explicit model, the router decides again: quotas may have moved.
+    const routed =
+      !opts.model && !row.manual_override
+        ? this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined })
+        : undefined;
+    const model = this.modelRef(opts.model ?? routed?.model ?? row.assigned_model);
+    const adapter = this.adapterFor(model.provider);
+    const worktree = this.useWorktrees && step?.worktree !== false;
+    if ((opts.arena || opts.worktreeKey) && !this.useWorktrees) throw new Error('Los pasos en paralelo necesitan un repo git con worktrees.');
+    const startRef = worktree && row.base_branch ? await resolveStartRef(this.cfg.repoPath, row.base_branch) : undefined;
+    const cwd = opts.arena
+      ? await ensureArenaWorktree(this.cfg.repoPath, taskId, opts.arena.key)
+      : opts.worktreeKey
+        ? await ensureArenaWorktree(this.cfg.repoPath, taskId, opts.worktreeKey)
+        : worktree
+          ? await ensureTaskWorktree(this.cfg.repoPath, taskId, startRef)
+          : this.cfg.repoPath;
+
+    const runId = newId('run');
+    this.repo.insertRun({
+      id: runId,
+      taskId,
+      model,
+      worktree: cwd,
+      handoffFrom: opts.handoff?.id,
+      role: step?.role ?? opts.role,
+      workflow: step?.workflow,
+      budgetTokens: step ? step.maxTokens : this.routing.settings().runBudgetTokens || undefined,
+      arenaId: opts.arena?.id,
+    });
+    this.repo.updateTask(taskId, { status: 'running', model: model.model });
+    const run = this.repo.run(runId)!;
+
+    const prompt =
+      opts.prompt ??
+      (opts.handoff
+        ? buildHandoffPrompt(opts.handoff, await this.store.getProjectContext(row.title))
+        : [row.title, row.description].filter(Boolean).join('\n\n'));
+
+    const entry: ActiveRun = { run, adapter, module: row.module ?? undefined, finished: Promise.resolve() };
+    this.active.set(runId, entry);
+    this.emit({ t: 'run.started', run });
+    this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+    this.emitCity();
+
+    const prReview = step?.role === 'reviewer' && !!this.repo.prForTask(taskId);
+    const prGuide = prReview
+      ? '\n\nEsta tarea revisa un pull request: al terminar tu revisión, llama a write_review_draft con summary y comments ([{ path, line, body }]) para dejar un borrador local listo para copiar. Nunca publiques nada en GitHub.'
+      : '';
+    const inherited = this.cfg.profileAllowedCommands?.() ?? [];
+    const liveAllowed = [...new Set([...(this.routing.settings().allowedCommands ?? []), ...inherited])];
+    entry.finished = this.consume(entry, {
+      runId,
+      prompt,
+      model: model.model,
+      cwd,
+      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview),
+      systemAppend: step ? `${AGENT_GUIDE}\n\n${step.system}${prGuide}` : AGENT_GUIDE,
+      effort: this.routing.settings().effort,
+      allowedCommands: liveAllowed,
+      approveCommand: (req) => this.requestCommandApproval(runId, taskId, row.title, req, liveAllowed),
+    });
+    return run;
+  }
+
+  /** Pauses a run's shell tool call until the user chooses once / always / deny (Plan 4, Fase 11.1). */
+  private requestCommandApproval(
+    runId: string,
+    taskId: string,
+    taskTitle: string,
+    req: CommandApprovalRequest,
+    liveAllowed: string[],
+  ): Promise<CommandApprovalDecision> {
+    const id = newId('perm');
+    const timeoutMs = this.cfg.permissionTimeoutMs ?? 5 * 60_000;
+    const request: PermissionRequest = {
+      id,
+      runId,
+      taskId,
+      taskTitle,
+      command: req.command,
+      reason: req.reason,
+      suggestedPrefix: req.suggestedPrefix,
+      canAlwaysAllow: req.canAlwaysAllow,
+      expiresAt: new Date(Date.now() + timeoutMs).toISOString(),
+    };
+    return new Promise<CommandApprovalDecision>((resolve) => {
+      const timer = setTimeout(() => {
+        this.respondPermission(id, 'deny');
+      }, timeoutMs);
+      timer.unref?.();
+      this.pendingPermissions.set(id, { request, resolve, timer, liveAllowed });
+      this.emit({ t: 'permission.requested', request });
+    });
+  }
+
+  private respondPermission(requestId: string, decision: CommandApprovalDecision): void {
+    const pending = this.pendingPermissions.get(requestId);
+    if (!pending) return;
+    this.pendingPermissions.delete(requestId);
+    clearTimeout(pending.timer);
+
+    if (decision === 'always' && pending.request.canAlwaysAllow && pending.request.suggestedPrefix) {
+      const prefix = pending.request.suggestedPrefix;
+      const cur = this.routing.settings().allowedCommands ?? [];
+      if (!cur.includes(prefix)) {
+        this.routing.updateSettings({ allowedCommands: [...cur, prefix] });
+        this.emitSettings();
+      }
+      if (!pending.liveAllowed.includes(prefix)) {
+        pending.liveAllowed.push(prefix);
+      }
+    }
+    this.emit({ t: 'permission.resolved', requestId, decision });
+    pending.resolve(decision);
+  }
+
+  private denyPermissionsForRun(runId: string): void {
+    for (const [id, p] of this.pendingPermissions) {
+      if (p.request.runId === runId) this.respondPermission(id, 'deny');
+    }
+  }
+
+  private async handleTicketImport(input: string): Promise<void> {
+    try {
+      const ticket = await importTicket(input, {
+        repoPath: this.cfg.repoPath,
+        branches: this.cachedBranches.branches,
+        integrations: this.routing.settings().integrations,
+        ghBin: this.cfg.ghBin,
+        fetchFn: this.cfg.fetchFn,
+      });
+      this.emit({ t: 'ticket.imported', input, ticket });
+    } catch (err) {
+      this.emit({ t: 'ticket.imported', input, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  async cancelRun(runId: string): Promise<void> {
+    this.denyPermissionsForRun(runId);
+    const entry = this.active.get(runId);
+    if (!entry) return;
+    await entry.adapter.cancel(runId);
+    await entry.finished;
+  }
+
+  /**
+   * "Pasar la posta" (SPEC §6.3): stop the current agent if needed, take the
+   * handoff it wrote through MCP (or synthesize one from the run), and relaunch
+   * on the target model in the same worktree.
+   */
+  async passBaton(taskId: string, toModel: string, note?: string): Promise<Run> {
+    const running = this.runningFor(taskId);
+    if (running) await this.cancelRun(running.run.id);
+    try {
+      const handoff = await this.handoffFor(taskId);
+      const target = this.modelRef(toModel);
+      this.store.setHandoffTarget(handoff.id, target.model);
+      this.emit({ t: 'handoff.written', taskId, handoffId: handoff.id });
+      return await this.startRun(taskId, {
+        model: target.model,
+        handoff,
+        prompt: note
+          ? buildHandoffPrompt(handoff, await this.store.getProjectContext(this.repo.taskRow(taskId)?.title), note)
+          : undefined,
+      });
+    } catch (err) {
+      // The previous run was stopped: don't leave the task looking busy.
+      if (!this.runningFor(taskId)) {
+        this.repo.updateTask(taskId, { status: 'todo' });
+        this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+      }
+      throw err;
+    }
+  }
+
+  /** The handoff the last agent wrote through MCP, or one synthesized from its run. */
+  private async handoffFor(taskId: string): Promise<Handoff> {
+    const last = this.repo.lastRun(taskId);
+    const written = this.store.getHandoff(taskId);
+    const fresh = written && last && written.at >= last.startedAt ? written : undefined;
+    return fresh ?? (await this.synthesizeHandoff(taskId, last));
+  }
+
+  /** "Detener" from the UI: inside a flow it pauses the flow; otherwise the task goes back to "Por hacer". */
+  private async userStop(runId: string): Promise<void> {
+    const entry = this.active.get(runId);
+    if (!entry) return;
+    const taskId = entry.run.taskId;
+    if (entry.run.arenaId) return this.cancelRun(runId);
+    if (this.workflows.stepContext(taskId)) return this.workflows.pause(taskId, 'Detenido por el usuario.');
+    await this.cancelRun(runId);
+    if (!this.runningFor(taskId)) {
+      this.repo.updateTask(taskId, { status: 'todo' });
+      this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+    }
+  }
+
+  /** Handoff built from what the hub already knows, when the agent didn't write one. */
+  private async synthesizeHandoff(taskId: string, last?: Run): Promise<Handoff> {
+    const row = this.repo.taskRow(taskId)!;
+    const output = last ? this.repo.output(last.id).join('') : '';
+    const tail = output.trim().split('\n').slice(-12).join('\n');
+    return this.store.writeHandoff(
+      {
+        taskId,
+        goal: [row.title, row.description].filter(Boolean).join(' — '),
+        done: last ? [last.summary || (tail ? `Últimas líneas del agente anterior:\n${tail}` : 'Ejecución sin salida')] : [],
+        pending: [`Completar: ${row.title}`],
+        files: this.store.listFilesTouched(taskId),
+        decisions: this.store.recentDecisions(20).filter((d) => d.taskId === taskId).map((d) => d.title),
+      },
+      last?.model.model,
+    );
+  }
+
+  // ── Run event pump ─────────────────────────────────────────────────────────
+
+  private async consume(entry: ActiveRun, input: Parameters<ProviderAdapter['run']>[0]): Promise<void> {
+    const { run } = entry;
+    let ok = false;
+    let summary: string | undefined;
+    let error: string | undefined;
+    let cancelled = false;
+    let quotaExhausted = false;
+
+    const out = (chunk: string) => {
+      this.repo.appendOutput(run.id, chunk);
+      this.emit({ t: 'run.output', runId: run.id, chunk });
+    };
+
+    try {
+      for await (const ev of entry.adapter.run(input)) {
+        this.onAdapterEvent(entry, ev, out);
+        if (ev.type === 'done') {
+          ok = ev.ok;
+          summary = ev.summary;
+        } else if (ev.type === 'error') {
+          error = ev.message;
+          cancelled = ev.message === 'Ejecución cancelada';
+          quotaExhausted ||= !!ev.quotaExhausted;
+        }
+      }
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+      out(`\n\x1b[31m✖ ${error}\x1b[0m\n`);
+    }
+
+    const stepResult = this.repo.runStepResult(run.id);
+    let reportedFailure = ok && !!stepResult && !stepResult.ok;
+    if (reportedFailure) {
+      ok = false;
+      error = stepResult?.reason || 'El paso reportó un fallo.';
+    }
+
+    const testCmd = this.routing.settings().testCommand?.trim();
+    if (ok && !cancelled && !run.arenaId && testCmd) {
+      const changed = !!entry.lastFile || (await this.hasWorktreeDiff(input.cwd));
+      if (this.workflows.shouldRunTests(run.id, changed)) {
+        out(`\n▸ Ejecutando tests: ${testCmd}\n`);
+        const tr = await runProjectTests(testCmd, input.cwd);
+        this.repo.insertTestRun({ runId: run.id, ...tr });
+        if (!tr.ok) {
+          ok = false;
+          reportedFailure = true;
+          error = 'Los tests del proyecto fallaron.';
+          out(`\n\x1b[31m✖ Tests en rojo (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
+          this.emit({ t: 'notice', tone: 'warn', message: `Tests del proyecto en rojo (${(tr.durationMs / 1000).toFixed(1)} s).` });
+        } else {
+          out(`\n\x1b[32m✔ Tests en verde (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n`);
+        }
+      }
+    }
+
+    const status = ok ? 'done' : cancelled ? 'cancelled' : 'failed';
+    this.repo.finishRun(run.id, status, summary, error);
+    this.active.delete(run.id);
+    const conflict = this.conflictRuns.get(run.id);
+    if (conflict) {
+      this.conflictRuns.delete(run.id);
+      if (ok && !cancelled) {
+        const leftover = await remainingConflicts(this.cfg.repoPath, conflict.taskId, conflict.files);
+        if (leftover.length === 0) {
+          await finalizeConflictWorktree(this.cfg.repoPath, conflict.taskId, conflict.target);
+          await this.merge(conflict.taskId).catch((err: unknown) => {
+            this.repo.updateTask(conflict.taskId, { status: 'review' });
+            this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+          });
+        } else {
+          this.repo.updateTask(conflict.taskId, { status: 'review' });
+          const d = await this.diff(conflict.taskId);
+          this.emit({ t: 'task.diff', diff: { ...d, conflicts: leftover } });
+          this.emit({
+            t: 'notice',
+            tone: 'warn',
+            message: `Aún quedan marcadores de conflicto en ${leftover.join(', ')}. Revisa el diff antes de fusionar.`,
+          });
+        }
+      } else if (!cancelled) {
+        this.repo.updateTask(conflict.taskId, { status: 'review' });
+      }
+    } else if (run.arenaId) {
+      // The Arena decides the task's status once every contender is done.
+      await this.arenas.onRunFinished(this.repo.run(run.id)!).catch((err: unknown) => this.emit({ t: 'error', message: String(err instanceof Error ? err.message : err) }));
+    } else {
+      const continues = this.workflows.onRunFinished(run, { ok, cancelled, quotaExhausted, error, reportedFailure });
+      if (!cancelled) this.repo.updateTask(run.taskId, { status: continues ? 'running' : ok ? 'review' : 'todo' });
+      if (run.handoffFrom) this.repo.markHandoffOk(run.handoffFrom, ok);
+      if (ok) this.rewardRun(run, entry.module);
+    }
+
+    const finished = this.repo.run(run.id)!;
+    this.emit({ t: 'run.updated', run: finished });
+    const budget = this.repo.runRow(run.id)?.budget_tokens as number | null;
+    this.emit({ t: 'run.finished', runId: run.id, ok, underBudget: !budget || finished.tokens <= budget });
+    this.emit({ t: 'task.updated', task: this.repo.task(run.taskId)! });
+    this.emitCity();
+    if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, `${run.model.label} se quedó sin cuota.`);
+  }
+
+  private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void): void {
+    const { run } = entry;
+    switch (ev.type) {
+      case 'session':
+        this.repo.setRunSession(run.id, ev.sessionId);
+        out(`\x1b[2m● ${ev.model} · sesión ${ev.sessionId.slice(0, 8)}\x1b[0m\n`);
+        break;
+      case 'text':
+        out(ev.chunk.endsWith('\n') ? ev.chunk : ev.chunk + '\n');
+        break;
+      case 'tool':
+        out(`\x1b[2m▸ ${ev.name}\x1b[0m\n`);
+        break;
+      case 'file_changed': {
+        this.store.addFileTouched(run.taskId, ev.path, run.id);
+        const module = this.city.moduleFor(ev.path);
+        entry.lastFile = ev.path;
+        if (module) {
+          entry.module = module;
+          this.repo.updateTask(run.taskId, { module });
+          this.emit({ t: 'task.updated', task: this.repo.task(run.taskId)! });
+        }
+        this.emit({ t: 'run.file_changed', runId: run.id, path: ev.path, module: module ?? '' });
+        this.emitCity();
+        break;
+      }
+      case 'usage':
+        this.repo.insertUsage({ runId: run.id, taskId: run.taskId, model: run.model, ...ev });
+        this.emit({ t: 'run.usage', runId: run.id, usage: ev });
+        this.emit({ t: 'run.updated', run: this.repo.run(run.id)! });
+        this.emit({ t: 'task.updated', task: this.repo.task(run.taskId)! });
+        this.workflows.onUsage(run);
+        this.checkRunBudget(run);
+        break;
+      case 'quota_hint':
+        this.recordQuota(run.model.provider, ev, run.model.model);
+        break;
+      case 'error':
+        out(`\n\x1b[31m✖ ${ev.message}\x1b[0m\n`);
+        break;
+      case 'done':
+        out(`\x1b[2m${ev.ok ? '✓ terminado' : '✖ terminado con errores'}\x1b[0m\n`);
+        break;
+    }
+  }
+
+  /** Run outside a flow with a token cap (Ajustes): alert at 80 %, stop at 100 % (SPEC §8.5). */
+  private checkRunBudget(run: Run): void {
+    const row = this.repo.runRow(run.id);
+    const limit = row?.budget_tokens as number | null;
+    if (!limit || row?.workflow_run_id) return;
+    const used = this.repo.runTokens(run.id);
+    const level = budgetLevel(used, limit);
+    const key = `${run.id}:${level}`;
+    if (level === 'ok' || this.runAlerts.has(key)) return;
+    this.runAlerts.add(key);
+    const k = (n: number) => `${Math.round(n / 1000)}k`;
+    if (level === 'warn') {
+      this.emit({ t: 'notice', tone: 'warn', message: `${run.model.label} va por el ${Math.round((used / limit) * 100)} % del presupuesto de la ejecución (${k(used)} de ${k(limit)}).` });
+      return;
+    }
+    this.emit({ t: 'notice', tone: 'warn', message: `Ejecución detenida: llegó a su presupuesto de ${k(limit)} tokens. Puedes continuarla con Pasar la posta.` });
+    this.track(this.userStop(run.id));
+  }
+
+  // ── Quotas and provider switch (SPEC §7.4) ─────────────────────────────────
+
+  private recordQuota(
+    provider: Provider,
+    ev: Extract<AdapterEvent, { type: 'quota_hint' }>,
+    model = '*',
+    source: QuotaWindow['source'] = 'cli',
+  ): void {
+    const window: QuotaWindow = {
+      provider,
+      model: ev.scope === 'account' ? '*' : model,
+      window: ev.window,
+      usedPct: ev.usedPct,
+      resetsAt: ev.resetsAt ?? '',
+      source,
+    };
+    this.repo.upsertQuota(window);
+    if (window.model === '*') this.repo.insertQuotaSample(provider, ev.window, ev.usedPct);
+    if (ev.overage) this.warnOverage(provider, ev.resetsAt);
+    this.emit({ t: 'quota.updated', window });
+    this.emit({ t: 'forecast.updated', forecasts: this.routing.forecasts() });
+    if (ev.window === '5h' && ev.usedPct >= this.routing.settings().switchAtPct) {
+      for (const a of this.active.values()) {
+        if (a.run.model.provider !== provider || this.declined.has(a.run.id)) continue;
+        this.proposeSwitch(a.run.taskId, a.run.model, `${a.run.model.label} al ${Math.round(ev.usedPct)} % de la sesión.`, a.run.id);
+      }
+    }
+  }
+
+  private readonly overageWarned = new Set<string>();
+
+  /** Extra usage is billed apart from the subscription: say so once per window. */
+  private warnOverage(provider: Provider, resetsAt?: string): void {
+    const key = `${provider}:${resetsAt ?? ''}`;
+    if (this.overageWarned.has(key)) return;
+    this.overageWarned.add(key);
+    const name = provider === 'claude' ? 'Claude' : provider === 'gemini' ? 'Gemini' : provider;
+    const when = resetsAt ? ` hasta las ${new Date(resetsAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}` : '';
+    this.emit({
+      t: 'error',
+      message: `${name} superó el límite de la sesión y está usando uso adicional, que se cobra aparte de la suscripción. Hub IA no le asignará trabajo nuevo${when}.`,
+    });
+  }
+
+  /** Dev: pretend a provider's 5 h window is at pct (SPEC §15 Fase 2 acceptance). */
+  private simulateQuota(provider: Provider, pct: number): void {
+    const current = this.repo.quotas().find((q) => q.provider === provider && q.model === '*' && q.window === '5h');
+    const resetsAt = current?.resetsAt || new Date(Date.now() + 2 * 3_600_000).toISOString();
+    this.recordQuota(provider, { type: 'quota_hint', window: '5h', usedPct: pct, resetsAt, scope: 'account' }, '*', 'estimated');
+  }
+
+  /** Emits switch.proposed and switches on its own after the countdown, unless disabled. */
+  proposeSwitch(taskId: string, from: ModelRef, reason: string, runId?: string): void {
+    if (this.proposals.has(taskId)) return;
+    const row = this.repo.taskRow(taskId);
+    if (!row) return;
+    // Inside a flow the step's fallback comes first; then the router.
+    const to =
+      this.workflows.switchTarget(taskId, from) ??
+      this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined, exclude: [from.provider] });
+    if (!to) {
+      this.emit({ t: 'error', message: `${reason} No hay otro proveedor con cuota disponible.` });
+      this.workflows.onStuck(taskId, reason);
+      return;
+    }
+    const warn = this.routing.settings().warnBeforeSwitch && this.workflows.confirmSwitch(taskId) !== false;
+    if (!warn) {
+      this.proposals.set(taskId, { from, to, runId });
+      this.track(this.confirmSwitch(taskId));
+      return;
+    }
+    const ms = this.cfg.switchCountdownMs ?? 6_000;
+    const timer = setTimeout(() => this.track(this.confirmSwitch(taskId)), ms);
+    this.proposals.set(taskId, { from, to, runId, timer });
+    this.emit({ t: 'switch.proposed', taskId, from, to, reason, autoAt: new Date(Date.now() + ms).toISOString() });
+  }
+
+  async confirmSwitch(taskId: string): Promise<void> {
+    const p = this.proposals.get(taskId);
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.proposals.delete(taskId);
+    this.emit({ t: 'switch.confirmed', taskId });
+    await this.passBaton(taskId, p.to.model, `Cambio automático de proveedor: ${p.from.label} se quedó sin cuota. Continúa la tarea.`);
+    this.repo.updateTask(taskId, { manual: false });
+    this.lastSwitch.set(taskId, { from: p.from, to: p.to });
+  }
+
+  cancelSwitch(taskId: string): void {
+    const p = this.proposals.get(taskId);
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.proposals.delete(taskId);
+    if (p.runId) this.declined.add(p.runId);
+    this.emit({ t: 'switch.cancelled', taskId });
+  }
+
+  async undoSwitch(taskId: string): Promise<void> {
+    const s = this.lastSwitch.get(taskId);
+    if (!s) return;
+    this.lastSwitch.delete(taskId);
+    await this.passBaton(taskId, s.from.model, 'El usuario deshizo el cambio de proveedor: continúa tú la tarea.');
+    // The user chose to stay: don't propose again for this run.
+    const running = this.runningFor(taskId);
+    if (running) this.declined.add(running.run.id);
+    this.emit({ t: 'switch.undone', taskId });
+  }
+
+  private async refreshBranches(): Promise<void> {
+    if (await isGitRepo(this.cfg.repoPath)) {
+      this.cachedBranches = await listBranches(this.cfg.repoPath);
+    } else {
+      this.cachedBranches = { branches: [] };
+    }
+    this.emit({ t: 'git.branches', current: this.cachedBranches.current, branches: this.cachedBranches.branches });
+  }
+
+  private async refreshCliTools(): Promise<void> {
+    const counts = new Map<string, number>();
+    for (const m of this.catalog.values()) {
+      counts.set(m.provider, (counts.get(m.provider) ?? 0) + 1);
+    }
+    this.cachedCliTools = await probeCliTools(this.cfg.adapters, this.installed, counts, this.cfg.ghBin ?? 'gh');
+    this.emit({ t: 'cli.status', tools: this.cachedCliTools });
+  }
+
+  // ── Diff, merge and discard (SPEC §12.1, Fase 3) ──────────────────────────
+
+  private async diff(taskId: string) {
+    if (!this.useWorktrees) return { taskId, available: false, reason: 'El proyecto no es un repo git: los agentes trabajan directamente en la carpeta.', files: [] };
+    const row = this.repo.taskRow(taskId);
+    return taskDiff(this.cfg.repoPath, taskId, undefined, row?.base_branch ?? undefined);
+  }
+
+  private async merge(taskId: string): Promise<void> {
+    const row = this.repo.taskRow(taskId);
+    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    if (this.runningFor(taskId)) throw new Error('Espera a que termine la ejecución antes de fusionar.');
+    if (this.arenas.openFor(taskId)) throw new Error('La tarea tiene una Arena abierta: elige una propuesta antes de fusionar.');
+    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new Error('El flujo sigue en marcha: espera a que termine.');
+    this.shells.close(taskId);
+    let merged: { target: string; files: number };
+    try {
+      merged = await mergeTask(this.cfg.repoPath, taskId, row.title, row.base_branch ?? undefined);
+    } catch (err) {
+      if (err instanceof MergeConflictError) {
+        const d = await this.diff(taskId);
+        this.emit({ t: 'task.diff', diff: { ...d, conflicts: err.files } });
+      }
+      throw err;
+    }
+    const { target, files } = merged;
+    const open = this.repo.openWorkflowFor(taskId);
+    if (open) this.repo.updateWorkflowRun(open.id, { status: 'done', ended: true });
+    this.repo.updateTask(taskId, { status: 'done' });
+    this.onTaskDone(taskId);
+    this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+    this.emit({ t: 'task.diff', diff: { taskId, available: false, reason: `Fusionada en ${target}.`, files: [] } });
+    this.emit({ t: 'notice', tone: 'info', message: `«${row.title}» fusionada en ${target} (${files} ${files === 1 ? 'archivo' : 'archivos'}).` });
+    await this.refreshCity();
+    this.emitCity();
+  }
+
+  /** Reverse-merges target into the task worktree and launches an implementer agent to resolve conflicts (Fase 7.4). */
+  private async resolveConflicts(taskId: string, modelId?: string): Promise<void> {
+    if (!this.useWorktrees) throw new Error('Esta carpeta no usa worktrees.');
+    const row = this.repo.taskRow(taskId);
+    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    if (this.runningFor(taskId)) throw new Error('La tarea tiene una ejecución en curso.');
+    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new Error('El flujo sigue en marcha.');
+
+    const { target, conflicts } = await prepareConflictWorktree(this.cfg.repoPath, taskId, row.base_branch ?? undefined);
+    if (conflicts.length === 0) {
+      await this.merge(taskId);
+      return;
+    }
+    const handoff = await this.handoffFor(taskId).catch(() => undefined);
+    const intro = [
+      `Resolver conflictos de fusión al traer la rama \`${target}\` al worktree de la tarea «${row.title}».`,
+      `Archivos en conflicto:\n${conflicts.map((f) => `- ${f}`).join('\n')}`,
+      'Instrucciones:',
+      '- Edita cada archivo en conflicto para combinar correctamente los cambios de ambas ramas.',
+      '- Elimina TODOS los marcadores de conflicto (`<<<<<<<`, `=======`, `>>>>>>>`).',
+      '- No ejecutes `git merge --abort`. Cuando termines, Hub IA volverá a intentar la fusión automáticamente.',
+    ].join('\n\n');
+    const prompt = handoff
+      ? buildHandoffPrompt(handoff, await this.store.getProjectContext(row.title), intro)
+      : intro;
+    const chosenModel = modelId || row.assigned_model || this.defaultModel().model;
+    const run = await this.startRun(taskId, { model: chosenModel, prompt, handoff, role: 'implementer' });
+    this.conflictRuns.set(run.id, { taskId, target, files: conflicts });
+    this.emit({
+      t: 'notice',
+      tone: 'info',
+      message: `Resolviendo conflictos en ${conflicts.join(', ')} con ${run.model.label}…`,
+    });
+  }
+
+  private async discard(taskId: string): Promise<void> {
+    const row = this.repo.taskRow(taskId);
+    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    if (this.runningFor(taskId)) throw new Error('Detén la ejecución antes de descartar los cambios.');
+    if (this.repo.openWorkflowFor(taskId)) await this.workflows.cancel(taskId);
+    this.shells.close(taskId);
+    if (this.useWorktrees) await removeTaskWorktree(this.cfg.repoPath, taskId);
+    this.repo.updateTask(taskId, { status: 'todo' });
+    this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+    this.emit({ t: 'task.diff', diff: { taskId, available: false, reason: 'Cambios descartados.', files: [] } });
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false): string {
+    const dir = join(this.cfg.repoPath, '.hub', 'runs', runId);
+    mkdirSync(dir, { recursive: true });
+    const args = [this.cfg.contextHubEntry, '--db', this.cfg.dbPath, '--repo', this.cfg.repoPath];
+    if (this.cfg.modelsDir) args.push('--models', this.cfg.modelsDir);
+    const env: Record<string, string> = { HUB_TASK_ID: taskId, HUB_MODEL: model };
+    if (workflowRunId) {
+      env.HUB_RUN_ID = runId;
+      env.HUB_WORKFLOW_RUN_ID = workflowRunId;
+    }
+    if (prReview) env.HUB_PR_REVIEW = '1';
+    const file = join(dir, 'mcp.json');
+    writeFileSync(
+      file,
+      JSON.stringify(
+        { mcpServers: { 'context-hub': { command: process.execPath, args, env } } },
+        null,
+        2,
+      ),
+    );
+    return file;
+  }
+
+  private async hasWorktreeDiff(cwd: string): Promise<boolean> {
+    try {
+      const { execFile } = await import('node:child_process');
+      const { promisify } = await import('node:util');
+      const { stdout } = await promisify(execFile)('git', ['status', '--porcelain'], { cwd });
+      return stdout.trim().length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  private runningFor(taskId: string): ActiveRun | undefined {
+    return [...this.active.values()].find((a) => a.run.taskId === taskId);
+  }
+
+  private adapterFor(provider: Provider): ProviderAdapter {
+    const a = this.cfg.adapters.find((x) => x.provider === provider);
+    if (!a) throw new Error(`No hay adaptador instalado para ${provider}.`);
+    return a;
+  }
+
+  /** Removes selected Hub IA worktrees under `.hub/worktrees` (Fase 7.1); never touches running tasks or outside paths. */
+  async removeWorktrees(keys: string[]): Promise<void> {
+    if (!this.useWorktrees || !keys.length) return;
+    const all = await this.worktrees();
+    const byKey = new Map(all.map((w) => [w.key, w]));
+    const targets: WorktreeView[] = [];
+    for (const key of [...new Set(keys)]) {
+      const w = byKey.get(key);
+      if (!w) throw new Error(`El worktree «${key}» no existe en .hub/worktrees.`);
+      if (w.taskId && (this.runningFor(w.taskId) || w.taskStatus === 'running')) {
+        throw new Error(`No se puede borrar el worktree de una tarea en curso («${w.taskTitle ?? w.key}»).`);
+      }
+      if (w.kind === 'arena' && w.taskId && this.arenas.openFor(w.taskId)) {
+        throw new Error('No se puede borrar el worktree de una Arena abierta.');
+      }
+      targets.push(w);
+    }
+    let freedKb = 0;
+    for (const w of targets) {
+      await removeTaskWorktree(this.cfg.repoPath, w.key);
+      freedKb += w.sizeKb ?? 0;
+    }
+    this.emit({ t: 'worktrees.listed', worktrees: await this.worktrees() });
+    const size = freedKb >= 1024 ? `${Math.round(freedKb / 1024)} MB` : `${freedKb} KB`;
+    this.emit({
+      t: 'notice',
+      tone: 'info',
+      message: `${targets.length} worktree${targets.length === 1 ? '' : 's'} eliminado${targets.length === 1 ? '' : 's'}${freedKb > 0 ? ` (${size} liberados)` : ''}.`,
+    });
+  }
+
+  /** Hub IA's worktrees and the task each one belongs to (ADR-0016). */
+  async worktrees(): Promise<WorktreeView[]> {
+    if (!this.useWorktrees) return [];
+    const facts = await listHubWorktrees(this.cfg.repoPath);
+    return facts
+      .map((f) => {
+        const arena = /^(.+)--\d+$/.exec(f.key);
+        const taskId = arena ? arena[1]! : f.key;
+        const task = this.repo.task(taskId);
+        const last = task ? this.repo.lastRun(taskId) : undefined;
+        return {
+          ...f,
+          kind: !task ? ('orphan' as const) : arena ? ('arena' as const) : ('task' as const),
+          ...(task ? { taskId, taskTitle: task.title, taskStatus: task.status } : {}),
+          ...(last ? { model: last.model, lastRunAt: last.startedAt } : {}),
+        };
+      })
+      .sort((a, b) => (b.lastRunAt ?? b.modifiedAt).localeCompare(a.lastRunAt ?? a.modifiedAt));
+  }
+
+  /** Claude and Gemini models, plus the OpenCode ones chosen in Ajustes (it can reach dozens). */
+  private offeredModels(): ModelRef[] {
+    const chosen = new Set(this.routing.settings().opencodeModels ?? []);
+    return [...this.catalog.values()].filter((m) => m.provider !== 'opencode' || chosen.has(m.model));
+  }
+
+  modelRef(id: string): ModelRef {
+    return (
+      this.catalog.get(id) ?? {
+        provider: id.startsWith('gemini') ? 'gemini' : id.startsWith('claude') ? 'claude' : 'opencode',
+        model: id,
+        label: id,
+      }
+    );
+  }
+
+  /** Gemini 4 Neon is the app default (SPEC §7.2); Sonnet 5.5 is the agreed fallback. */
+  private defaultModel(): ModelRef {
+    const configured = this.repo.setting('default_model');
+    for (const id of [configured, 'gemini-4-neon', 'claude-sonnet-5-5']) {
+      if (id && this.catalog.has(id)) return this.catalog.get(id)!;
+    }
+    return [...this.catalog.values()][0] ?? this.modelRef('claude-sonnet-5-5');
+  }
+
+  async refreshCity(): Promise<void> {
+    await this.city.refresh();
+    if (this.cityScope.length) {
+      this.currentCityView = await this.city.viewFor(this.cityScope);
+      this.cityScope = this.currentCityView.scope;
+    } else {
+      this.currentCityView = undefined;
+    }
+  }
+
+  /** Enters a building's sub-city (`scope = []` returns to the root city). */
+  private async enterCityScope(scope: string[]): Promise<void> {
+    if (!scope.length) {
+      this.cityScope = [];
+      this.currentCityView = undefined;
+      this.emitCity();
+      return;
+    }
+    const view = await this.city.viewFor(scope);
+    this.cityScope = view.scope;
+    this.currentCityView = view.scope.length ? view : undefined;
+    this.emitCity();
+  }
+
+  /** Resets custom/AI children for `scope` in `.hub/city.json` and returns to automatic folder detection. */
+  private async resetCityScope(scope: string[]): Promise<void> {
+    if (!scope.length) return;
+    if (!(await isGitRepo(this.cfg.repoPath))) throw new Error('Esta carpeta no es un repositorio git.');
+    const files = this.city.lastFiles.length ? this.city.lastFiles : await listRepoFiles(this.cfg.repoPath);
+    saveSubCityConfig(this.cfg.repoPath, this.city.modules, scope, files, undefined);
+    await this.city.refresh();
+    await this.city.relayout(scope);
+    await this.enterCityScope(scope);
+    this.emit({
+      t: 'notice',
+      tone: 'info',
+      message: `Interior de «${scope.at(-1)}» restablecido a subcarpetas automáticas.`,
+    });
+  }
+
+  /** Uses a cheap model on the folder tree (no source code) to build `.hub/city.json` (root or inside `scope`). */
+  private async organizeCity(scope?: string[]): Promise<void> {
+    if (!(await isGitRepo(this.cfg.repoPath))) throw new Error('Esta carpeta no es un repositorio git.');
+    const files = await listRepoFiles(this.cfg.repoPath);
+    const targetScope = scope?.length ? scope : [];
+    const candidates = [
+      'gemini-4-hydrogen',
+      'claude-haiku-5-5',
+      ...(this.routing.settings().opencodeModels ?? []),
+    ];
+
+    if (targetScope.length) {
+      const resolved = resolveScopeNode(this.city.modules, targetScope, files);
+      const node = resolved.current;
+      if (!node) throw new Error(`No encuentro el edificio «${targetScope.join(' / ')}» para organizar su interior.`);
+      const scopedFiles = files.filter((f) => fileMatchesPaths(f, node.paths));
+      const summary = summarizeSubtree(node.name, node.paths, scopedFiles);
+      const answer = await this.routing.structured(
+        organizeSubCityPrompt(node.name, summary),
+        CITY_ORGANIZE_SCHEMA,
+        (out) => parseOrganizedCity(out, scopedFiles),
+        candidates,
+      );
+      if (!answer) {
+        throw new Error(`No pude organizar el interior de «${node.name}» con los modelos baratos disponibles. Revisa tus cuotas o prueba de nuevo.`);
+      }
+      const { value, usage, model } = answer;
+      if (usage) this.repo.insertUsage({ runId: '', taskId: '', model, ...usage });
+      saveSubCityConfig(this.cfg.repoPath, this.city.modules, resolved.scope, files, value, model.label);
+      await this.city.refresh();
+      await this.city.relayout(resolved.scope);
+      await this.enterCityScope(resolved.scope);
+      this.emit({
+        t: 'notice',
+        tone: 'info',
+        message: `Interior de «${node.name}» organizado con ${model.label}: ${value.length} sub-módulos guardados en .hub/city.json.`,
+      });
+      return;
+    }
+
+    const summary = summarizeRepoTree(this.cfg.repoPath, files);
+    const answer = await this.routing.structured(
+      organizeCityPrompt(summary),
+      CITY_ORGANIZE_SCHEMA,
+      (out) => parseOrganizedCity(out, files),
+      candidates,
+    );
+    if (!answer) {
+      throw new Error('No pude organizar la ciudad con los modelos baratos disponibles. Revisa tus cuotas o prueba de nuevo.');
+    }
+    const { value, usage, model } = answer;
+    if (usage) this.repo.insertUsage({ runId: '', taskId: '', model, ...usage });
+    saveCityConfig(this.cfg.repoPath, value, model.label);
+    this.cityScope = [];
+    this.currentCityView = undefined;
+    await this.city.relayout();
+    this.emitCity();
+    this.emit({
+      t: 'notice',
+      tone: 'info',
+      message: `Ciudad organizada con ${model.label}: ${this.city.buildings.length} módulos guardados en .hub/city.json.`,
+    });
+  }
+
+  // ── Game (SPEC §11): facts in, XP out. Nothing here looks at token counts. ──
+
+  /** A flow finished: +120 XP and +1 floor on its building, once per flow run. */
+  private async onFlowDone(workflowRunId: string, taskId: string, module: string): Promise<void> {
+    module ||= (await this.moduleFromDiff(taskId)) ?? '';
+    const recorded = this.game.record('flow_done', workflowRunId, { module: module || undefined, meta: { module } });
+    if (recorded && module) {
+      this.city.addFloor(module);
+      this.emitCity();
+      this.game.check(); // a floor can unlock Rascacielos
+    }
+  }
+
+  /** The module a task changed most, from its worktree diff (when the CLI didn't report file changes). */
+  private async moduleFromDiff(taskId: string): Promise<string | undefined> {
+    if (!this.useWorktrees) return undefined;
+    const row = this.repo.taskRow(taskId);
+    const diff = await taskDiff(this.cfg.repoPath, taskId, undefined, row?.base_branch ?? undefined).catch(() => undefined);
+    const counts = new Map<string, number>();
+    for (const f of diff?.files ?? []) {
+      const m = this.city.moduleFor(f.path);
+      if (m) counts.set(m, (counts.get(m) ?? 0) + f.additions + f.deletions + 1);
+    }
+    const best = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (best) {
+      this.repo.updateTask(taskId, { module: best });
+      this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+    }
+    return best;
+  }
+
+  /** Task finished under the router's estimate (SPEC §11.1): compares with the estimate, never pays per token. */
+  private onTaskDone(taskId: string): void {
+    const row = this.repo.taskRow(taskId);
+    const estimate = row?.estimated_tokens as number | null | undefined;
+    if (!row || !estimate) return;
+    const spent = this.repo.task(taskId)?.tokens ?? 0;
+    if (spent > 0 && spent <= estimate) this.game.record('task_under_budget', taskId, { module: row.module ?? undefined, meta: { module: row.module } });
+  }
+
+  /** Successful handoffs, provider relays and cross-provider reviews of a finished run. */
+  private rewardRun(run: Run, module?: string): void {
+    const meta = { module };
+    if (run.handoffFrom) {
+      this.game.record('handoff_ok', run.handoffFrom, { module, meta });
+      const from = this.repo.handoffFromModel(run.handoffFrom);
+      const fromProvider = from ? this.catalog.get(from)?.provider : undefined;
+      if (fromProvider && fromProvider !== run.model.provider) this.game.record('relay', run.handoffFrom, { meta });
+    }
+    if (run.role === 'reviewer') {
+      const author = this.repo.lastAuthorProvider(run.taskId, run.id);
+      if (author && author !== run.model.provider) {
+        this.game.record('cross_review', run.id, { module, meta: { module, reviewer: run.model.provider, author } });
+      }
+    }
+  }
+
+  private buildingsWithAgents(view?: SubCityModel): Building[] {
+    if (view && view.scope.length > 0) {
+      return view.buildings.map((b) => ({
+        ...b,
+        activeAgents: [...this.active.values()]
+          .filter((a) => {
+            const subMod = a.lastFile ? moduleForSpecPath(view.modules, a.lastFile) : undefined;
+            return subMod === b.module;
+          })
+          .map((a) => ({ runId: a.run.id, provider: a.run.model.provider, model: a.run.model.model, role: a.run.role, file: a.lastFile })),
+      }));
+    }
+    // The flow in progress on each module drives what the building shows (SPEC §10.4).
+    const stages = new Map<string, Building['currentStage']>();
+    for (const w of this.workflows.views()) {
+      if ((w.status !== 'running' && w.status !== 'paused') || stages.has(w.module)) continue;
+      const step = w.steps[w.step ?? 0];
+      if (step) stages.set(w.module, { workflow: w.name, step: (w.step ?? 0) + 1, total: w.steps.length, role: step.role });
+    }
+    return this.city.buildings.map((b) => ({
+      ...b,
+      currentStage: stages.get(b.module) ?? b.currentStage,
+      activeAgents: [...this.active.values()]
+        .filter((a) => a.module === b.module)
+        .map((a) => ({ runId: a.run.id, provider: a.run.model.provider, model: a.run.model.model, role: a.run.role, file: a.lastFile })),
+    }));
+  }
+
+  /** Computes (or clears) Impact X-Ray for a task or git branch (Plan 4, Fase 10.2). */
+  private async computeCityImpact(taskId?: string, branch?: string): Promise<void> {
+    if (!taskId && !branch) {
+      this.activeImpact = undefined;
+      this.emit({ t: 'city.impact', impact: undefined });
+      return;
+    }
+    if (!(await isGitRepo(this.cfg.repoPath))) {
+      throw new Error('Esta carpeta no es un repositorio git.');
+    }
+    if (taskId) {
+      const row = this.repo.taskRow(taskId);
+      if (!row) throw new Error('Tarea no encontrada.');
+      const res = await changedFilesForTask(this.cfg.repoPath, taskId, row.base_branch ?? undefined);
+      this.activeImpact = {
+        kind: 'task',
+        id: taskId,
+        label: row.title,
+        baseBranch: res.baseBranch,
+        files: res.files,
+      };
+    } else if (branch) {
+      const res = await changedFilesForBranch(this.cfg.repoPath, branch);
+      this.activeImpact = {
+        kind: 'branch',
+        id: branch,
+        label: branch,
+        baseBranch: res.baseBranch,
+        files: res.files,
+      };
+    }
+    this.emitImpact();
+  }
+
+  private emitImpact(): void {
+    if (!this.activeImpact) return;
+    const specs = this.currentCityView?.modules ?? this.city.modules;
+    const counts = new Map<string, number>();
+    for (const f of this.activeImpact.files) {
+      const m = specs.length ? moduleForSpecPath(specs, f) : this.city.moduleFor(f);
+      if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
+    }
+    const impact: CityImpact = {
+      kind: this.activeImpact.kind,
+      id: this.activeImpact.id,
+      label: this.activeImpact.label,
+      baseBranch: this.activeImpact.baseBranch,
+      files: this.activeImpact.files.slice(0, 200),
+      modules: [...counts.entries()]
+        .map(([module, files]) => ({ module, files }))
+        .sort((a, b) => b.files - a.files || a.module.localeCompare(b.module)),
+      totalFiles: this.activeImpact.files.length,
+    };
+    this.emit({ t: 'city.impact', impact });
+  }
+
+  private emitCity(): void {
+    if (this.cityScope.length && this.currentCityView) {
+      this.emit({
+        t: 'city.updated',
+        scope: this.currentCityView.scope,
+        breadcrumbs: this.currentCityView.breadcrumbs,
+        buildings: this.buildingsWithAgents(this.currentCityView),
+        roads: this.currentCityView.roads,
+        customized: this.currentCityView.customized,
+        repoLanguages: this.city.languages,
+      });
+      this.emitImpact();
+      return;
+    }
+    this.emit({
+      t: 'city.updated',
+      scope: [],
+      breadcrumbs: [],
+      buildings: this.buildingsWithAgents(),
+      roads: this.city.roads,
+      customized: false,
+      repoLanguages: this.city.languages,
+    });
+    this.emitImpact();
+  }
+
+  /** Runs Nexo Doctor diagnostics across CLIs, statusLine, permissions, SQLite & worktrees (Fase 14.3). */
+  async runDoctorDiagnostics(refreshCli = false): Promise<void> {
+    if (refreshCli || this.cachedCliTools.length === 0) {
+      await this.refreshCliTools();
+    }
+    const worktrees = await this.worktrees();
+    const report = await runDoctor({
+      repoPath: this.cfg.repoPath,
+      db: this.cfg.db,
+      dbPath: this.cfg.dbPath,
+      globalDb: this.cfg.globalDb,
+      cliTools: this.cachedCliTools,
+      worktrees,
+    });
+    this.emit({ t: 'doctor.report', report });
+  }
+
+  private async applyDoctorFix(action: 'install-statusline' | 'clean-orphans' | 'refresh-cli'): Promise<void> {
+    if (action === 'install-statusline') {
+      const res = installClaudeStatusLine();
+      this.emit({
+        t: 'notice',
+        tone: 'info',
+        message: `statusLine de Claude instalado en ${res.scriptPath}${res.backedUp ? ' (respaldo guardado en settings.json.bak)' : ''}.`,
+      });
+      await this.runDoctorDiagnostics(false);
+      return;
+    }
+    if (action === 'clean-orphans') {
+      const wts = await this.worktrees();
+      const orphanKeys = wts.filter((w) => w.kind === 'orphan').map((w) => w.key);
+      if (orphanKeys.length > 0) {
+        await this.removeWorktrees(orphanKeys);
+        this.emit({
+          t: 'notice',
+          tone: 'info',
+          message: `${orphanKeys.length} worktree${orphanKeys.length === 1 ? '' : 's'} huérfano${orphanKeys.length === 1 ? '' : 's'} eliminado${orphanKeys.length === 1 ? '' : 's'}.`,
+        });
+      }
+      await this.runDoctorDiagnostics(false);
+      return;
+    }
+    await this.runDoctorDiagnostics(true);
+  }
+
+  // ── GitHub PRs & CI panel (Plan 5, Fase 15) ────────────────────────────────
+
+  private computePrPollingMs(): number {
+    const openPrs = this.prCache.get('open')?.prs ?? [];
+    if (openPrs.some((pr) => hasRunningChecks(pr.checks))) return PR_POLL_ACTIVE_MS;
+    if (this.prWatch.state !== 'open') {
+      const watchedPrs = this.prCache.get(this.prWatch.state)?.prs ?? [];
+      if (watchedPrs.some((pr) => pr.state === 'OPEN' && hasRunningChecks(pr.checks))) return PR_POLL_ACTIVE_MS;
+    }
+    if (this.prWatch.number !== undefined) {
+      const detail = this.prDetailCache.get(this.prWatch.number)?.detail;
+      if (detail && hasRunningChecks(detail.checks)) return PR_POLL_ACTIVE_MS;
+    }
+    return PR_POLL_IDLE_MS;
+  }
+
+  private schedulePrPoll(): void {
+    if (this.prWatch.timer) {
+      clearTimeout(this.prWatch.timer);
+      this.prWatch.timer = undefined;
+    }
+    if (!this.prWatch.active) return;
+    const delay = this.computePrPollingMs();
+    this.prWatch.timer = setTimeout(() => {
+      this.prWatch.timer = undefined;
+      if (!this.prWatch.active) return;
+      if (this.prWatch.busy) {
+        this.schedulePrPoll();
+        return;
+      }
+      this.track(this.pollPrPanel());
+    }, delay);
+    this.prWatch.timer.unref?.();
+  }
+
+  private async pollPrPanel(): Promise<void> {
+    if (!this.prWatch.active || this.prWatch.busy) return;
+    this.prWatch.busy = true;
+    try {
+      if (this.prWatch.number !== undefined) {
+        await this.refreshPrDetail(this.prWatch.number, true).catch(() => undefined);
+      }
+      if (this.prWatch.active) {
+        await this.refreshPrList(this.prWatch.state, true);
+      }
+    } finally {
+      this.prWatch.busy = false;
+      if (this.prWatch.active) this.schedulePrPoll();
+    }
+  }
+
+  /** Stops interactive PR panel polling and clears any scheduled poll timer. */
+  stopPrWatch(): void {
+    this.prWatch.active = false;
+    if (this.prWatch.timer) {
+      clearTimeout(this.prWatch.timer);
+      this.prWatch.timer = undefined;
+    }
+  }
+
+  private handlePrWatch(active: boolean, state?: PrStateFilter, number?: number): void {
+    if (state) this.prWatch.state = state;
+    this.prWatch.number = number;
+    if (!active) {
+      this.stopPrWatch();
+    } else {
+      this.prWatch.active = true;
+      this.schedulePrPoll();
+    }
+  }
+
+  private linkedPrTasks(): Map<number, string> {
+    const rows = this.cfg.db
+      .prepare(
+        `SELECT pr.number, pr.task_id
+         FROM pull_requests pr
+         INNER JOIN tasks t ON t.id = pr.task_id
+         WHERE pr.task_id IS NOT NULL`,
+      )
+      .all() as { number: number; task_id: string }[];
+    return new Map(rows.map((r) => [r.number, r.task_id]));
+  }
+
+  private enrichPrSummary(pr: PrSummary, linked: Map<number, string>): PrSummary {
+    const linkedTaskId = linked.get(pr.number);
+    if (linkedTaskId) return { ...pr, linkedTaskId };
+    if (pr.linkedTaskId !== undefined) {
+      const { linkedTaskId: _omit, ...rest } = pr;
+      return rest;
+    }
+    return pr;
+  }
+
+  private enrichPrDetail(detail: PrDetail, linked: Map<number, string>): PrDetail {
+    const linkedTaskId = linked.get(detail.number);
+    if (linkedTaskId) return { ...detail, linkedTaskId };
+    if (detail.linkedTaskId !== undefined) {
+      const { linkedTaskId: _omit, ...rest } = detail;
+      return rest;
+    }
+    return detail;
+  }
+
+  private async refreshPrList(state: PrStateFilter, force: boolean): Promise<void> {
+    const cached = this.prCache.get(state);
+    if (!force && cached && !cached.error && Date.now() - Date.parse(cached.updatedAt) < PR_LIST_FRESH_MS) {
+      const linked = this.linkedPrTasks();
+      const prs = cached.prs.map((p) => this.enrichPrSummary(p, linked));
+      this.prCache.set(state, { ...cached, prs });
+      const pollingMs = this.prWatch.active ? this.computePrPollingMs() : undefined;
+      this.emit({
+        t: 'pr.listed',
+        state,
+        prs,
+        ...(cached.viewerLogin ? { viewerLogin: cached.viewerLogin } : {}),
+        updatedAt: cached.updatedAt,
+        ...(pollingMs !== undefined ? { pollingMs } : {}),
+      });
+      if (this.prWatch.active && !this.prWatch.busy) this.schedulePrPoll();
+      return;
+    }
+
+    const res = await this.prPanel.list(state);
+    const linked = this.linkedPrTasks();
+    const prs = res.prs.map((p) => this.enrichPrSummary(p, linked));
+    const updatedAt = now();
+    this.prCache.set(state, {
+      prs,
+      ...(res.viewerLogin ? { viewerLogin: res.viewerLogin } : {}),
+      updatedAt,
+      ...(res.error ? { error: res.error } : {}),
+    });
+    const pollingMs = this.prWatch.active ? this.computePrPollingMs() : undefined;
+    this.emit({
+      t: 'pr.listed',
+      state,
+      prs,
+      ...(res.viewerLogin ? { viewerLogin: res.viewerLogin } : {}),
+      updatedAt,
+      ...(pollingMs !== undefined ? { pollingMs } : {}),
+      ...(res.error ? { error: res.error } : {}),
+    });
+    if (this.prWatch.active && !this.prWatch.busy) this.schedulePrPoll();
+  }
+
+  private async refreshPrDetail(number: number, force: boolean): Promise<PrDetail> {
+    const cached = this.prDetailCache.get(number);
+    if (!force && cached && Date.now() - Date.parse(cached.updatedAt) < PR_DETAIL_FRESH_MS) {
+      const detail = this.enrichPrDetail(cached.detail, this.linkedPrTasks());
+      this.prDetailCache.set(number, { detail, updatedAt: cached.updatedAt });
+      this.emit({ t: 'pr.detailed', detail, updatedAt: cached.updatedAt });
+      if (this.prWatch.active && !this.prWatch.busy) this.schedulePrPoll();
+      return detail;
+    }
+
+    const raw = await this.prPanel.detail(number);
+    const detail = this.enrichPrDetail(raw, this.linkedPrTasks());
+    const updatedAt = now();
+    this.prDetailCache.set(number, { detail, updatedAt });
+    this.emit({ t: 'pr.detailed', detail, updatedAt });
+    if (this.prWatch.active && !this.prWatch.busy) this.schedulePrPoll();
+    return detail;
+  }
+
+  private async handlePrDetail(number: number, force: boolean): Promise<void> {
+    try {
+      await this.refreshPrDetail(number, force);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.emit({ t: 'pr.detailError', number, message });
+    }
+  }
+
+  private async handlePrDiff(number: number): Promise<void> {
+    try {
+      const files = await this.prPanel.diff(number);
+      this.emit({ t: 'pr.diff', number, files });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      this.emit({ t: 'pr.diff', number, files: [], error });
+    }
+  }
+
+  private async handlePrCheckLog(number: number, runId: string): Promise<void> {
+    try {
+      const { log, truncated } = await this.prPanel.checkLog(runId);
+      this.emit({ t: 'pr.checkLog', number, runId, log, truncated });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      this.emit({ t: 'pr.checkLog', number, runId, log: '', truncated: false, error });
+    }
+  }
+
+  private emitCachedPrLinkUpdate(prNumber: number): void {
+    const linked = this.linkedPrTasks();
+    const detailEntry = this.prDetailCache.get(prNumber);
+    if (detailEntry) {
+      const detail = this.enrichPrDetail(detailEntry.detail, linked);
+      this.prDetailCache.set(prNumber, { detail, updatedAt: detailEntry.updatedAt });
+      this.emit({ t: 'pr.detailed', detail, updatedAt: detailEntry.updatedAt });
+    }
+    for (const [state, entry] of this.prCache) {
+      if (!entry.prs.some((p) => p.number === prNumber)) continue;
+      const prs = entry.prs.map((p) => this.enrichPrSummary(p, linked));
+      this.prCache.set(state, { ...entry, prs });
+      const pollingMs = this.prWatch.active ? this.computePrPollingMs() : undefined;
+      this.emit({
+        t: 'pr.listed',
+        state,
+        prs,
+        ...(entry.viewerLogin ? { viewerLogin: entry.viewerLogin } : {}),
+        updatedAt: entry.updatedAt,
+        ...(pollingMs !== undefined ? { pollingMs } : {}),
+        ...(entry.error ? { error: entry.error } : {}),
+      });
+    }
+  }
+
+  private ensurePrTask(prNumber: number): Promise<{ taskId: string; detail: PrDetail; created: boolean }> {
+    const inFlight = this.prTaskPending.get(prNumber);
+    if (inFlight) return inFlight;
+    const promise = this.ensurePrTaskImpl(prNumber).finally(() => {
+      if (this.prTaskPending.get(prNumber) === promise) {
+        this.prTaskPending.delete(prNumber);
+      }
+    });
+    this.prTaskPending.set(prNumber, promise);
+    return promise;
+  }
+
+  private async ensurePrTaskImpl(prNumber: number): Promise<{ taskId: string; detail: PrDetail; created: boolean }> {
+    const cachedDetail = this.prDetailCache.get(prNumber)?.detail;
+    const detail = cachedDetail ?? (await this.prPanel.detail(prNumber));
+    const existingTaskId = this.linkedPrTasks().get(prNumber);
+    if (existingTaskId) {
+      if (this.useWorktrees && !existsSync(taskWorktreePath(this.cfg.repoPath, existingTaskId))) {
+        const fetched = await fetchPullRequest(this.cfg.repoPath, {
+          number: detail.number,
+          headRefName: detail.headRefName,
+          baseRefName: detail.baseRefName,
+        });
+        await ensureTaskWorktree(this.cfg.repoPath, existingTaskId, fetched.head);
+      }
+      const enriched = { ...detail, linkedTaskId: existingTaskId };
+      this.prDetailCache.set(prNumber, { detail: enriched, updatedAt: this.prDetailCache.get(prNumber)?.updatedAt ?? now() });
+      return { taskId: existingTaskId, detail: enriched, created: false };
+    }
+
+    let head: string | undefined;
+    let forkPoint: string | undefined;
+    if (this.useWorktrees) {
+      const fetched = await fetchPullRequest(this.cfg.repoPath, {
+        number: detail.number,
+        headRefName: detail.headRefName,
+        baseRefName: detail.baseRefName,
+      });
+      head = fetched.head;
+      forkPoint = fetched.forkPoint;
+    }
+
+    const description = prTaskDescription(
+      {
+        number: detail.number,
+        title: detail.title,
+        url: detail.url,
+        headRefName: detail.headRefName,
+        headRefOid: detail.headRefOid,
+        baseRefName: detail.baseRefName,
+        isDraft: detail.isDraft,
+        author: detail.author ? { login: detail.author } : undefined,
+      },
+      forkPoint,
+    );
+    const task = this.createTask(`PR #${detail.number}: ${detail.title}`, description, undefined, { skipTriggers: true });
+    if (this.useWorktrees) {
+      await ensureTaskWorktree(this.cfg.repoPath, task.id, head);
+    }
+    this.cfg.db
+      .prepare('INSERT OR REPLACE INTO pull_requests (number, title, url, head_oid, task_id, flow, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(detail.number, detail.title, detail.url, detail.headRefOid, task.id, null, now());
+
+    const enriched = { ...detail, linkedTaskId: task.id };
+    this.prDetailCache.set(prNumber, { detail: enriched, updatedAt: this.prDetailCache.get(prNumber)?.updatedAt ?? now() });
+    return { taskId: task.id, detail: enriched, created: true };
+  }
+
+  private async handlePrComment(number: number, body: string): Promise<void> {
+    try {
+      await this.prPanel.comment(number, body);
+      this.emit({ t: 'pr.actionResult', action: 'comment', number, ok: true, message: 'Comentario publicado en GitHub.' });
+      await this.refreshPrDetail(number, true).catch(() => undefined);
+    } catch (err) {
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'comment',
+        number,
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private async handlePrReview(number: number, event: 'approve' | 'request_changes' | 'comment', body?: string): Promise<void> {
+    try {
+      await this.prPanel.review(number, event, body);
+      const message =
+        event === 'approve'
+          ? `PR #${number} aprobado en GitHub.`
+          : event === 'request_changes'
+            ? `Cambios solicitados en el PR #${number} publicados en GitHub.`
+            : `Revisión del PR #${number} publicada en GitHub.`;
+      this.emit({ t: 'pr.actionResult', action: 'review', number, ok: true, message });
+      await Promise.all([
+        this.refreshPrDetail(number, true).catch(() => undefined),
+        this.refreshPrList('open', true).catch(() => undefined),
+      ]);
+    } catch (err) {
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'review',
+        number,
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private async handlePrMerge(number: number, method: 'squash' | 'merge' | 'rebase', deleteBranch?: boolean): Promise<void> {
+    try {
+      await this.prPanel.merge(number, method, deleteBranch);
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'merge',
+        number,
+        ok: true,
+        message: `PR #${number} fusionado en GitHub (${method}).`,
+      });
+      await Promise.all([
+        this.refreshPrDetail(number, true).catch(() => undefined),
+        this.refreshPrList('open', true).catch(() => undefined),
+      ]);
+    } catch (err) {
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'merge',
+        number,
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private async handlePrRerunCheck(number: number, runId: string, failedOnly: boolean): Promise<void> {
+    try {
+      await this.prPanel.rerunCheck(runId, failedOnly);
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'rerunCheck',
+        number,
+        ok: true,
+        message: failedOnly ? 'Checks fallidos relanzados en GitHub Actions.' : 'Ejecución de CI relanzada en GitHub Actions.',
+      });
+      await Promise.all([
+        this.refreshPrDetail(number, true).catch(() => undefined),
+        this.refreshPrList('open', true).catch(() => undefined),
+      ]);
+      if (this.prWatch.active) this.schedulePrPoll();
+    } catch (err) {
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'rerunCheck',
+        number,
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private async handlePrCreate(cmd: { title: string; body?: string; head: string; base?: string; draft?: boolean }): Promise<void> {
+    try {
+      const created = await this.prPanel.create({
+        title: cmd.title,
+        body: cmd.body,
+        head: cmd.head,
+        base: cmd.base,
+        draft: cmd.draft,
+      });
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'create',
+        ...(created.number !== undefined ? { number: created.number } : {}),
+        ok: true,
+        message: created.number !== undefined ? `PR #${created.number} creado en GitHub.` : 'PR creado en GitHub.',
+        url: created.url,
+      });
+      const refreshes: Promise<unknown>[] = [this.refreshPrList('open', true).catch(() => undefined)];
+      if (created.number !== undefined) refreshes.push(this.refreshPrDetail(created.number, true).catch(() => undefined));
+      await Promise.all(refreshes);
+    } catch (err) {
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'create',
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private async handlePrCheckoutTask(number: number): Promise<void> {
+    try {
+      const { taskId, created } = await this.ensurePrTask(number);
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'checkoutTask',
+        number,
+        ok: true,
+        message: created
+          ? `Tarea creada en el worktree del PR #${number} (${taskId}).`
+          : `PR #${number} ya está vinculado a la tarea ${taskId}.`,
+      });
+      const refreshes: Promise<unknown>[] = [
+        this.refreshPrDetail(number, false).catch(() => undefined),
+        this.refreshPrList(this.prWatch.state, false).catch(() => undefined),
+      ];
+      if (this.prWatch.state !== 'open' && this.prCache.has('open')) {
+        refreshes.push(this.refreshPrList('open', false).catch(() => undefined));
+      }
+      await Promise.all(refreshes);
+    } catch (err) {
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'checkoutTask',
+        number,
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private async handlePrFixCi(cmd: { number: number; runId?: string; checkName?: string; logExcerpt?: string }): Promise<void> {
+    try {
+      const { taskId, detail } = await this.ensurePrTask(cmd.number);
+      const failingChecks = detail.checks.filter(
+        (c) => c.conclusion === 'failure' || c.conclusion === 'timed_out' || c.conclusion === 'action_required',
+      );
+      let logExcerpt = cmd.logExcerpt?.trim() ?? '';
+      const targetRunId = cmd.runId ?? failingChecks.find((c) => c.runId)?.runId;
+      if (!logExcerpt && targetRunId) {
+        const fetchedLog = await this.prPanel.checkLog(targetRunId).catch(() => undefined);
+        if (fetchedLog?.log) logExcerpt = fetchedLog.log.trim();
+      }
+
+      const checkNames = [
+        ...(cmd.checkName ? [cmd.checkName] : []),
+        ...failingChecks.map((c) => c.name),
+      ].filter((name, idx, arr) => Boolean(name) && arr.indexOf(name) === idx);
+
+      const promptParts = [
+        `Corrige los fallos de CI del Pull Request #${detail.number}: «${detail.title}».`,
+        `Rama del PR: ${detail.headRefName} (base: ${detail.baseRefName}).`,
+        `URL: ${detail.url}`,
+        checkNames.length ? `Checks con fallo: ${checkNames.join(', ')}.` : 'Revisa los checks de CI que fallaron en este PR.',
+      ];
+      if (logExcerpt) {
+        const snippet = logExcerpt.length > 12_000 ? logExcerpt.slice(-12_000) : logExcerpt;
+        promptParts.push('', 'Extracto del log de CI:', '```', snippet, '```');
+      }
+      promptParts.push(
+        '',
+        'Instrucciones:',
+        '- Reproduce y diagnostica el fallo localmente en este worktree.',
+        '- Aplica la corrección mínima necesaria y verifica con los tests/linters del proyecto.',
+        '- No publiques nada en GitHub ni hagas push automático; deja los cambios listos en el worktree.',
+      );
+
+      await this.startRun(taskId, { prompt: promptParts.join('\n') });
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'fixCi',
+        number: cmd.number,
+        ok: true,
+        message: `Agente iniciado en el worktree del PR #${cmd.number} para corregir el CI (tarea ${taskId}).`,
+      });
+      this.emitCachedPrLinkUpdate(cmd.number);
+    } catch (err) {
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'fixCi',
+        number: cmd.number,
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private async handlePrAddressReview(cmd: { number: number; commentIds?: number[] }): Promise<void> {
+    try {
+      const { taskId, detail } = await this.ensurePrTask(cmd.number);
+      const items: string[] = [];
+      if (cmd.commentIds && cmd.commentIds.length > 0) {
+        const wanted = new Set(cmd.commentIds);
+        for (const c of detail.reviewThreads.flat()) {
+          if (!wanted.has(c.id)) continue;
+          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : 'comentario general';
+          items.push(`- [${loc}] @${c.author}: ${c.body.trim()}`);
+        }
+      } else {
+        for (const c of detail.reviewThreads.flat()) {
+          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : 'comentario general';
+          items.push(`- [${loc}] @${c.author}: ${c.body.trim()}`);
+        }
+        for (const r of detail.reviews) {
+          if (r.state === 'CHANGES_REQUESTED' || r.body.trim().length > 0) {
+            items.push(`- [Revisión ${r.state}] @${r.author}: ${r.body.trim() || '(cambios solicitados)'}`);
+          }
+        }
+      }
+
+      const promptParts = [
+        `Atiende los comentarios de revisión del Pull Request #${detail.number}: «${detail.title}».`,
+        `Rama del PR: ${detail.headRefName} (base: ${detail.baseRefName}).`,
+        `URL: ${detail.url}`,
+        '',
+        items.length ? 'Comentarios de revisión a atender:' : 'Revisa el código del PR y atiende el feedback pendiente.',
+        ...items,
+        '',
+        'Instrucciones:',
+        '- Aplica los cambios solicitados en cada archivo/línea de este worktree.',
+        '- Verifica que los tests y tipos sigan pasando.',
+        '- No publiques nada en GitHub ni hagas push automático; deja los cambios listos en el worktree.',
+      ];
+
+      await this.startRun(taskId, { prompt: promptParts.join('\n') });
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'addressReview',
+        number: cmd.number,
+        ok: true,
+        message: `Agente iniciado en el worktree del PR #${cmd.number} para atender la revisión (tarea ${taskId}).`,
+      });
+      this.emitCachedPrLinkUpdate(cmd.number);
+    } catch (err) {
+      this.emit({
+        t: 'pr.actionResult',
+        action: 'addressReview',
+        number: cmd.number,
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  /** Waits for every active run (tests and shutdown). */
+  async idle(): Promise<void> {
+    while (this.active.size || this.background.size) {
+      await Promise.all([...[...this.active.values()].map((a) => a.finished), ...this.background]);
+    }
+  }
+}

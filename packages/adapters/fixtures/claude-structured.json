@@ -1,0 +1,1 @@
+{"type":"result","is_error":false,"result":"{\"level\":4}","structured_output":{"level":4,"reasons":["toca pagos"],"estimatedTokens":120000},"total_cost_usd":0.0014,"usage":{"input_tokens":2,"cache_creation_input_tokens":4693,"cache_read_input_tokens":0,"output_tokens":884}}

@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import {
+  EXCLUSIVE_TEMPLATES,
+  TEMPLATES,
+  budgetLevel,
+  estimateFlow,
+  extractFlowObject,
+  flowForLevel,
+  flowToYaml,
+  nextCopyName,
+  nextScheduled,
+  parseFlowYaml,
+  replaceFlowModel,
+  slugify,
+  stepSystemPrompt,
+  validateFlow,
+  validateImportYaml,
+  type Flow,
+} from './index';
+
+const SPEC_EXAMPLE = `name: Feature completa
+version: 1
+trigger:
+  type: task_level_gte      # manual | task_level_gte | pull_request | schedule
+  level: 4
+  # cron: "0 7 * * *"       # si type = schedule
+budget:
+  tokens: 400000
+options:
+  confirmProviderSwitch: true
+  saveDecisionsToHub: true
+  worktree: true
+steps:
+  - role: planner
+    model: gemini-4-carbon
+    fallback: claude-opus-5-5
+    instructions: Lee el contexto y propone un plan por archivos.
+    mcp: [context-hub, filesystem]
+  - role: implementer
+    model: gemini-4-neon
+    fallback: claude-sonnet-5-5
+    maxTokens: 200000
+  - role: reviewer
+    model: claude-sonnet-5-5   # revisa otro proveedor a propósito
+  - role: tester
+    model: gemini-4-hydrogen
+`;
+
+const KNOWN = new Set(['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
+
+describe('parseFlowYaml', () => {
+  it('accepts the SPEC §9.1 example verbatim', () => {
+    const r = parseFlowYaml(SPEC_EXAMPLE, KNOWN);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.flow.trigger).toEqual({ type: 'task_level_gte', level: 4 });
+    expect(r.flow.budget).toEqual({ tokens: 400_000, onExceed: 'pause' });
+    expect(r.flow.steps).toHaveLength(4);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('reports readable errors with the YAML line', () => {
+    const bad = SPEC_EXAMPLE.replace('role: reviewer', 'role: revisor').replace('maxTokens: 200000', 'maxTokens: -5');
+    const r = parseFlowYaml(bad);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    const role = r.issues.find((i) => i.path === 'pasos[3].rol');
+    expect(role?.message).toMatch(/rol desconocido/);
+    expect(role?.line).toBe(23);
+    expect(r.issues.find((i) => i.path === 'pasos[2].maxTokens')?.message).toMatch(/mayor que 0/);
+  });
+
+  it('reports YAML syntax errors with their line', () => {
+    const r = parseFlowYaml('name: X\nsteps:\n  - role: planner\n   model: a\n');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.issues[0]!.line).toBeGreaterThan(0);
+  });
+
+  it('flags unknown fields, missing fields and bad cron', () => {
+    const r = parseFlowYaml('name: X\ntrigger: { type: schedule, cron: "cada lunes" }\nfoo: 1\nsteps:\n  - role: custom\n    model: gemini-4-neon\n');
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    const msgs = r.issues.map((i) => `${i.path}: ${i.message}`).join('\n');
+    expect(msgs).toMatch(/campo desconocido: foo/);
+    expect(msgs).toMatch(/cron no válida/);
+    expect(msgs).toMatch(/disparador.task/);
+    expect(msgs).toMatch(/pasos\[1\]\.instrucciones: un paso personalizado necesita instrucciones/);
+  });
+
+  it('warns (does not fail) on models missing from the catalog', () => {
+    const r = parseFlowYaml(SPEC_EXAMPLE.replace('gemini-4-hydrogen', 'gemini-4-argon'), KNOWN);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.warnings).toEqual([{ path: 'pasos[4].modelo', message: 'modelo no disponible: gemini-4-argon' }]);
+  });
+});
+
+describe('flowToYaml', () => {
+  it('templates leave room for their own level-3 estimate', () => {
+    for (const t of [...Object.values(TEMPLATES), ...Object.values(EXCLUSIVE_TEMPLATES)]) {
+      const r = validateFlow(t);
+      if (r.ok && r.flow.budget) expect(estimateFlow(r.flow).total, r.flow.name).toBeLessThanOrEqual(r.flow.budget.tokens * 0.8);
+    }
+  });
+
+  it('round-trips every template and drops defaults', () => {
+    for (const t of Object.values(TEMPLATES)) {
+      const yaml = flowToYaml(t);
+      expect(yaml).not.toMatch(/options:|onExceed/);
+      const r = parseFlowYaml(yaml, KNOWN);
+      expect(r.ok && r.warnings).toEqual([]);
+      if (r.ok) expect(flowToYaml(r.flow)).toBe(yaml);
+    }
+  });
+
+  it('keeps non-default options and fallback budgets', () => {
+    const yaml = flowToYaml({ ...TEMPLATES['bugfix-rapido']!, budget: { tokens: 1000, onExceed: 'fallback' }, options: { worktree: false } });
+    expect(yaml).toMatch(/onExceed: fallback/);
+    expect(yaml).toMatch(/worktree: false/);
+  });
+});
+
+describe('planning helpers', () => {
+  const flow = validateFlow(TEMPLATES['feature-completa']).ok ? (validateFlow(TEMPLATES['feature-completa']) as { flow: Flow }).flow : undefined!;
+
+  it('estimates tokens per step, scaled by level and capped by maxTokens', () => {
+    const l3 = estimateFlow(flow, 3);
+    expect(l3.steps).toEqual([40_000, 150_000, 50_000, 60_000]);
+    const l5 = estimateFlow(flow, 5);
+    expect(l5.steps[1]).toBe(200_000); // 450k capped by maxTokens
+    expect(estimateFlow(flow, 1).total).toBeLessThan(l3.total);
+  });
+
+  it('builds step instructions that ask for a handoff', () => {
+    const p = stepSystemPrompt(flow, 1);
+    expect(p).toMatch(/paso 2\/4 · Implementer/);
+    expect(p).toMatch(/Después sigue Reviewer/);
+    expect(stepSystemPrompt(flow, 3)).toMatch(/último paso/);
+  });
+
+  it('budget levels: alert at 80 %, act at 100 %', () => {
+    expect(budgetLevel(79, 100)).toBe('ok');
+    expect(budgetLevel(80, 100)).toBe('warn');
+    expect(budgetLevel(100, 100)).toBe('exceeded');
+    expect(budgetLevel(1e9, undefined)).toBe('ok');
+  });
+
+  it('level trigger: the strictest matching threshold wins', () => {
+    const mk = (level: number) => ({ slug: `n${level}`, flow: { trigger: { type: 'task_level_gte' as const, level } } });
+    const flows = [mk(3), mk(4), { slug: 'm', flow: { trigger: { type: 'manual' as const } } }];
+    expect(flowForLevel(flows, 2)).toBeUndefined();
+    expect(flowForLevel(flows, 3)?.slug).toBe('n3');
+    expect(flowForLevel(flows, 5)?.slug).toBe('n4');
+  });
+
+  it('schedule: next run from cron', () => {
+    const next = nextScheduled({ type: 'schedule', cron: '0 7 * * *', task: 'Revisar dependencias' }, new Date('2026-12-14T08:00:00'));
+    expect(next?.getDate()).toBe(15);
+    expect(next?.getHours()).toBe(7);
+  });
+
+  it('slugify and generation output extraction', () => {
+    expect(slugify('Revisión cruzada de PR')).toBe('revision-cruzada-de-pr');
+    expect(extractFlowObject('Aquí tienes:\n{"name":"X","steps":[]}\nlisto')).toEqual({ name: 'X', steps: [] });
+    expect(extractFlowObject('nada')).toBeUndefined();
+  });
+
+  it('6.5: import validation flags unknown models as errors and nextCopyName creates slug-2', () => {
+    const bad = SPEC_EXAMPLE.replace('gemini-4-hydrogen', 'modelo-inexistente');
+    const r = validateImportYaml(bad, KNOWN);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.unknownModels).toEqual(['modelo-inexistente']);
+    expect(r.issues[0]!.message).toMatch(/modelo no disponible: modelo-inexistente/);
+
+    const fixed = replaceFlowModel(r.flow!, 'modelo-inexistente', 'gemini-4-hydrogen');
+    const ok = validateImportYaml(flowToYaml(fixed), KNOWN);
+    expect(ok.ok).toBe(true);
+
+    const existing = new Set(['feature-completa']);
+    expect(nextCopyName('Feature completa', existing)).toEqual({ name: 'Feature completa 2', slug: 'feature-completa-2' });
+    existing.add('feature-completa-2');
+    expect(nextCopyName('Feature completa', existing)).toEqual({ name: 'Feature completa 3', slug: 'feature-completa-3' });
+  });
+
+  it('6.3: validates onFail.goto strictly points to an earlier step', () => {
+    const valid = parseFlowYaml(
+      `name: Con reintento
+steps:
+  - role: implementer
+    model: gemini-4-neon
+  - role: tester
+    model: gemini-4-hydrogen
+    onFail:
+      goto: implementer
+      max: 2
+`,
+      KNOWN,
+    );
+    expect(valid.ok).toBe(true);
+
+    const forward = parseFlowYaml(
+      `name: Salto adelante
+steps:
+  - role: implementer
+    model: gemini-4-neon
+    onFail:
+      goto: tester
+      max: 2
+  - role: tester
+    model: gemini-4-hydrogen
+`,
+      KNOWN,
+    );
+    expect(forward.ok).toBe(false);
+    if (!forward.ok) expect(forward.issues.some((i) => /paso anterior/.test(i.message))).toBe(true);
+  });
+
+  it('6.4: validates parallel step groups (2–3 branches) and sums their token estimate', () => {
+    const r = parseFlowYaml(
+      `name: Paralelo
+steps:
+  - role: implementer
+    model: gemini-4-neon
+  - parallel:
+      - role: docs
+        model: gemini-4-hydrogen
+      - role: tester
+        model: claude-haiku-5-5
+`,
+      KNOWN,
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.flow.steps).toHaveLength(2);
+    expect(estimateFlow(r.flow, 3).steps[1]).toBe(85_000); // 25k docs + 60k tester
+
+    const single = parseFlowYaml(
+      `name: Uno solo
+steps:
+  - parallel:
+      - role: docs
+        model: gemini-4-hydrogen
+`,
+      KNOWN,
+    );
+    expect(single.ok).toBe(false);
+  });
+});
