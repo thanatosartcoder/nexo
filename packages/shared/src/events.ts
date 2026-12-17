@@ -7,6 +7,7 @@ import type {
   CityBreadcrumb,
   CityImpact,
   CliToolStatus,
+  BuildingPlan,
   CodeGraphStats,
   CodeIndexStatus,
   DocCandidate,
@@ -126,6 +127,8 @@ export type HubEvent =
   | { t: 'library.updated'; rules: ReusableRule[]; prompts: ReusablePrompt[] }
   | { t: 'codeIndex.updated'; status: CodeIndexStatus }
   | { t: 'codeGraph.stats'; stats: CodeGraphStats }
+  | { t: 'codeGraph.plan'; plan: BuildingPlan }
+  | { t: 'codeGraph.planError'; module: string; error: string }
   /** Non-error information for a toast (budget alerts, automatic triggers). */
   | { t: 'notice'; message: string; tone: 'info' | 'warn' }
   | { t: 'error'; message: string };
@@ -249,6 +252,7 @@ export type HubCommand =
   | { c: 'codeGraph.reindex' }
   | { c: 'codeGraph.stats' }
   | { c: 'codeGraph.setControl'; enabled: boolean }
+  | { c: 'codeGraph.plan'; module: string; taskId?: string }
   /** Dev only: pretend a provider's 5 h quota reached pct. */
   | { c: 'dev.simulateQuota'; provider: 'claude' | 'gemini'; pct: number };
 

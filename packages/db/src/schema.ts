@@ -208,6 +208,8 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX run_metrics_task ON run_metrics(task_id);
   `,
+  // 16 — Fase 17b: key-file paths injected into each run (building plan overlay).
+  `ALTER TABLE run_metrics ADD COLUMN graph_paths TEXT;`,
 ];
 
 /** Created separately: vec0 needs the sqlite-vec extension loaded. */

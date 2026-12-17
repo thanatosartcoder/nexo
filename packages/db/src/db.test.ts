@@ -13,7 +13,13 @@ describe('openDb', () => {
     db.close();
     const again = openDb(file);
     expect(again.prepare('SELECT value FROM settings WHERE key = ?').get('k')).toEqual({ value: 'v' });
-    expect(again.prepare('SELECT COUNT(*) AS n FROM _migrations').get()).toEqual({ n: 15 });
+    expect(again.prepare('SELECT COUNT(*) AS n FROM _migrations').get()).toEqual({ n: 16 });
+  });
+
+  it('v16 adds run_metrics.graph_paths', () => {
+    const db = openDb(':memory:');
+    const cols = (db.prepare("SELECT name FROM pragma_table_info('run_metrics')").all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toContain('graph_paths');
   });
 
   it('migrates hub.sqlite v15 with the code index, its FTS triggers and run_metrics', () => {

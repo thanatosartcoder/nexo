@@ -640,6 +640,43 @@ export interface CodeGraphStats {
   withoutGraph: CodeGraphGroupStats;
 }
 
+/** One file in a building plan (Fase 17b). */
+export interface PlanRoom {
+  path: string;
+  /** First folder under the building's common root ('' for files at the root). */
+  wing: string;
+  /** 0..1, normalised within the building. */
+  rank: number;
+  loadBearing: boolean;
+  symbols: string[];
+  doc?: string;
+  isTest: boolean;
+  isEntry: boolean;
+}
+export interface PlanCorridor {
+  from: string;
+  to: string;
+  weight: number;
+}
+/** Imports with another building; dx/dy point toward it in the city (0,0 when unknown). */
+export interface PlanDoor {
+  module: string;
+  out: number;
+  in: number;
+  edits?: number;
+  dx: number;
+  dy: number;
+}
+export interface BuildingPlan {
+  module: string;
+  totalFiles: number;
+  rooms: PlanRoom[];
+  corridors: PlanCorridor[];
+  doors: PlanDoor[];
+  indexedAt?: string;
+  task?: { id: string; title: string; delivered?: string[]; edited: string[] };
+}
+
 export type LibraryScope = 'global' | 'profile' | 'repo';
 
 export interface ReusableRule {
