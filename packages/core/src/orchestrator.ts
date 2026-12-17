@@ -958,7 +958,8 @@ export class Orchestrator {
     const baseBranch = opts.baseBranch?.trim() || undefined;
     this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model, ruleSlugs: opts.ruleSlugs });
     this.repo.updateTask(id, { level: h.level, reasons: h.reasons, estimatedTokens: h.estimatedTokens });
-    const module = opts.module?.trim() || inferTaskModule([title, description].filter(Boolean).join('\n'), this.moduleNames(), (p) => this.city.moduleFor(p));
+    const explicit = opts.module?.trim();
+    const module = (explicit && this.moduleNames().includes(explicit) ? explicit : undefined) ?? inferTaskModule([title, description].filter(Boolean).join('\n'), this.moduleNames(), (p) => this.city.moduleFor(p));
     if (module) this.repo.updateTask(id, { module });
     const task = this.repo.task(id)!;
     this.emit({ t: 'task.created', task });
@@ -1093,8 +1094,9 @@ export class Orchestrator {
     const inherited = this.cfg.profileAllowedCommands?.() ?? [];
     const baseSystem = step ? `${AGENT_GUIDE}\n\n${step.system}${prGuide}` : AGENT_GUIDE;
     const rulesBlock = this.activeRulesBlock(row, step, opts.role);
-    const graphBlock = prReview ? undefined : this.codeIndex.blockFor(row.module ?? undefined, taskId);
-    entry.metricsModule = row.module ?? undefined;
+    const graph = prReview ? { block: undefined, eligible: false } : this.codeIndex.blockFor(row.module ?? undefined, taskId);
+    const graphBlock = graph.block;
+    entry.metricsModule = graph.eligible ? (row.module ?? undefined) : undefined;
     entry.metrics = new RunMetricsTracker({ graphInjected: !!graphBlock, graphFiles: graphBlock?.count ?? 0 });
     const liveAllowed = [...new Set([...(this.routing.settings().allowedCommands ?? []), ...inherited])];
     entry.finished = this.consume(entry, {

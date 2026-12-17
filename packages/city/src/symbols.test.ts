@@ -62,3 +62,14 @@ describe('splitTerms', () => {
     expect(splitTerms('PromptLibrary resolveEffectiveRules')).toBe('promptlibrary prompt library resolveeffectiverules resolve effective rules');
   });
 });
+
+describe('docOf directives and splitTerms accents', () => {
+  it('skips leading use-client / use-server directives before the first comment', () => {
+    expect(docOf('a.tsx', "'use client';\n\n/** Panel of totals. */\nexport const A = 1;\n")).toBe('Panel of totals.');
+    expect(docOf('a.ts', '"use server"\n// Actions\nexport const b = 1;')).toBe('Actions');
+  });
+
+  it('strips accents so they match the reader normalization', () => {
+    expect(splitTerms('configuración/CálculoTotal.ts')).toBe('configuracion calculototal calculo total ts');
+  });
+});

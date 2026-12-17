@@ -74,6 +74,24 @@ describe('Code graph: injection and metrics', () => {
     expect(events.findLast((e) => e.t === 'codeGraph.stats')).toMatchObject({ stats: { withoutGraph: { runs: 1 } } });
   });
 
+  it('records a NULL module when the task building has no indexed files', async () => {
+    const { orch, db } = await setup();
+    await orch.handle({ c: 'task.create', title: 'Fantasma', description: 'nada' });
+    const task = orch.snapshot().tasks[0]!;
+    db.prepare("UPDATE tasks SET module = 'fantasma' WHERE id = ?").run(task.id);
+    await orch.handle({ c: 'run.start', taskId: task.id });
+    await orch.idle();
+    expect(db.prepare('SELECT module FROM run_metrics').get()).toEqual({ module: null });
+  });
+
+  it('ignores an explicit module that is not a known building', async () => {
+    const { orch } = await setup();
+    const task = orch.createTask('Sin rutas', 'nada', undefined, { module: 'inventado' });
+    expect(task.module).not.toBe('inventado');
+    expect(orch.createTask('Otra', 'src/pagos/calc.ts', undefined, { module: 'inventado' }).module).toBe('pagos');
+    expect(orch.createTask('Con módulo', 'x', undefined, { module: 'pagos' }).module).toBe('pagos');
+  });
+
   it('records a NULL module and no injection for a task without a building; stats ignore it', async () => {
     const { orch, events, captured, db } = await setup();
     await orch.handle({ c: 'task.create', title: 'Pensar', description: 'Sin rutas' });

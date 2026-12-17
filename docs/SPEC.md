@@ -161,6 +161,9 @@ Fuente única de verdad del contexto del proyecto. **Todos los agentes de todos 
 | `get_handoff` | `{ taskId }` | Leer el resumen de traspaso más reciente |
 | `write_handoff` | `{ taskId, goal, done[], pending[], files[], decisions[], risks? }` | Escribir un traspaso al pausar o cambiar de agente |
 | `list_files_touched` | `{ taskId }` | Archivos modificados en la tarea |
+| `key_files` | `{ module?: string, limit?: number }` | Archivos más importantes del edificio según el grafo de imports y el historial de tareas |
+| `find_files` | `{ query: string, module?: string, limit?: number }` | Buscar archivos por nombre, símbolos o comentario inicial (sin acentos, camelCase partido) |
+| `related_files` | `{ path: string, limit?: number }` | Archivos que importa un archivo y archivos que lo importan |
 
 ### 6.2 Sincronización de instrucciones
 El usuario mantiene **un solo** `CONTEXT.md` maestro (editable en la app). El hub genera y mantiene `CLAUDE.md`, `GEMINI.md` y `AGENTS.md` en la raíz del repo, con un encabezado "generado por Hub IA, no editar". Si detecta una edición manual en esos archivos, ofrece incorporarla al maestro.

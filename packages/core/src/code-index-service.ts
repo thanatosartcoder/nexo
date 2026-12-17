@@ -174,15 +174,21 @@ export class CodeIndexService {
     return { written: changed.length, removed: removed.length };
   }
 
-  /** Key-files block for a run, or undefined (no module, control mode, empty building, or any read error). */
-  blockFor(module: string | undefined, taskId: string): { text: string; count: number } | undefined {
-    if (!module || this.control()) return undefined;
+  /**
+   * Key-files block for a run plus whether the run is eligible for the with/without-graph comparison:
+   * the task has a building with indexed code files and the block was injected (or control mode withheld it).
+   */
+  blockFor(module: string | undefined, taskId: string): { block?: { text: string; count: number }; eligible: boolean } {
+    if (!module) return { eligible: false };
     try {
+      if (!this.db.prepare('SELECT 1 FROM code_files WHERE module = ? LIMIT 1').get(module)) return { eligible: false };
+      if (this.control()) return { eligible: true };
       const edited = (this.db.prepare('SELECT path FROM task_files WHERE task_id = ? ORDER BY at').all(taskId) as { path: string }[]).map((r) => r.path);
-      return keyFilesBlock(this.index, module, edited);
+      const block = keyFilesBlock(this.index, module, edited);
+      return { block, eligible: !!block };
     } catch (err) {
       console.warn(`[code-index] ${err instanceof Error ? err.message : String(err)}`);
-      return undefined;
+      return { eligible: false };
     }
   }
 }

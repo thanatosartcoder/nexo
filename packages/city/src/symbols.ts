@@ -85,7 +85,7 @@ export function docOf(file: string, text: string): string | undefined {
   if (ext === '.php' && lines[i]?.trim().startsWith('<?php')) i++;
   while (i < lines.length) {
     const l = lines[i]!.trim();
-    if (!l) {
+    if (!l || /^(['"])use [a-z ]+\1;?$/.test(l)) {
       i++;
       continue;
     }
@@ -126,7 +126,7 @@ export function docOf(file: string, text: string): string | undefined {
 /** Lowercase search terms: path separators and punctuation split, camelCase words added after the whole word. */
 export function splitTerms(s: string): string {
   const out: string[] = [];
-  for (const word of s.split(/[^A-Za-z0-9]+/).filter(Boolean)) {
+  for (const word of s.normalize('NFD').replace(/\p{M}/gu, '').split(/[^A-Za-z0-9]+/).filter(Boolean)) {
     out.push(word.toLowerCase());
     const parts = word.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean);
     if (parts.length > 1) out.push(...parts.map((p) => p.toLowerCase()));

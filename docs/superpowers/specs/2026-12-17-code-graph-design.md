@@ -275,3 +275,5 @@ Al revisar el código para escribir el plan cambiaron estos puntos. **Mandan sob
 5. **`is_entry`.** Solo por nombre de archivo (`index|main|app|mod|__init__|server|cli`); se descarta leer `main`/`bin` de `package.json`.
 6. **Protocolo.** No hay comando `codeGraph.status`: el estado llega en el snapshot (`codeIndex`) y en el evento `codeIndex.updated { status }`. Las estadísticas se piden con `codeGraph.stats` y llegan en el evento `codeGraph.stats { stats }`.
 7. **Medición del indexado.** Hay un test de rendimiento opcional (`HUB_BENCH_REPO=<repo>`) que comprueba que una pasada incremental sin cambios tarda menos de 50 ms.
+8. **Semillas fuera del edificio.** Las semillas de tareas anteriores que quedan fuera del edificio de la tarea se descartan: el ranking se centra en el edificio.
+9. **Rama base.** El índice se construye desde el checkout principal, así que las tareas sobre otra rama base pueden ver rankings ligeramente desactualizados.

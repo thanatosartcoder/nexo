@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDb } from '@hub/db';
@@ -55,11 +55,31 @@ describe('CodeIndexService', () => {
     const { db, svc, input } = setup();
     await svc.sync(input);
     db.prepare(`INSERT INTO tasks (id, project_id, title, status, module, created_at, updated_at) VALUES ('t1', 'p', 'x', 'todo', 'pagos', 'now', 'now')`).run();
-    expect(svc.blockFor('pagos', 't1')?.text).toContain('## Archivos clave del edificio «pagos»');
-    expect(svc.blockFor(undefined, 't1')).toBeUndefined();
+    const r = svc.blockFor('pagos', 't1');
+    expect(r.block?.text).toContain('## Archivos clave del edificio «pagos»');
+    expect(r.eligible).toBe(true);
+    expect(svc.blockFor(undefined, 't1')).toEqual({ eligible: false });
+    expect(svc.blockFor('vacio', 't1')).toEqual({ eligible: false });
     svc.setControl(true);
     expect(svc.control()).toBe(true);
-    expect(svc.blockFor('pagos', 't1')).toBeUndefined();
+    expect(svc.blockFor('pagos', 't1')).toEqual({ eligible: true });
+    expect(svc.blockFor('vacio', 't1')).toEqual({ eligible: false });
+  });
+
+  it('finds accented and camelCase files through the writer/reader seam and sees later changes', async () => {
+    const { repo, svc, input } = setup();
+    mkdirSync(join(repo, 'src', 'configuración'), { recursive: true });
+    writeFileSync(join(repo, 'src', 'configuración', 'CálculoTotal.ts'), 'export function applyDiscountRate() {}\n');
+    const files = [...input.files, 'src/configuración/CálculoTotal.ts'];
+    await svc.sync({ ...input, files });
+    const paths = (q: string) => svc.index.findFiles(q).map((f) => f.path);
+    expect(paths('calculo')).toContain('src/configuración/CálculoTotal.ts');
+    expect(paths('configuracion')).toContain('src/configuración/CálculoTotal.ts');
+    expect(paths('discount')).toContain('src/configuración/CálculoTotal.ts');
+    await new Promise((r) => setTimeout(r, 5));
+    writeFileSync(join(repo, 'src', 'configuración', 'CálculoTotal.ts'), 'export function applyDiscountRate() {}\nexport const zebraStripe = 1;\n');
+    await svc.sync({ ...input, files });
+    expect(paths('zebra')).toContain('src/configuración/CálculoTotal.ts');
   });
 
   it('reports an error state instead of throwing', async () => {
