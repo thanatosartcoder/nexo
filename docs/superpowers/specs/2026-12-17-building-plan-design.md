@@ -118,3 +118,16 @@ interface BuildingPlan {
 2. Las puertas apuntan hacia los edificios vecinos según la ciudad.
 3. Una tarea ejecutada muestra su plano entregado y sus obras.
 4. JS de entrada y CSS dentro de presupuesto.
+
+## 8. Ajustes durante la planificación
+
+Prevalecen sobre las secciones anteriores.
+
+1. **Dirección de las puertas en el core:** `PlanDoor` lleva `dx, dy` (vector unitario hacia el otro edificio, calculado con `Building.position` de la ciudad de nivel raíz; `0, 0` si no se conoce). El cliente no necesita las posiciones de la ciudad, que cambian al entrar en submódulos.
+2. **Error como evento propio:** `{ t: 'codeGraph.planError'; module; error }` en vez de un campo `error` en `codeGraph.plan`.
+3. **Ala:** primera carpeta bajo la raíz común de los archivos del edificio (`''` para los de la raíz, que no dibujan caja).
+4. **Colocación en `@hub/city/plan-layout`:** función pura con tests en un paquete que ya tiene vitest; el escritorio la importa por ese subpath (nunca `@hub/city` a secas, que usa Node). `d3-force` cae en el chunk `vendor-flow`.
+5. **Búsqueda local:** el buscador del plano filtra por ruta y símbolos de las salas del plan, sin ida y vuelta al core.
+6. **Ciudad desmontada:** con el plano abierto la ciudad 3D se desmonta (libera GPU) en lugar de pausarse.
+7. **Edificio que desaparece:** se muestra el estado vacío («aún no tiene plano») en lugar de volver solo a la ciudad.
+8. **Paleta:** «Plano: «edificio»» solo en el nivel raíz de la ciudad (dentro de un submódulo los edificios del store son submódulos).
