@@ -84,14 +84,23 @@ export class CoreRepo {
 
   // ── Tasks ──────────────────────────────────────────────────────────────────
 
-  insertTask(t: { id: string; projectId: string; title: string; description?: string; baseBranch?: string; model: string; manual: boolean }): void {
+  insertTask(t: {
+    id: string;
+    projectId: string;
+    title: string;
+    description?: string;
+    baseBranch?: string;
+    model: string;
+    manual: boolean;
+    ruleSlugs?: string[];
+  }): void {
     const at = now();
     this.db
       .prepare(
-        `INSERT INTO tasks (id, project_id, title, description, base_branch, level, status, module, assigned_model, manual_override, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, 'todo', NULL, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (id, project_id, title, description, base_branch, level, status, module, assigned_model, manual_override, rule_slugs, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, 'todo', NULL, ?, ?, ?, ?, ?)`,
       )
-      .run(t.id, t.projectId, t.title, t.description ?? null, t.baseBranch ?? null, t.model, t.manual ? 1 : 0, at, at);
+      .run(t.id, t.projectId, t.title, t.description ?? null, t.baseBranch ?? null, t.model, t.manual ? 1 : 0, ruleSlugsJson(t.ruleSlugs), at, at);
   }
 
   updateTask(
@@ -107,6 +116,7 @@ export class CoreRepo {
       level?: number;
       reasons?: string[];
       estimatedTokens?: number;
+      ruleSlugs?: string[] | null;
     },
   ): void {
     const sets: string[] = ['updated_at = ?'];
@@ -121,6 +131,7 @@ export class CoreRepo {
     if (patch.level !== undefined) (sets.push('level = ?'), vals.push(patch.level));
     if (patch.reasons) (sets.push('level_reasons = ?'), vals.push(JSON.stringify(patch.reasons)));
     if (patch.estimatedTokens !== undefined) (sets.push('estimated_tokens = ?'), vals.push(patch.estimatedTokens));
+    if (patch.ruleSlugs !== undefined) (sets.push('rule_slugs = ?'), vals.push(ruleSlugsJson(patch.ruleSlugs)));
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
   }
 
@@ -163,6 +174,7 @@ export class CoreRepo {
       .prepare('SELECT COALESCE(SUM(input_tokens + output_tokens), 0) AS n FROM usage_events WHERE task_id = ?')
       .get(r.id) as { n: number };
     const reviewDraft = this.reviewDraft(r.id);
+    const ruleSlugs = parseRuleSlugs(r.rule_slugs);
     return {
       id: r.id,
       title: r.title,
@@ -178,6 +190,7 @@ export class CoreRepo {
       reasons: r.level_reasons ? (JSON.parse(r.level_reasons) as string[]) : undefined,
       estimatedTokens: r.estimated_tokens ?? undefined,
       queuedAt: r.queued_at ?? undefined,
+      ...(ruleSlugs.length ? { ruleSlugs } : {}),
       ...(reviewDraft ? { reviewDraft } : {}),
     };
   }
@@ -510,5 +523,21 @@ export class CoreRepo {
 
   markHandoffOk(handoffId: string, ok: boolean): void {
     this.db.prepare('UPDATE handoffs SET ok = ? WHERE id = ?').run(ok ? 1 : 0, handoffId);
+  }
+}
+
+/** tasks.rule_slugs: JSON array, or NULL when empty (Plan 5, Fase 16). */
+function ruleSlugsJson(slugs: string[] | null | undefined): string | null {
+  const clean = [...new Set((slugs ?? []).map((s) => s.trim()).filter(Boolean))];
+  return clean.length ? JSON.stringify(clean) : null;
+}
+
+export function parseRuleSlugs(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw) return [];
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
   }
 }

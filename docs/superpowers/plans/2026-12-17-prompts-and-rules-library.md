@@ -515,7 +515,7 @@ git commit -m "feat(workflows): support reusable prompt and rules references in 
   - `Orchestrator` injects `## Reglas activas` into `systemAppend` on every `startRun`, persists `task.ruleSlugs`, resolves `step.prompt` & `flow.rules`/`step.rules` in `WorkflowEngine`.
   - `Workspace` serves `library.*`, `rule.*`, `prompt.*` globally, attaches `rules`/`prompts` to `snapshot()`, and broadcasts `library.updated`.
 
-- [ ] **Step 1: Write failing tests in `packages/core/src/prompt-library.test.ts`**
+- [x] **Step 1: Write failing tests in `packages/core/src/prompt-library.test.ts`**
 
 Add integration & service tests to `packages/core/src/prompt-library.test.ts`:
 ```ts
@@ -783,12 +783,12 @@ steps:
 ```
 *(Note: inspect `packages/core/src/test-helpers.ts` before writing the exact helper call in Step 1 so imports match existing helper signatures.)*
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `pnpm --filter @hub/core test -- src/prompt-library.test.ts`
 Expected: FAIL (`Cannot find module './prompt-library'`).
 
-- [ ] **Step 3: Implement `packages/core/src/prompt-library.ts`**
+- [x] **Step 3: Implement `packages/core/src/prompt-library.ts`**
 
 Create `packages/core/src/prompt-library.ts`:
 - `MAX_RULES_BLOCK_CHARS = 12_000`.
@@ -809,7 +809,7 @@ Create `packages/core/src/prompt-library.ts`:
     3. Adds every `slug` in `explicitSlugs` (deduplicated): if found in the candidate map, adds it (regardless of `autoApply` or `roles` — explicit attachment always wins); if not found, pushes to `missingSlugs`.
     4. Formats `## Reglas activas\n\n` + each rule as `### ${rule.title} (${rule.slug})\n${rule.body.trim()}\n\n`. Stops adding rules before exceeding `maxChars`, setting `truncated = true`.
 
-- [ ] **Step 4: Wire `CoreRepo`, `WorkflowEngine`, `Orchestrator`, and `Workspace`**
+- [x] **Step 4: Wire `CoreRepo`, `WorkflowEngine`, `Orchestrator`, and `Workspace`**
 
 1. **`packages/core/src/repo.ts`**:
    - Accept optional `ruleSlugs?: string[]` in `insertTask` and `updateTask` (`ruleSlugs?: string[] | null`), stored as JSON in `rule_slugs`.
@@ -835,12 +835,12 @@ Create `packages/core/src/prompt-library.ts`:
    - Include `rules: this.promptLibrary.listRules()` and `prompts: this.promptLibrary.listPrompts()` in `snapshot()`.
    - Handle `library.list`, `library.seedDefaults`, `rule.save`, `rule.delete`, `rule.toggleAutoApply`, `prompt.save`, `prompt.delete`, `prompt.markUsed` directly in `Workspace.handle(...)` and broadcast `{ t: 'library.updated', rules, prompts }`.
 
-- [ ] **Step 5: Run all core tests and typecheck**
+- [x] **Step 5: Run all core tests and typecheck**
 
 Run: `pnpm --filter @hub/core test && pnpm --filter @hub/core typecheck`
 Expected: PASS (all existing 132+ tests plus all new `prompt-library.test.ts` tests).
 
-- [ ] **Step 6: Commit Task 3**
+- [x] **Step 6: Commit Task 3**
 
 ```bash
 git add packages/core/src/prompt-library.ts packages/core/src/prompt-library.test.ts packages/core/src/repo.ts packages/core/src/workflow-engine.ts packages/core/src/orchestrator.ts packages/core/src/workspace.ts

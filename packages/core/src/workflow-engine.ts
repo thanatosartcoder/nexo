@@ -33,6 +33,10 @@ export interface StepContext {
   worktree: boolean;
   /** step.mcp without context-hub: no MCP config. */
   contextHub: boolean;
+  /** Reusable prompt referenced by step.prompt; its linked rules also apply (Plan 5, Fase 16). */
+  promptSlug?: string;
+  /** flow.rules + step.rules, deduplicated. */
+  ruleSlugs?: string[];
 }
 
 export interface EngineHost {
@@ -57,6 +61,8 @@ export interface EngineHost {
   createTask(title: string, description: string | undefined, opts: { skipTriggers: boolean }): { id: string };
   /** Arena step: 2–3 contenders in parallel; the flow continues when the user picks one. */
   startArena(taskId: string, models: string[], opts: { prompt: string; step: StepContext; workflowRunId: string; stepIndex: number }): Promise<unknown>;
+  /** Renders step.prompt from the library; missingSlug when no scope has it (Plan 5, Fase 16). */
+  resolveStepPrompt?(taskId: string, step: FlowStep): Promise<{ text?: string; missingSlug?: string }>;
 }
 
 type Outcome = { ok: boolean; cancelled: boolean; quotaExhausted: boolean; error?: string; reportedFailure?: boolean };
@@ -259,7 +265,30 @@ export class WorkflowEngine {
       maxTokens: step.maxTokens,
       worktree: flow.options.worktree,
       contextHub: !step.mcp || step.mcp.includes('context-hub'),
+      ...(step.prompt ? { promptSlug: step.prompt } : {}),
+      ruleSlugs: [...new Set([...(flow.rules ?? []), ...(step.rules ?? [])])],
     };
+  }
+
+  /**
+   * step.prompt rendered for the task, plus the step's instructions so both reach the agent.
+   * A missing prompt warns; a custom step with nothing else to do fails instead of running empty.
+   */
+  private async stepPromptText(taskId: string, step: FlowStep): Promise<string> {
+    if (!step.prompt) return '';
+    const res = (await this.h.resolveStepPrompt?.(taskId, step)) ?? { missingSlug: step.prompt };
+    if (res.missingSlug) {
+      if (step.role === 'custom' && !step.instructions?.trim()) {
+        throw new Error(`${stepLabel(step)}: no existe el prompt «${res.missingSlug}» en la librería.`);
+      }
+      this.h.emit({ t: 'notice', tone: 'warn', message: `${stepLabel(step)}: no existe el prompt «${res.missingSlug}»; el paso sigue con sus instrucciones.` });
+      return '';
+    }
+    return [res.text?.trim(), step.instructions?.trim()].filter(Boolean).join('\n\n');
+  }
+
+  private static withPrompt(intro: string, text: string): string {
+    return text ? `${intro}\n\n${text}` : intro;
   }
 
   /** Provider switch inside a flow goes to the step's fallback when it has quota. */
@@ -379,7 +408,10 @@ export class WorkflowEngine {
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', note: null, waitUntil: null });
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
-    const intro = `Paso ${i + 1}/${flow.steps.length} del flujo «${flow.name}»: ${stepLabel(step)}.${opts.note ? ` ${opts.note}` : ''}`;
+    const intro = WorkflowEngine.withPrompt(
+      `Paso ${i + 1}/${flow.steps.length} del flujo «${flow.name}»: ${stepLabel(step)}.${opts.note ? ` ${opts.note}` : ''}`,
+      await this.stepPromptText(row.task_id, step),
+    );
 
     if (i === 0 && !opts.note) {
       const prompt = [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n');
@@ -427,7 +459,10 @@ export class WorkflowEngine {
         const sub = group.parallel[b]!;
         const model = models[b]!;
         const ctx = this.contextFor(row, flow, i, b);
-        const intro = `Paso ${i + 1}/${flow.steps.length} (en paralelo ${b + 1}/${group.parallel.length}) del flujo «${flow.name}»: ${stepLabel(sub)}.${opts.note ? ` ${opts.note}` : ''}`;
+        const intro = WorkflowEngine.withPrompt(
+          `Paso ${i + 1}/${flow.steps.length} (en paralelo ${b + 1}/${group.parallel.length}) del flujo «${flow.name}»: ${stepLabel(sub)}.${opts.note ? ` ${opts.note}` : ''}`,
+          await this.stepPromptText(row.task_id, sub),
+        );
         const prompt = handoff
           ? await this.h.handoffPrompt(row.task_id, handoff, intro)
           : [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n');
@@ -506,7 +541,10 @@ export class WorkflowEngine {
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', note: 'Arena: cuando terminen las propuestas, elige la ganadora.' });
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
-    const intro = `Paso ${i + 1}/${flow.steps.length} del flujo «${flow.name}»: Arena. Otros modelos resuelven este mismo paso en paralelo y el usuario elegirá la mejor propuesta.`;
+    const intro = WorkflowEngine.withPrompt(
+      `Paso ${i + 1}/${flow.steps.length} del flujo «${flow.name}»: Arena. Otros modelos resuelven este mismo paso en paralelo y el usuario elegirá la mejor propuesta.`,
+      await this.stepPromptText(row.task_id, step),
+    );
     const prompt =
       i === 0
         ? [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n')

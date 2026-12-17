@@ -39,8 +39,10 @@ import {
   summarizeSubtree,
   type SubCityModel,
 } from '@hub/city';
-import { budgetLevel } from '@hub/workflows';
+import { budgetLevel, type FlowStep } from '@hub/workflows';
+import { renderPromptTemplate } from '@hub/shared';
 import { FlowLibrary } from './flow-library';
+import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
 import { PullRequestWatcher, prTaskDescription } from './pull-requests';
 import { PrPanelService, hasRunningChecks, type GhProbe } from './pr-panel';
@@ -79,7 +81,7 @@ import {
   taskWorktreePath,
 } from './git';
 import { WorkflowEngine, type StepContext } from './workflow-engine';
-import { CoreRepo } from './repo';
+import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
 
 export interface OrchestratorConfig {
@@ -91,6 +93,10 @@ export interface OrchestratorConfig {
   tokensSince?: (provider: string, since: number) => number;
   /** Inherited safe command prefixes from the repo's Workspace profile (Plan 4, Fase 13.2). */
   profileAllowedCommands?: () => string[];
+  /** Shared reusable prompts & rules library (Plan 5, Fase 16). Defaults to one over globalDb. */
+  promptLibrary?: PromptLibrary;
+  /** Workspace profile ids the repo belongs to, for profile-scoped rules and prompts. */
+  profileIdsForRepo?: () => string[];
   /** Bundled Context Hub MCP server (packages/context-hub/dist/context-hub.mjs). */
   contextHubEntry: string;
   dbPath: string;
@@ -192,6 +198,8 @@ export class Orchestrator {
   private pollTimer?: ReturnType<typeof setInterval>;
   readonly library: FlowLibrary;
   readonly workflows: WorkflowEngine;
+  /** Undefined without a global DB (single-repo tests without globalDb). */
+  readonly promptLibrary?: PromptLibrary;
   /** Tasks whose triggers must not fire (created by a schedule). */
   private readonly noTriggers = new Set<string>();
   /** Run-budget alerts already shown. */
@@ -220,6 +228,7 @@ export class Orchestrator {
     this.memory = new Memory(cfg.db, cfg.embedder);
     this.store = new ContextStore(cfg.db, this.memory, cfg.repoPath);
     this.repo = new CoreRepo(cfg.db, (id) => this.modelRef(id), cfg.globalDb, cfg.tokensSince);
+    this.promptLibrary = cfg.promptLibrary ?? (cfg.globalDb ? new PromptLibrary(cfg.globalDb) : undefined);
     this.repo.migrateToGlobal();
     this.shells = new ShellManager({
       onOpened: (info) => this.emit({ t: 'shell.opened', ...info }),
@@ -278,6 +287,7 @@ export class Orchestrator {
         buildHandoffPrompt(handoff, await this.store.getProjectContext(this.repo.taskRow(taskId)?.title), note),
       createTask: (title, description, opts) => this.createTask(title, description, undefined, opts),
       startArena: (taskId, models, opts) => this.arenas.start(taskId, models, opts),
+      resolveStepPrompt: (taskId, step) => this.resolveStepPrompt(taskId, step),
     });
     this.arenas = new Arenas({
       db: cfg.db,
@@ -501,7 +511,7 @@ export class Orchestrator {
           this.emit({ t: 'snapshot', snapshot: this.snapshot() });
           break;
         case 'task.create':
-          this.createTask(cmd.title, cmd.description, cmd.model, { baseBranch: cmd.baseBranch });
+          this.createTask(cmd.title, cmd.description, cmd.model, { baseBranch: cmd.baseBranch, ruleSlugs: cmd.ruleSlugs });
           break;
         case 'run.start':
           await this.startRun(cmd.taskId, { model: cmd.model, prompt: cmd.prompt ?? (cmd.reuseFrom ? this.reusePromptFor(cmd.taskId, cmd.reuseFrom) : undefined) });
@@ -532,7 +542,17 @@ export class Orchestrator {
           await this.passBaton(cmd.taskId, cmd.toModel, cmd.note);
           break;
         case 'task.update':
-          this.updateTask(cmd.taskId, cmd.status, cmd.model, cmd.title, cmd.description, cmd.baseBranch);
+          this.updateTask(cmd.taskId, cmd.status, cmd.model, cmd.title, cmd.description, cmd.baseBranch, cmd.ruleSlugs);
+          break;
+        case 'library.list':
+        case 'library.seedDefaults':
+        case 'rule.save':
+        case 'rule.delete':
+        case 'rule.toggleAutoApply':
+        case 'prompt.save':
+        case 'prompt.delete':
+        case 'prompt.markUsed':
+          this.handleLibrary(cmd);
           break;
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
@@ -845,7 +865,46 @@ export class Orchestrator {
       flows: this.library.entries(),
       workflows: this.workflows.views(),
       workflow: this.workflows.views().find((w) => w.status === 'running' || w.status === 'paused'),
+      rules: this.promptLibrary?.listRules() ?? [],
+      prompts: this.promptLibrary?.listPrompts() ?? [],
     };
+  }
+
+  /** library.* / rule.* / prompt.* commands; every change re-broadcasts the whole library. */
+  private handleLibrary(cmd: LibraryCommand): void {
+    const lib = this.promptLibrary;
+    if (!lib) throw new Error('La librería de prompts y reglas no está disponible.');
+    const res = applyLibraryCommand(lib, cmd);
+    if (res.notice) this.emit({ t: 'notice', tone: 'info', message: res.notice });
+    this.emit({ t: 'library.updated', rules: lib.listRules(), prompts: lib.listPrompts() });
+  }
+
+  private libraryContext() {
+    return { repoPath: this.cfg.repoPath, profileIds: this.cfg.profileIdsForRepo?.() ?? [] };
+  }
+
+  /** Renders a flow step's library prompt with the task's builtin variables (Plan 5, Fase 16). */
+  private async resolveStepPrompt(taskId: string, step: FlowStep): Promise<{ text?: string; missingSlug?: string }> {
+    if (!step.prompt) return {};
+    const prompt = this.promptLibrary?.resolvePrompt(step.prompt, this.libraryContext());
+    if (!prompt) return { missingSlug: step.prompt };
+    this.promptLibrary!.markPromptUsed(prompt.id);
+    const row = this.repo.taskRow(taskId);
+    let archivos = '';
+    if (this.useWorktrees && existsSync(taskWorktreePath(this.cfg.repoPath, taskId))) {
+      archivos = await changedFilesForTask(this.cfg.repoPath, taskId, row?.base_branch ?? undefined)
+        .then((r) => r.files.join('\n'))
+        .catch(() => '');
+    }
+    const text = renderPromptTemplate(prompt.body, {
+      tarea: row?.title,
+      descripcion: row?.description ?? undefined,
+      rama: `hub/${taskId}`,
+      repo: this.projectId,
+      modulo: row?.module ?? undefined,
+      archivos,
+    });
+    return { text };
   }
 
   private emitSettings(): void {
@@ -857,12 +916,12 @@ export class Orchestrator {
    * New task: heuristic level and route right away, then (in the background)
    * the cheap-LLM classifier refines the level and re-routes (SPEC §7.1).
    */
-  createTask(title: string, description?: string, model?: string, opts: { skipTriggers?: boolean; baseBranch?: string } = {}) {
+  createTask(title: string, description?: string, model?: string, opts: { skipTriggers?: boolean; baseBranch?: string; ruleSlugs?: string[] } = {}) {
     const id = newId('task');
     const h = this.routing.heuristic(title, description, this.moduleNames());
     const chosen = model ?? this.routing.route(h.level, { estimatedTokens: h.estimatedTokens })?.model ?? this.defaultModel().model;
     const baseBranch = opts.baseBranch?.trim() || undefined;
-    this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model });
+    this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model, ruleSlugs: opts.ruleSlugs });
     this.repo.updateTask(id, { level: h.level, reasons: h.reasons, estimatedTokens: h.estimatedTokens });
     const task = this.repo.task(id)!;
     this.emit({ t: 'task.created', task });
@@ -898,16 +957,18 @@ export class Orchestrator {
     title?: string,
     description?: string | null,
     baseBranch?: string | null,
+    ruleSlugs?: string[] | null,
   ): void {
     const row = this.repo.taskRow(taskId);
     if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    const textPatch: { title?: string; description?: string | null; baseBranch?: string | null } = {};
+    const textPatch: { title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null } = {};
+    if (ruleSlugs !== undefined) textPatch.ruleSlugs = ruleSlugs;
     if (title !== undefined && title.trim()) textPatch.title = title.trim();
     if (description !== undefined) textPatch.description = description ? description.trim() || null : null;
     if (baseBranch !== undefined && !this.repo.lastRun(taskId)) {
       textPatch.baseBranch = baseBranch ? baseBranch.trim() || null : null;
     }
-    if (textPatch.title !== undefined || textPatch.description !== undefined || textPatch.baseBranch !== undefined) {
+    if (Object.keys(textPatch).length) {
       this.repo.updateTask(taskId, textPatch);
     }
     if (status && status !== 'running' && !this.runningFor(taskId)) {
@@ -993,6 +1054,8 @@ export class Orchestrator {
       ? '\n\nEsta tarea revisa un pull request: al terminar tu revisión, llama a write_review_draft con summary y comments ([{ path, line, body }]) para dejar un borrador local listo para copiar. Nunca publiques nada en GitHub.'
       : '';
     const inherited = this.cfg.profileAllowedCommands?.() ?? [];
+    const baseSystem = step ? `${AGENT_GUIDE}\n\n${step.system}${prGuide}` : AGENT_GUIDE;
+    const rulesBlock = this.activeRulesBlock(row, step, opts.role);
     const liveAllowed = [...new Set([...(this.routing.settings().allowedCommands ?? []), ...inherited])];
     entry.finished = this.consume(entry, {
       runId,
@@ -1000,12 +1063,40 @@ export class Orchestrator {
       model: model.model,
       cwd,
       mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview),
-      systemAppend: step ? `${AGENT_GUIDE}\n\n${step.system}${prGuide}` : AGENT_GUIDE,
+      systemAppend: rulesBlock ? `${baseSystem}\n\n${rulesBlock}` : baseSystem,
       effort: this.routing.settings().effort,
       allowedCommands: liveAllowed,
       approveCommand: (req) => this.requestCommandApproval(runId, taskId, row.title, req, liveAllowed),
     });
     return run;
+  }
+
+  /**
+   * `## Reglas activas` for a run (Plan 5, Fase 16): autoApply rules for the role plus the task's,
+   * the flow's, the step's and the step prompt's rules, resolved repo > profile > global.
+   */
+  private activeRulesBlock(row: Record<string, any>, step: StepContext | undefined, role: Run['role'] | undefined): string {
+    const lib = this.promptLibrary;
+    if (!lib) return '';
+    const ctx = this.libraryContext();
+    const explicit = [...parseRuleSlugs(row.rule_slugs), ...(step?.ruleSlugs ?? [])];
+    if (step?.promptSlug) explicit.push(...(lib.resolvePrompt(step.promptSlug, ctx)?.ruleSlugs ?? []));
+    const res = lib.resolveEffectiveRules({ ...ctx, role: step?.role ?? role, explicitSlugs: explicit });
+    if (res.missingSlugs.length) {
+      this.emit({
+        t: 'notice',
+        tone: 'warn',
+        message: `Reglas no encontradas en la librería: ${res.missingSlugs.map((s) => `«${s}»`).join(', ')}.`,
+      });
+    }
+    if (res.truncated) {
+      this.emit({
+        t: 'notice',
+        tone: 'warn',
+        message: `Las reglas activas superan ${MAX_RULES_BLOCK_CHARS.toLocaleString('es')} caracteres: se aplicaron solo las ${res.rules.length} primeras.`,
+      });
+    }
+    return res.formattedBlock;
   }
 
   /** Pauses a run's shell tool call until the user chooses once / always / deny (Plan 4, Fase 11.1). */
