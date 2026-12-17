@@ -1,0 +1,120 @@
+# Fase 17b — Plano del edificio (grafo de archivos)
+
+**Estado:** Borrador
+**Fecha:** 2026-12-17
+**Depende de:** Fase 17 (grafo de código: `code_files`, `code_edges`, `CodeIndex`, `run_metrics`)
+
+## 1. Objetivo
+
+Ver el grafo de archivos de un edificio como su **plano**: el edificio por dentro. Sirve para dos cosas:
+
+1. **Explorar un edificio:** qué archivos tiene, cuáles son los importantes y cómo se importan entre sí y con otros edificios.
+2. **Revisar una tarea:** qué archivos recibió el agente en el bloque de archivos clave («plano entregado») y cuáles editó («obras»), para ver si el grafo le llevó al sitio correcto.
+
+Fuera de alcance: calles entre edificios en la ciudad 3D, plano del repo completo, animación de la simulación de fuerzas.
+
+## 2. Metáfora
+
+| Código | En el plano |
+|---|---|
+| Edificio (módulo) | El plano entero; cartela con su nombre y color de la ciudad |
+| Carpeta de primer nivel dentro del módulo | **Ala**: zona con fondo tenue y su nombre |
+| Archivo | **Sala**; tamaño según su importancia (PageRank) |
+| 10 % de archivos más importantes | **Muro de carga**: trazo más grueso |
+| Import entre archivos del edificio | **Pasillo** (línea; grosor según peso) |
+| Imports con otro edificio | **Puerta** en el borde, del lado donde está ese edificio en la ciudad |
+| `index.*`, `main.*` (is_entry) | **Entrada principal**, marcada |
+| Tests | Salas atenuadas; ocultas por defecto |
+| Archivos clave inyectados a una tarea | **Plano entregado**: borde de acento |
+| Archivos editados por una tarea | **Obras**: relleno rayado + icono de andamio |
+
+## 3. Datos (core)
+
+### 3.1 Comando y evento
+
+- Comando `{ c: 'codeGraph.plan'; module: string; taskId?: string }`.
+- Evento `{ t: 'codeGraph.plan'; plan: BuildingPlan }` (o `{ t: 'codeGraph.plan'; module; error: string }` si falla).
+
+```ts
+interface PlanRoom {
+  path: string;
+  wing: string;            // first folder under the module root ('' for files at the root)
+  rank: number;            // 0..1 normalised within the building
+  loadBearing: boolean;    // top 10 % by rank
+  symbols: string[];       // first 4
+  doc?: string;            // ≤ 90 chars
+  isTest: boolean;
+  isEntry: boolean;
+}
+interface PlanCorridor { from: string; to: string; weight: number }
+interface PlanDoor { module: string; out: number; in: number; edits?: number }
+interface BuildingPlan {
+  module: string;
+  totalFiles: number;      // files of the building in the index (before the cap)
+  rooms: PlanRoom[];       // ≤ 150, by rank desc
+  corridors: PlanCorridor[]; // only between rooms present
+  doors: PlanDoor[];
+  indexedAt?: string;
+  task?: { id: string; title: string; delivered?: string[]; edited: string[] };
+}
+```
+
+- Las salas, el ranking y las relaciones salen del `CodeIndex` de la Fase 17 (ranking en caché; sin consultas pesadas nuevas).
+- Límite de **150 salas** por importancia; los pasillos solo entre salas presentes. Las puertas cuentan todos los imports con cada edificio vecino (no solo los de las salas visibles).
+- `task.delivered`: rutas inyectadas en la última ejecución elegible de la tarea (`run_metrics.graph_paths`); ausente si no hay dato. `task.edited`: `task_files` de la tarea, en cualquier edificio; los editados fuera del edificio suman `edits` en su puerta.
+
+### 3.2 Migración v16
+
+- `ALTER TABLE run_metrics ADD COLUMN graph_paths TEXT` (JSON con las rutas inyectadas; `NULL` si no hubo bloque). Sin reescribir filas.
+- `CodeIndexService.blockFor` devuelve además las rutas del bloque; `writeRunMetrics` las guarda.
+
+## 4. Cliente (escritorio)
+
+### 4.1 Estado y navegación
+
+- Store: `mapView: 'city' | 'plan'`, `plan?: BuildingPlan`, `planTaskId?: string`, `planHistory: string[]` (para «Volver»).
+- Entradas: botón **«Plano»** en el panel del edificio seleccionado; **«Ver en el plano»** en el detalle de una tarea con edificio; paleta de comandos «Plano: «edificio»».
+- Salidas: Escape o el botón «Plano» vuelven a la ciudad. Al cambiar de proyecto, se vuelve a la ciudad y se borra el plan.
+- Con el plano abierto la escena 3D no se dibuja.
+
+### 4.2 Componente y colocación
+
+- `BuildingPlan.tsx` cargado con `React.lazy`; su chunk incluye `d3-force` (dependencia nueva) y usa `@xyflow/react` (ya instalada) para dibujo, zoom y clic.
+- `layoutPlan(plan, doorAngles, seed)` — función pura, fuera del render:
+  - fuerzas: enlace por pasillo (atrae, según peso), repulsión entre salas, atracción hacia el centro de su ala, colisión por tamaño;
+  - puertas fijas en el borde según su ángulo;
+  - 300 iteraciones, semilla fija → mismo resultado para el mismo plan;
+  - resultado en caché por `module + indexedAt`.
+- `doorAngle(from, to)` — función pura: ángulo entre las posiciones de los edificios en la ciudad (`Building.position`), mapeado al lado del borde.
+- Se dibuja una vez con las posiciones finales; resaltado con `useMemo` desde la sala seleccionada y el plan. Selectores de Zustand estables.
+
+### 4.3 Interacción
+
+- **Cartela:** nombre y color del edificio, salas/pasillos, «indexado hace…», aviso «Mostrando las 150 salas más importantes de N», buscador (misma búsqueda que `find_files`), interruptor «Mostrar tests», «Volver» si se llegó por una puerta.
+- **Clic en sala:** resalta la sala y sus vecinos (dos tonos: importa / la importan), atenúa el resto; el panel lateral muestra ruta, símbolos, comentario, listas «Importa» / «Lo importan» (clicables), «Copiar ruta» y «Nueva tarea sobre este archivo» (tarea con este edificio y la ruta en la descripción).
+- **Clic en puerta:** abre el plano de ese edificio.
+- **Teclado:** Escape sale, `/` enfoca el buscador, flechas recorren vecinos.
+- **Tarea encima:** banda «Tarea: «título» · N archivos en el plano · M obras» con ✕; borde de acento en entregados, rayado en obras, marca «fuera del plano» en obras no entregadas; obras en otros edificios en sus puertas.
+- **Estados vacíos:** edificio sin código indexado → «Este edificio aún no tiene plano» + «Reindexar»; índice construyéndose → «Dibujando el plano…»; error → «No se pudo dibujar el plano» + «Reintentar»; tarea sin `graph_paths` → la banda dice «sin datos del plano entregado».
+- Si llega `codeIndex.updated` con el plano abierto, se pide el plan de nuevo conservando selección y zoom. Si el edificio desaparece, se vuelve a la ciudad.
+
+## 5. Rendimiento
+
+- JS de entrada sin cambios; plano en su chunk perezoso. CSS reutiliza tokens del tema (`border-line`, `text-danger`, `bg-glass-hover`…); presupuesto CSS ≤ 90 kB.
+- Colocación de 150 salas / ~400 pasillos: objetivo 20–40 ms; core < 20 ms por `codeGraph.plan` en este repo.
+- Escena 3D pausada con el plano abierto.
+
+## 6. Pruebas
+
+- Core: `codeGraph.plan` en repo de dos edificios (salas, alas, pasillos, puertas, límite de 150); con `taskId` → `delivered` y `edited`; `graph_paths` escrito al inyectar y `NULL` en modo control.
+- `layoutPlan`: determinista con la misma semilla; puertas en el lado correcto; salas de una misma ala más cercanas entre sí que a otra ala.
+- `doorAngle`: ángulos → lado correcto del borde.
+- Gate: `pnpm test && pnpm typecheck && pnpm --filter @hub/desktop build`, anotando el tamaño del chunk del plano.
+- Manual en la app real: plano de `core`, clic en sala y en puerta, tarea ejecutada con «Ver en el plano».
+
+## 7. Criterios de aceptación
+
+1. «Plano» abre el plano del edificio seleccionado en < 300 ms con 150 salas.
+2. Las puertas apuntan hacia los edificios vecinos según la ciudad.
+3. Una tarea ejecutada muestra su plano entregado y sus obras.
+4. JS de entrada y CSS dentro de presupuesto.
