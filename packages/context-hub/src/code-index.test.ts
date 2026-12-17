@@ -28,12 +28,13 @@ describe('rank', () => {
       { from: 'core/b.ts', to: 'core/a.ts', weight: 1 },
       { from: 'core/a.test.ts', to: 'core/a.ts', weight: 1 },
     ];
-    const out = rankFiles(nodes, edges, { module: 'core', limit: 10 });
+    expect(rankFiles(nodes, edges, { module: 'core', limit: 10 }).some((r) => r.path === 'core/a.test.ts')).toBe(false);
+    const out = rankFiles(nodes, edges, { module: 'core', limit: 10, includeTests: true });
     expect(out.filter((r) => !r.outside)[0]!.path).toBe('core/a.ts');
     expect(out.find((r) => r.path === 'shared/types.ts')).toMatchObject({ outside: true });
     expect(out.some((r) => r.path === 'ui/x.ts')).toBe(false);
     expect(out.at(-1)!.path).toBe('core/a.test.ts');
-    expect(rankFiles(nodes, edges, { module: 'core', limit: 10, seeds: ['core/b.ts'] }).findIndex((r) => r.path === 'core/b.ts')).toBeLessThan(
+    expect(rankFiles(nodes, edges, { module: 'core', limit: 10, seeds: ['core/b.ts'], includeTests: true }).findIndex((r) => r.path === 'core/b.ts')).toBeLessThan(
       out.findIndex((r) => r.path === 'core/b.ts'),
     );
   });
@@ -115,6 +116,51 @@ describe('CodeIndex', () => {
     // outside files get "(fuera del edificio)" exactly once, in the path part
     expect(lines).toContain('- packages/shared/src/types.ts (fuera del edificio) — Task, Rule · Shared protocol types');
     expect(keyFilesBlock(idx, 'nada', [])).toBeUndefined();
+  });
+
+  it('keyFilesBlock respects the 12-file and 1500-char caps with many long entries', () => {
+    const db = openDb(':memory:');
+    const ins = db.prepare(
+      `INSERT INTO code_files (path, path_terms, module, loc, churn30d, is_entry, is_test, doc, symbols, symbol_terms, stamp, indexed_at)
+       VALUES (?, ?, 'big', 10, 0, 0, 0, ?, ?, ?, '1:1', '2026-12-17T10:00:00Z')`,
+    );
+    for (let i = 0; i < 20; i++) ins.run(`packages/big/src/file-number-${i}.ts`, `file number ${i}`, 'd'.repeat(200), 'SymbolAlpha SymbolBeta SymbolGamma SymbolDelta', 'x');
+    const block = keyFilesBlock(new CodeIndex(db), 'big', [])!;
+    const lines = block.text.split('\n');
+    expect(block.count).toBeLessThanOrEqual(12);
+    expect(block.text.length).toBeLessThanOrEqual(1500);
+    expect(lines[0]).toBe('## Archivos clave del edificio «big»');
+    expect(lines.at(-1)).toBe('Para más: key_files, find_files("…"), related_files("ruta").');
+  });
+
+  it('keeps global rank for files beyond the top 50 in findFiles and relatedFiles', () => {
+    const db = openDb(':memory:');
+    const ins = db.prepare(
+      `INSERT INTO code_files (path, path_terms, module, loc, churn30d, is_entry, is_test, doc, symbols, symbol_terms, stamp, indexed_at)
+       VALUES (?, ?, 'm', 10, 0, 0, 0, NULL, '', '', '1:1', '2026-12-17T10:00:00Z')`,
+    );
+    const e = db.prepare('INSERT INTO code_edges (from_path, to_path, weight) VALUES (?, ?, 1)');
+    // chain f00 -> f01 -> ... -> f59 gives every filler inflow; aaa -> zzz and aaa -> f01 sit at the bottom of the ranking
+    for (let i = 0; i < 60; i++) {
+      ins.run(`f${String(i).padStart(2, '0')}.ts`, `f${i}`);
+      if (i > 0) e.run(`f${String(i - 1).padStart(2, '0')}.ts`, `f${String(i).padStart(2, '0')}.ts`);
+    }
+    ins.run('aaa-target.ts', 'target');
+    ins.run('zzz-target.ts', 'target');
+    e.run('aaa-target.ts', 'zzz-target.ts');
+    e.run('aaa-target.ts', 'f01.ts');
+    const idx = new CodeIndex(db);
+    const top = idx.keyFiles({ limit: 50 }).map((f) => f.path);
+    expect(top).not.toContain('zzz-target.ts');
+    expect(top).not.toContain('aaa-target.ts');
+    const rank = new Map(idx.keyFiles({ limit: 50 }).map((f, i) => [f.path, i]));
+    expect(rank.has('f01.ts')).toBe(false);
+    // equal bm25: the global rank component (0.3 weight) must still order them, so zzz (inflow from aaa) beats aaa
+    expect(idx.findFiles('target').map((f) => f.path)).toEqual(['zzz-target.ts', 'aaa-target.ts']);
+    // equal edge weight: order follows the full global rank, not insertion order
+    const rel = idx.relatedFiles('aaa-target.ts').imports.map((r) => r.path);
+    expect(rel).toHaveLength(2);
+    expect(rel).toEqual([...rel].sort((x, y) => (idx['ranked'](undefined, true).findIndex((r) => r.path === x)) - idx['ranked'](undefined, true).findIndex((r) => r.path === y)));
   });
 
   it('formatFileLine shows up to 4 symbols and a 90-char doc', () => {

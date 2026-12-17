@@ -84,7 +84,7 @@ export function rankFiles(nodes: RankNode[], edges: RankEdge[], opts: RankOption
   }));
   const order = (a: (typeof scored)[number], b: (typeof scored)[number]) =>
     Number(a.n.isTest) - Number(b.n.isTest) || b.score - a.score || b.n.loc - a.n.loc || a.n.path.localeCompare(b.n.path);
-  const usable = scored.filter((s) => opts.includeTests || !s.n.isTest || opts.module !== undefined);
+  const usable = scored.filter((s) => opts.includeTests || !s.n.isTest);
   if (opts.module === undefined) return usable.sort(order).slice(0, opts.limit).map((s) => ({ path: s.n.path, score: s.score, outside: false }));
   const inside = usable.filter((s) => s.n.module === opts.module);
   const scores = inside.filter((s) => !s.n.isTest).map((s) => s.score).sort((a, b) => a - b);

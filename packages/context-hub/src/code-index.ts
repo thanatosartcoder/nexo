@@ -62,7 +62,7 @@ export class CodeIndex {
   /** Reloads files/edges when the index or the task history changed (cheap aggregate check per call). */
   private load(): void {
     const s = this.db
-      .prepare(`SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(indexed_at), '') FROM code_files) || '|' || (SELECT COUNT(*) FROM code_edges) || '|' || (SELECT COUNT(*) FROM task_files) AS s`)
+      .prepare(`SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(indexed_at), '') FROM code_files) || '|' || (SELECT COUNT(*) FROM code_edges) || '|' || (SELECT COUNT(*) FROM task_files) || '|' || (SELECT IFNULL(MAX(updated_at), '') FROM tasks) AS s`)
       .get() as { s: string };
     if (s.s === this.stamp) return;
     this.stamp = s.s;
@@ -89,7 +89,7 @@ export class CodeIndex {
     const res = rankFiles([...this.files.values()], this.edges, {
       module,
       seeds: module === undefined ? [] : this.seedsFor(module),
-      limit: 50,
+      limit: Number.MAX_SAFE_INTEGER,
       includeTests,
     }).map((r) => ({ ...this.files.get(r.path)!, score: r.score, outside: r.outside }));
     this.rankCache.set(key, res);
@@ -160,11 +160,12 @@ export function formatFileLine(f: Pick<RankedFile, 'path' | 'symbols' | 'doc'> &
 export function keyFilesBlock(index: CodeIndex, module: string, editedInTask: string[]): { text: string; count: number } | undefined {
   const ranked = index.keyFiles({ module, limit: 50 });
   if (!ranked.some((f) => !f.outside)) return undefined;
-  const edited = new Set(editedInTask);
+  const editedList = [...new Set(editedInTask)];
+  const edited = new Set(editedList);
   const head = [`## Archivos clave del edificio «${module}»`, 'Ordenados por importancia según el grafo de imports y el historial de tareas.'];
   const tail = 'Para más: key_files, find_files("…"), related_files("ruta").';
   const lines = [
-    ...editedInTask.map((p) => `- ${p} (ya editado en esta tarea)`),
+    ...editedList.map((p) => `- ${p} (ya editado en esta tarea)`),
     ...ranked
       .filter((f) => !edited.has(f.path))
       .map((f) => {
