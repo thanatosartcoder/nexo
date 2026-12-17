@@ -499,6 +499,7 @@ export const useHub = create<HubState>((set, get) => ({
                 arenaTaskId: undefined,
                 worktrees: undefined,
                 similar: {},
+                codeGraphStats: undefined,
                 memoryEntries: [],
                 contextMd: '',
                 docCandidates: undefined,

@@ -27,8 +27,8 @@ export function CodeGraphCard() {
   const send = useHub((s) => s.send);
 
   useEffect(() => {
-    send({ c: 'codeGraph.stats' });
-  }, [send, status?.indexedAt]);
+    if (status) send({ c: 'codeGraph.stats' });
+  }, [send, status?.indexedAt, !!status]);
 
   if (!status) return <p className="text-sm text-text-muted">Abre un proyecto para ver su índice de código.</p>;
 
@@ -41,11 +41,11 @@ export function CodeGraphCard() {
       <div className="flex items-center justify-between gap-3">
         <div className="text-sm text-text">
           <span className="font-medium">{status.files}</span> archivos · <span className="font-medium">{status.edges}</span> relaciones
-          <span className={status.state === 'error' ? 'ml-2 text-amber-400' : 'ml-2 text-text-muted'}>{state}</span>
+          <span className={status.state === 'error' ? 'ml-2 text-danger' : 'ml-2 text-text-muted'}>{state}</span>
         </div>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-text-muted hover:bg-white/5 hover:text-text disabled:opacity-50"
+          className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-text-muted hover:bg-glass-hover hover:text-text disabled:opacity-50"
           disabled={status.state === 'indexing'}
           onClick={() => send({ c: 'codeGraph.reindex' })}
         >
@@ -56,17 +56,19 @@ export function CodeGraphCard() {
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-text-muted">
-            <th className="py-1 font-normal" />
-            <th className="py-1 text-right font-normal">Con archivos clave</th>
-            <th className="py-1 text-right font-normal">Sin archivos clave</th>
+            <th scope="col" className="py-1 font-normal">
+              <span className="sr-only">Métrica</span>
+            </th>
+            <th scope="col" className="py-1 text-right font-normal">Con archivos clave</th>
+            <th scope="col" className="py-1 text-right font-normal">Sin archivos clave</th>
           </tr>
         </thead>
         <tbody>
           {ROWS.map((r) => (
-            <tr key={r.key} className="border-t border-white/5">
+            <tr key={r.key} className="border-t border-line">
               <td className="py-1.5 text-text-muted">{r.label}</td>
-              <td className="py-1.5 text-right tabular-nums text-text">{stats ? stats.withGraph[r.key].toLocaleString('es') : '—'}</td>
-              <td className="py-1.5 text-right tabular-nums text-text">{stats ? stats.withoutGraph[r.key].toLocaleString('es') : '—'}</td>
+              <td className="py-1.5 text-right text-text">{stats ? stats.withGraph[r.key].toLocaleString('es') : '—'}</td>
+              <td className="py-1.5 text-right text-text">{stats ? stats.withoutGraph[r.key].toLocaleString('es') : '—'}</td>
             </tr>
           ))}
         </tbody>
