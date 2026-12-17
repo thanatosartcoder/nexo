@@ -123,7 +123,11 @@ export class CityService {
     this.roads = city.roads;
     this.languages = city.languages;
     this.locSource = city.locSource;
-    await this.onComputed?.();
+    try {
+      await this.onComputed?.();
+    } catch (err) {
+      console.warn(`[city] onComputed failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** Computes (or returns cached) sub-city for `scope` (`[]` = root city). */

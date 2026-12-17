@@ -254,10 +254,13 @@ export class Orchestrator {
       this.game.check();
     });
     this.codeIndex = new CodeIndexService(cfg.db, cfg.repoPath, (status) => this.emit({ t: 'codeIndex.updated', status }));
-    this.city.onComputed = () =>
-      this.codeIndex
-        .sync({ files: this.city.lastFiles, churn: this.city.churn, roots: this.city.roots, moduleFor: (p) => this.city.moduleFor(p) })
-        .then(() => undefined);
+    this.city.onComputed = () => {
+      this.track(
+        this.codeIndex
+          .sync({ files: this.city.lastFiles, churn: this.city.churn, roots: this.city.roots, moduleFor: (p) => this.city.moduleFor(p) })
+          .then(() => undefined),
+      );
+    };
     this.game = new Game(cfg.db, {
       emit: (e) => this.emit(e),
       savedFlows: () => this.library.entries().filter((f) => f.source === 'saved' && !f.error).length,
@@ -562,8 +565,16 @@ export class Orchestrator {
           this.handleLibrary(cmd);
           break;
         case 'codeGraph.reindex':
-          this.cfg.db.prepare('DELETE FROM code_edges').run();
-          this.cfg.db.prepare('DELETE FROM code_files').run();
+          this.cfg.db.exec('BEGIN');
+          try {
+            this.cfg.db.prepare('DELETE FROM code_edges').run();
+            this.cfg.db.prepare('DELETE FROM code_files').run();
+            this.cfg.db.exec('COMMIT');
+          } catch (err) {
+            this.cfg.db.exec('ROLLBACK');
+            throw err;
+          }
+          this.emit({ t: 'codeIndex.updated', status: this.codeIndex.status() });
           await this.refreshCity();
           break;
         case 'codeGraph.setControl':

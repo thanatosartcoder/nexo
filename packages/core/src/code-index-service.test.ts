@@ -67,5 +67,37 @@ describe('CodeIndexService', () => {
     const bad = { ...input, moduleFor: () => { throw new Error('boom'); } };
     await expect(svc.sync(bad)).resolves.toEqual({ written: 0, removed: 0 });
     expect(statuses.at(-1)).toMatchObject({ state: 'error', error: 'boom' });
+    await svc.sync(input);
+    expect(statuses.at(-1)).toMatchObject({ state: 'idle' });
+    expect(statuses.at(-1)?.error).toBeUndefined();
+  });
+
+  it('re-resolves edges when the set of indexed files changes', async () => {
+    const { repo, db, svc, input } = setup();
+    writeFileSync(join(repo, 'src', 'pagos', 'a.ts'), "import { b } from './b';\nexport const a = b;\n");
+    const base = { ...input, files: ['src/pagos/a.ts'] };
+    const edge = () => db.prepare("SELECT to_path FROM code_edges WHERE from_path = 'src/pagos/a.ts'").all();
+    await svc.sync(base);
+    expect(edge()).toEqual([]);
+    writeFileSync(join(repo, 'src', 'pagos', 'b.ts'), 'export const b = 1;\n');
+    const withB = { ...input, files: ['src/pagos/a.ts', 'src/pagos/b.ts'] };
+    await svc.sync(withB);
+    expect(edge()).toEqual([{ to_path: 'src/pagos/b.ts' }]);
+    rmSync(join(repo, 'src', 'pagos', 'b.ts'));
+    await svc.sync(base);
+    expect(edge()).toEqual([]);
+    writeFileSync(join(repo, 'src', 'pagos', 'b.ts'), 'export const b = 1;\n');
+    await svc.sync(withB);
+    expect(edge()).toEqual([{ to_path: 'src/pagos/b.ts' }]);
+  });
+
+  it('coalesces overlapping syncs: never concurrent, latest input wins', async () => {
+    const { db, svc, statuses, input } = setup();
+    const p1 = svc.sync({ ...input, files: ['src/pagos/calc.ts'] });
+    const p2 = svc.sync({ ...input, files: ['src/pagos/index.ts'] });
+    const p3 = svc.sync(input);
+    await Promise.all([p1, p2, p3]);
+    expect(statuses.map((s) => s.state)).toEqual(['indexing', 'idle', 'indexing', 'idle']);
+    expect((db.prepare('SELECT COUNT(*) AS n FROM code_files').get() as { n: number }).n).toBe(3);
   });
 });

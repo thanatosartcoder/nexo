@@ -47,7 +47,32 @@ export class CodeIndexService {
     return { ...this.index.status(), state: this.state, ...(this.error ? { error: this.error } : {}), control: this.control() };
   }
 
-  async sync(input: CodeIndexInput): Promise<{ written: number; removed: number }> {
+  private inflight?: Promise<{ written: number; removed: number }>;
+  private queued?: { input: CodeIndexInput; promise: Promise<{ written: number; removed: number }> };
+
+  /** Overlapping calls coalesce: at most one follow-up run is queued and the latest input wins. */
+  sync(input: CodeIndexInput): Promise<{ written: number; removed: number }> {
+    if (!this.inflight) {
+      const run = this.run(input).finally(() => {
+        this.inflight = undefined;
+      });
+      this.inflight = run;
+      return run;
+    }
+    if (this.queued) {
+      this.queued.input = input;
+      return this.queued.promise;
+    }
+    const q = { input, promise: undefined as unknown as Promise<{ written: number; removed: number }> };
+    q.promise = this.inflight.then(() => {
+      this.queued = undefined;
+      return this.sync(q.input);
+    });
+    this.queued = q;
+    return q.promise;
+  }
+
+  private async run(input: CodeIndexInput): Promise<{ written: number; removed: number }> {
     this.state = 'indexing';
     this.error = undefined;
     this.emit(this.status());
@@ -75,11 +100,11 @@ export class CodeIndexService {
     );
     const ctx = { files: fileSet, packages: packageNames(this.repoPath, input.roots), psr4: psr4Prefixes(this.repoPath) };
     const changed: { path: string; facts: NonNullable<Awaited<ReturnType<typeof fileFacts>>>; module: string | null; churn: number }[] = [];
-    const seen = new Set<string>();
+    const seen = new Map<string, NonNullable<Awaited<ReturnType<typeof fileFacts>>>>();
     for (const path of code) {
       const facts = await fileFacts(this.repoPath, path, true);
       if (!facts) continue;
-      seen.add(path);
+      seen.set(path, facts);
       const module = input.moduleFor(path) ?? null;
       const churn = input.churn.get(path) ?? 0;
       const old = stored.get(path);
@@ -87,6 +112,8 @@ export class CodeIndexService {
       changed.push({ path, facts, module, churn });
     }
     const removed = [...stored.keys()].filter((p) => !seen.has(p));
+    // Edge targets depend on the set of indexed files, so any add/remove re-resolves every edge.
+    const pathsChanged = !stored.size || removed.length > 0 || [...seen.keys()].some((p) => !stored.has(p));
     if (!changed.length && !removed.length) return { written: 0, removed: 0 };
 
     const at = now();
@@ -110,6 +137,13 @@ export class CodeIndexService {
         dropEdgesTo.run(p);
         dropFile.run(p);
       }
+      if (pathsChanged) this.db.exec('DELETE FROM code_edges');
+      const link = (from: string, imports: string[]) => {
+        for (const spec of imports) {
+          const target = resolveImportFile(from, spec, ctx);
+          if (target && target !== from) addEdge.run(from, target);
+        }
+      };
       for (const c of changed) {
         const symbols = c.facts.symbols.join(' ');
         upsert.run(
@@ -126,12 +160,12 @@ export class CodeIndexService {
           c.facts.stamp,
           at,
         );
-        dropEdgesFrom.run(c.path);
-        for (const spec of c.facts.imports) {
-          const target = resolveImportFile(c.path, spec, ctx);
-          if (target && target !== c.path) addEdge.run(c.path, target);
+        if (!pathsChanged) {
+          dropEdgesFrom.run(c.path);
+          link(c.path, c.facts.imports);
         }
       }
+      if (pathsChanged) for (const [path, facts] of seen) link(path, facts.imports);
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
