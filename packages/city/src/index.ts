@@ -7,7 +7,9 @@ export * from './modules';
 export * from './layout';
 export * from './languages';
 export * from './organize';
-export { analyze, countCode, importsOf, resolveImport, isCode, type Dependency, type ModuleStats } from './analyze';
+export { analyze, countCode, fileFacts, importsOf, resolveImport, isCode, type Dependency, type FileFacts, type ModuleStats } from './analyze';
+export * from './symbols';
+export * from './resolve-file';
 
 /** Persisted per module (city_buildings / city_sub_buildings): position in cells and floors earned by flows. */
 export interface StoredBuilding {
