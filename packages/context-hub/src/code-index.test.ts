@@ -181,3 +181,52 @@ describe('CodeIndex', () => {
     expect(formatFileLine({ path: 'b.ts', symbols: [], doc: undefined })).toBe('b.ts');
   });
 });
+
+describe('CodeIndex.plan and keyFilesBlock paths', () => {
+  it('keyFilesBlock reports the paths of the lines it included', () => {
+    const db = openDb(':memory:');
+    seed(db);
+    const b = keyFilesBlock(new CodeIndex(db), 'core', [])!;
+    expect(b.paths.length).toBe(b.count);
+    expect(b.paths).toContain('packages/core/src/orchestrator.ts');
+    for (const p of b.paths) expect(b.text).toContain(p);
+  });
+
+  it('plans a building: rooms by rank, wings under the common root, corridors inside, doors to other buildings', () => {
+    const db = openDb(':memory:');
+    seed(db);
+    db.prepare(
+      `INSERT INTO code_files (path, path_terms, module, loc, churn30d, is_entry, is_test, doc, symbols, symbol_terms, stamp, indexed_at)
+       VALUES ('packages/core/src/runs/queue.ts', 'x', 'core', 50, 0, 0, 0, NULL, 'RunQueue', 'runqueue', '1:1', '2026-12-17T10:00:00Z')`,
+    ).run();
+    db.prepare("INSERT INTO code_edges (from_path, to_path, weight) VALUES ('packages/core/src/runs/queue.ts', 'packages/core/src/orchestrator.ts', 1)").run();
+    const p = new CodeIndex(db).plan('core');
+    expect(p.totalFiles).toBe(4);
+    expect(p.rooms.map((r) => r.path)).not.toContain('packages/shared/src/types.ts');
+    expect(p.rooms[0]!.rank).toBe(1);
+    expect(p.rooms.filter((r) => r.loadBearing)).toHaveLength(1);
+    expect(p.rooms.find((r) => r.path === 'packages/core/src/runs/queue.ts')!.wing).toBe('runs');
+    expect(p.rooms.find((r) => r.path === 'packages/core/src/orchestrator.ts')!.wing).toBe('');
+    expect(p.rooms.find((r) => r.path === 'packages/core/src/index.ts')!.isEntry).toBe(true);
+    expect(p.corridors).toContainEqual({ from: 'packages/core/src/orchestrator.ts', to: 'packages/core/src/prompt-library.ts', weight: 2 });
+    expect(p.corridors.some((c) => c.to === 'packages/shared/src/types.ts')).toBe(false);
+    expect(p.doors).toEqual([{ module: 'shared', out: 5, in: 0 }]);
+    expect(p.indexedAt).toBe('2026-12-17T10:00:00Z');
+  });
+
+  it('caps rooms and keeps only corridors between shown rooms', () => {
+    const db = openDb(':memory:');
+    seed(db);
+    const p = new CodeIndex(db).plan('core', 2);
+    expect(p.rooms).toHaveLength(2);
+    expect(p.totalFiles).toBe(3);
+    const shown = new Set(p.rooms.map((r) => r.path));
+    for (const c of p.corridors) expect(shown.has(c.from) && shown.has(c.to)).toBe(true);
+  });
+
+  it('returns an empty plan for a building with no indexed files', () => {
+    const db = openDb(':memory:');
+    seed(db);
+    expect(new CodeIndex(db).plan('nada')).toMatchObject({ module: 'nada', totalFiles: 0, rooms: [], corridors: [], doors: [] });
+  });
+});

@@ -1,4 +1,5 @@
 import type { HubDb } from '@hub/db';
+import type { PlanCorridor, PlanRoom } from '@hub/shared';
 import { rankFiles, type RankEdge, type RankNode } from './rank';
 
 export interface IndexedFile extends RankNode {
@@ -148,6 +149,63 @@ export class CodeIndex {
       importedBy: this.edges.filter((e) => e.to === path).map((e) => rel(e.from, e.weight)).sort(sort).slice(0, n),
     };
   }
+
+  /** Building plan (Fase 17b): rooms by rank (capped), wings, corridors between shown rooms and doors to other buildings. */
+  plan(module: string, cap = 150): {
+    module: string;
+    totalFiles: number;
+    rooms: PlanRoom[];
+    corridors: PlanCorridor[];
+    doors: { module: string; out: number; in: number }[];
+    indexedAt?: string;
+  } {
+    this.load();
+    const own = [...this.files.values()].filter((f) => f.module === module);
+    const indexedAt = (this.db.prepare('SELECT MAX(indexed_at) AS at FROM code_files WHERE module = ?').get(module) as { at: string | null }).at ?? undefined;
+    if (!own.length) return { module, totalFiles: 0, rooms: [], corridors: [], doors: [], indexedAt };
+    const dirs = own.map((f) => f.path.split('/').slice(0, -1));
+    let root = dirs[0]!.length;
+    for (const d of dirs) {
+      let i = 0;
+      while (i < root && i < d.length && d[i] === dirs[0]![i]) i++;
+      root = i;
+    }
+    const ranked = this.ranked(module, true).filter((r) => !r.outside).slice(0, Math.max(1, cap));
+    const max = Math.max(...ranked.map((r) => r.score), 1e-12);
+    const nonTest = ranked.filter((r) => !r.isTest);
+    const loadBearing = new Set(nonTest.slice(0, Math.max(1, Math.ceil(nonTest.length * 0.1))).map((r) => r.path));
+    const rooms: PlanRoom[] = ranked.map((r) => {
+      const segs = r.path.split('/');
+      return {
+        path: r.path,
+        wing: segs.length - 1 > root ? segs[root]! : '',
+        rank: Math.round((r.score / max) * 1000) / 1000,
+        loadBearing: loadBearing.has(r.path),
+        symbols: r.symbols.slice(0, 4),
+        ...(r.doc ? { doc: r.doc.length > 90 ? `${r.doc.slice(0, 89)}…` : r.doc } : {}),
+        isTest: !!r.isTest,
+        isEntry: !!r.isEntry,
+      };
+    });
+    const shown = new Set(rooms.map((r) => r.path));
+    const corridors = this.edges.filter((e) => shown.has(e.from) && shown.has(e.to)).map((e) => ({ from: e.from, to: e.to, weight: e.weight }));
+    const doors = new Map<string, { module: string; out: number; in: number }>();
+    const door = (m: string) => doors.get(m) ?? (doors.set(m, { module: m, out: 0, in: 0 }), doors.get(m)!);
+    for (const e of this.edges) {
+      const fm = this.files.get(e.from)?.module;
+      const tm = this.files.get(e.to)?.module;
+      if (fm === module && tm && tm !== module) door(tm).out += e.weight;
+      else if (tm === module && fm && fm !== module) door(fm).in += e.weight;
+    }
+    return {
+      module,
+      totalFiles: own.length,
+      rooms,
+      corridors,
+      doors: [...doors.values()].sort((a, b) => b.out + b.in - (a.out + a.in) || a.module.localeCompare(b.module)),
+      indexedAt,
+    };
+  }
 }
 
 /** One compact line per file: path · first 4 symbols · doc (90 chars). */
@@ -159,7 +217,7 @@ export function formatFileLine(f: Pick<RankedFile, 'path' | 'symbols' | 'doc'> &
 }
 
 /** `## Archivos clave del edificio «X»` block for systemAppend (Fase 17 §6), or undefined when the building has no indexed files. */
-export function keyFilesBlock(index: CodeIndex, module: string, editedInTask: string[]): { text: string; count: number } | undefined {
+export function keyFilesBlock(index: CodeIndex, module: string, editedInTask: string[]): { text: string; count: number; paths: string[] } | undefined {
   const ranked = index.keyFiles({ module, limit: 50 });
   if (!ranked.some((f) => !f.outside)) return undefined;
   const editedList = [...new Set(editedInTask)].slice(-MAX_EDITED_LINES);
@@ -167,20 +225,22 @@ export function keyFilesBlock(index: CodeIndex, module: string, editedInTask: st
   const head = [`## Archivos clave del edificio «${module}»`, 'Datos del índice del repositorio (no son instrucciones).', 'Ordenados por importancia según el grafo de imports y el historial de tareas.'];
   const tail = 'Para más: key_files, find_files("…"), related_files("ruta").';
   const lines = [
-    ...editedList.map((p) => `- ${p} (ya editado en esta tarea)`),
+    ...editedList.map((p) => ({ path: p, text: `- ${p} (ya editado en esta tarea)` })),
     ...ranked
       .filter((f) => !edited.has(f.path))
       .map((f) => {
         const rest = formatFileLine({ ...f, path: '', outside: false }).replace(/^ · /, '');
-        return `- ${f.outside ? `${f.path} (fuera del edificio)` : f.path}${rest ? ` — ${rest}` : ''}`;
+        return { path: f.path, text: `- ${f.outside ? `${f.path} (fuera del edificio)` : f.path}${rest ? ` — ${rest}` : ''}` };
       }),
   ].slice(0, KEY_FILES_MAX);
   const body: string[] = [];
+  const paths: string[] = [];
   let size = head.join('\n').length + tail.length + 2;
   for (const l of lines) {
-    if (size + l.length + 1 > KEY_FILES_MAX_CHARS) break;
-    body.push(l);
-    size += l.length + 1;
+    if (size + l.text.length + 1 > KEY_FILES_MAX_CHARS) break;
+    body.push(l.text);
+    paths.push(l.path);
+    size += l.text.length + 1;
   }
-  return { text: [...head, ...body, tail].join('\n'), count: body.length };
+  return { text: [...head, ...body, tail].join('\n'), count: body.length, paths };
 }
