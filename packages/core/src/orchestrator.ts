@@ -50,6 +50,7 @@ import { TriggerWatcher } from './triggers';
 import { detectTestCommand, runProjectTests } from './tests-runner';
 import { CityService } from './city';
 import { CodeIndexService } from './code-index-service';
+import { RunMetricsTracker, codeGraphStats, writeRunMetrics } from './run-metrics';
 import { Game } from './game';
 import { findSimilarWork, reusePrompt } from './similar';
 import { importDocuments, listDocCandidates, listMemoryEntries, searchMemoryEntries } from './memory-explorer';
@@ -154,6 +155,7 @@ interface ActiveRun {
   adapter: ProviderAdapter;
   module?: string;
   lastFile?: string;
+  metrics?: RunMetricsTracker;
   finished: Promise<void>;
 }
 
@@ -580,6 +582,9 @@ export class Orchestrator {
           break;
         case 'codeGraph.setControl':
           this.codeIndex.setControl(cmd.enabled);
+          break;
+        case 'codeGraph.stats':
+          this.emit({ t: 'codeGraph.stats', stats: codeGraphStats(this.cfg.db) });
           break;
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
@@ -1086,6 +1091,8 @@ export class Orchestrator {
     const inherited = this.cfg.profileAllowedCommands?.() ?? [];
     const baseSystem = step ? `${AGENT_GUIDE}\n\n${step.system}${prGuide}` : AGENT_GUIDE;
     const rulesBlock = this.activeRulesBlock(row, step, opts.role);
+    const graphBlock = prReview ? undefined : this.codeIndex.blockFor(row.module ?? undefined, taskId);
+    entry.metrics = new RunMetricsTracker({ graphInjected: !!graphBlock, graphFiles: graphBlock?.count ?? 0 });
     const liveAllowed = [...new Set([...(this.routing.settings().allowedCommands ?? []), ...inherited])];
     entry.finished = this.consume(entry, {
       runId,
@@ -1093,7 +1100,7 @@ export class Orchestrator {
       model: model.model,
       cwd,
       mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview),
-      systemAppend: rulesBlock ? `${baseSystem}\n\n${rulesBlock}` : baseSystem,
+      systemAppend: [baseSystem, graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
       effort: this.routing.settings().effort,
       allowedCommands: liveAllowed,
       approveCommand: (req) => this.requestCommandApproval(runId, taskId, row.title, req, liveAllowed),
@@ -1340,6 +1347,13 @@ export class Orchestrator {
 
     const status = ok ? 'done' : cancelled ? 'cancelled' : 'failed';
     this.repo.finishRun(run.id, status, summary, error);
+    if (entry.metrics) {
+      try {
+        writeRunMetrics(this.cfg.db, { id: run.id, taskId: run.taskId, module: entry.module ?? this.repo.taskRow(run.taskId)?.module ?? undefined, status }, entry.metrics);
+      } catch (err) {
+        console.warn(`[run-metrics] ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     this.active.delete(run.id);
     const conflict = this.conflictRuns.get(run.id);
     if (conflict) {
@@ -1395,9 +1409,11 @@ export class Orchestrator {
         out(ev.chunk.endsWith('\n') ? ev.chunk : ev.chunk + '\n');
         break;
       case 'tool':
+        entry.metrics?.onTool(ev.name, ev.input);
         out(`\x1b[2m▸ ${ev.name}\x1b[0m\n`);
         break;
       case 'file_changed': {
+        entry.metrics?.onEdit();
         this.store.addFileTouched(run.taskId, ev.path, run.id);
         const module = this.city.moduleFor(ev.path);
         entry.lastFile = ev.path;
