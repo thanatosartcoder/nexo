@@ -259,3 +259,19 @@ Sigue las reglas de `PERFORMANCE.md`: selectores estables de Zustand, popovers c
 5. Cada ejecución terminada deja una fila en `run_metrics`, y la tarjeta compara ambos grupos.
 6. Ningún fallo del índice bloquea la ciudad ni una ejecución.
 7. Gate de `PERFORMANCE.md` en verde.
+
+---
+
+## 11. Ajustes durante la planificación
+
+Al revisar el código para escribir el plan cambiaron estos puntos. **Mandan sobre las secciones anteriores.**
+
+1. **Edificio de la tarea al crearla (nuevo).** Hoy `tasks.module` solo se rellena cuando un agente ya editó archivos, así que la primera ejecución, la que más explora, nunca recibiría el bloque. Ahora:
+   - `task.create` acepta `module`, y la tarjeta de edificio del mapa lo envía (el edificio de nivel superior);
+   - si no viene, el core lo deduce del título y la descripción: primero una línea `Módulo: X`, después el edificio al que pertenecen más rutas mencionadas y, por último, un único nombre de edificio mencionado como palabra.
+2. **Dónde vive la lectura del índice.** `CodeIndex` y `rankFiles` van en `@hub/context-hub` (no en `@hub/city`): el core ya depende de ese paquete y así `@hub/city` no necesita depender de `@hub/db`. La extracción (símbolos, `doc`, import → archivo) sigue en `@hub/city`.
+3. **Columnas de búsqueda.** `code_files` usa `id INTEGER PRIMARY KEY` (`path` es `UNIQUE`) y guarda `symbol_terms` además de `path_terms`, ambos con camelCase partido, para que «library» encuentre `PromptLibrary`. `code_fts` indexa `path_terms`, `symbol_terms` y `doc`.
+4. **Caché del ranking.** En lugar de 30 s de caducidad, `CodeIndex` comprueba en cada llamada una firma barata (número de archivos + último `indexed_at` + número de aristas + número de `task_files`) y recarga solo si cambió. Funciona igual en el core y en el Context Hub.
+5. **`is_entry`.** Solo por nombre de archivo (`index|main|app|mod|__init__|server|cli`); se descarta leer `main`/`bin` de `package.json`.
+6. **Protocolo.** No hay comando `codeGraph.status`: el estado llega en el snapshot (`codeIndex`) y en el evento `codeIndex.updated { status }`. Las estadísticas se piden con `codeGraph.stats` y llegan en el evento `codeGraph.stats { stats }`.
+7. **Medición del indexado.** Hay un test de rendimiento opcional (`HUB_BENCH_REPO=<repo>`) que comprueba que una pasada incremental sin cambios tarda menos de 50 ms.
