@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AlignLeft, Check, CheckSquare, ChevronDown, Command, Download, FolderKanban, FolderPlus, GitBranch, Loader2, Plus, X } from 'lucide-react';
 import { appendChecklistItem, type Provider } from '@hub/shared';
 import { color } from '@hub/ui';
+import { PromptPickerButton, SlashPromptMenu, appendPromptText } from './PromptPicker';
+import { RuleChipsPicker } from './RuleChipsPicker';
 import { useHub } from '../state/store';
 import { useFilters, type Filters } from '../state/filters';
 import { isTicketInput, isTicketUrl } from '../state/ticketInput';
@@ -175,6 +177,10 @@ function NewTaskInput() {
   const [model, setModel] = useState('');
   const [baseBranch, setBaseBranch] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const [ruleSlugs, setRuleSlugs] = useState<string[]>([]);
+  const projectName = useHub((s) => s.projectName);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  const mergeRules = (slugs: string[]) => setRuleSlugs((prev) => [...new Set([...prev, ...slugs])]);
   const boxRef = useRef<HTMLDivElement>(null);
   const appliedSeqRef = useRef<number>(0);
 
@@ -234,7 +240,9 @@ function NewTaskInput() {
       ...(fullDesc ? { description: fullDesc } : {}),
       ...(model ? { model } : {}),
       ...(baseBranch.trim() ? { baseBranch: baseBranch.trim() } : {}),
+      ...(ruleSlugs.length ? { ruleSlugs } : {}),
     });
+    setRuleSlugs([]);
     setValue('');
     setDescription('');
     setChecklist([]);
@@ -360,7 +368,10 @@ function NewTaskInput() {
             placeholder="Título corto (ej. APP-101: Soporte de auditoría)"
             className="h-10 rounded-[12px] border border-line bg-surface px-3 text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-cta/60"
           />
+          <div className="relative flex flex-col">
           <textarea
+            ref={descRef}
+            aria-label="Descripción de la nueva tarea"
             autoFocus={Boolean(value.trim())}
             rows={4}
             value={description}
@@ -371,9 +382,32 @@ function NewTaskInput() {
                 submit();
               }
             }}
-            placeholder="Descripción, criterios de aceptación, ticket de Jira, rama o archivos relevantes…"
+            placeholder="Descripción, criterios de aceptación, ticket de Jira… (escribe / para usar un prompt)"
             className="rounded-[12px] border border-line bg-surface p-3 text-[13px] leading-relaxed text-text placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-cta/60"
           />
+          {mode === 'live' && (
+            <SlashPromptMenu
+              inputRef={descRef}
+              value={description}
+              onChange={setDescription}
+              context={{ tarea: value.trim() || undefined, repo: projectName }}
+              onRules={mergeRules}
+            />
+          )}
+          </div>
+          {mode === 'live' && (
+            <div className="flex items-start justify-between gap-2">
+              <RuleChipsPicker value={ruleSlugs} onChange={setRuleSlugs} showAutoCount />
+              <PromptPickerButton
+                align="right"
+                context={{ tarea: value.trim() || undefined, repo: projectName }}
+                onSelect={(pick) => {
+                  setDescription((d) => appendPromptText(d, pick.text));
+                  mergeRules(pick.ruleSlugs);
+                }}
+              />
+            </div>
+          )}
           <div className="flex flex-col gap-1.5">
             <span className="label-mono inline-flex items-center gap-1.5">
               <CheckSquare size={11} /> Subtareas {checklist.length > 0 ? `(${checklist.length})` : ''}

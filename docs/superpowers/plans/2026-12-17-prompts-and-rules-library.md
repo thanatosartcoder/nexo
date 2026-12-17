@@ -949,7 +949,7 @@ git commit -m "feat(desktop): add Prompts and Rules tabs in Context Hub and Comm
   - `RuleChipsPicker` (`selectedSlugs`, `onChange`, optional `autoCount` badge).
   - Seamless insertion into New Task modal, TopBar quick task, TaskDrawer description/handoff, `FlowSettings` (`flow.rules`), and `StepFields` (`step.prompt` + `step.rules`).
 
-- [ ] **Step 1: Create `apps/desktop/src/components/RuleChipsPicker.tsx`**
+- [x] **Step 1: Create `apps/desktop/src/components/RuleChipsPicker.tsx`**
 
 Lightweight, memoized multi-chip selector:
 - Computes available rules deduplicated by `slug` honoring `repo > profile > global` for the active repo.
@@ -957,7 +957,7 @@ Lightweight, memoized multi-chip selector:
 - Compact `+ Regla` button opens a popover (`bg-panel-solid animate-[menu-in_.11s_ease-out]`) to toggle rules on/off with search filter and scope badge.
 - Optional `autoApplyCount` hint (e.g., `+2 reglas automáticas activas`).
 
-- [ ] **Step 2: Create `apps/desktop/src/components/PromptPicker.tsx`**
+- [x] **Step 2: Create `apps/desktop/src/components/PromptPicker.tsx`**
 
 Reusable prompt picker:
 - Exports `PromptPickerButton` (compact `/ Prompt` button opening a searchable popover styled with `bg-panel-solid animate-[menu-in_.11s_ease-out]`, sorted by `usageCount DESC, title ASC`, scoped to applicable `repo > profile > global` prompts).
@@ -968,7 +968,7 @@ Reusable prompt picker:
   - If there are custom variables, opens a compact variable-fill panel (1 input per variable prefilled with `defaultValue`, live rendered preview, `Insertar` / `Cancelar`).
   - Calls `onSelect({ text: rendered, ruleSlugs: prompt.ruleSlugs, prompt })` and sends `{ c: 'prompt.markUsed', id: prompt.id }`.
 
-- [ ] **Step 3: Wire `PromptPicker` and `RuleChipsPicker` into `TasksScreen.tsx`, `TopBar.tsx`, and `TaskDrawer.tsx`**
+- [x] **Step 3: Wire `PromptPicker` and `RuleChipsPicker` into `TasksScreen.tsx`, `TopBar.tsx`, and `TaskDrawer.tsx`**
 
 - **`TasksScreen.tsx` (modal Nueva tarea):**
   - Add `ruleSlugs` local state (cleared on close/submit).
@@ -980,7 +980,7 @@ Reusable prompt picker:
   - Add `PromptPickerButton` in description editing mode and in the «Pasar la posta» optional instruction field.
   - Render `RuleChipsPicker` on the task (with live count of `autoApply` rules that will also apply), updating via `send({ c: 'task.update', taskId: task.id, ruleSlugs: next })`.
 
-- [ ] **Step 4: Wire `RuleChipsPicker` and `step.prompt` into `FlowSettings.tsx` and `StepFields.tsx`**
+- [x] **Step 4: Wire `RuleChipsPicker` and `step.prompt` into `FlowSettings.tsx` and `StepFields.tsx`**
 
 - **`FlowSettings.tsx`:**
   - Add a **Reglas del flujo** field using `RuleChipsPicker` bound to `draft.flow.rules` (`setFlow({ rules: next.length ? next : undefined })`).
@@ -989,7 +989,7 @@ Reusable prompt picker:
   - Add a **Reglas del paso (opcional)** `RuleChipsPicker` bound to `step.rules`.
   - Keep `PromptPickerButton` next to the `Instrucciones` textarea for quick snippet insertion.
 
-- [ ] **Step 5: Run mandatory `PERFORMANCE.md` & `AGENTS.md` verification gate**
+- [x] **Step 5: Run mandatory `PERFORMANCE.md` & `AGENTS.md` verification gate**
 
 Run:
 ```bash
@@ -1002,7 +1002,7 @@ Verify:
 - Zero new Vite warnings, zero `animate-[pop_...]` or redundant `backdrop-blur-*` on popovers over WebGL.
 - 100 % tests and typecheck green across all packages.
 
-- [ ] **Step 6: Commit Task 5**
+- [x] **Step 6: Commit Task 5**
 
 ```bash
 git add apps/desktop/src/components/PromptPicker.tsx apps/desktop/src/components/RuleChipsPicker.tsx apps/desktop/src/screens/TasksScreen.tsx apps/desktop/src/components/TopBar.tsx apps/desktop/src/components/TaskDrawer.tsx apps/desktop/src/components/FlowSettings.tsx apps/desktop/src/components/StepFields.tsx

@@ -3,8 +3,10 @@ import { nextScheduled, isValidCron } from '@hub/workflows';
 import { fmtTokens, issueFor, useDraftActions, type DraftCheck } from '../state/flowDraft';
 import { Field, Select, TextInput } from './fields';
 import { Toggle, cx } from './primitives';
+import { RuleChipsPicker } from './RuleChipsPicker';
 
 const LEVELS = [1, 2, 3, 4, 5];
+const EMPTY_SLUGS: string[] = [];
 
 /** Trigger, budget and options of the draft (SPEC §9.1, §8.5). */
 export function FlowSettings({ flow, check }: { flow: Record<string, any>; check: DraftCheck }) {
@@ -198,6 +200,19 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
               </div>
             )}
           </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-1.5">
+        <RuleChipsPicker
+          label="Reglas del flujo"
+          value={Array.isArray(flow.rules) ? flow.rules : EMPTY_SLUGS}
+          onChange={(next) => setField('rules', next.length ? next : undefined)}
+        />
+        {err('reglas') ? (
+          <span className="text-[12px] text-danger">{err('reglas')}</span>
+        ) : (
+          <p className="text-[12px] text-text-muted">Se añaden a todos los pasos, junto a las reglas automáticas del repo.</p>
         )}
       </section>
 
