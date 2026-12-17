@@ -18,6 +18,14 @@ describe('symbolsOf', () => {
     expect(symbolsOf('x.tsx', src)).toEqual(['boot', 'PromptLibrary', 'MAX_RULES', 'other', 'RuleInput', 'Scope', 'Kind', 'alias', 'b', 'Panel', 'Card']);
   });
 
+  it('only collects extra declarators at top level and handles default class / type re-exports', () => {
+    expect(symbolsOf('a.ts', 'export const f = (a, b = 2) => a;')).toEqual(['f']);
+    expect(symbolsOf('a.ts', 'export const x = foo(a, b = 1);')).toEqual(['x']);
+    expect(symbolsOf('a.ts', 'export const MAX_RULES = 3, other = 1;')).toEqual(['MAX_RULES', 'other']);
+    expect(symbolsOf('a.ts', 'export default class extends Foo {}')).toEqual([]);
+    expect(symbolsOf('a.ts', 'export { type T, v };')).toEqual(['T', 'v']);
+  });
+
   it('reads Python top-level defs and classes, skipping private ones and methods', () => {
     expect(symbolsOf('m.py', 'def run():\n  pass\nclass Repo:\n    def save(self): pass\ndef _hidden(): pass\n')).toEqual(['run', 'Repo']);
   });

@@ -68,7 +68,7 @@ export interface FileFacts {
   stamp: string;
 }
 
-const cache = new Map<string, { key: string; facts: FileFacts }>();
+const cache = new Map<string, { key: string; facts: FileFacts; importsRead: boolean }>();
 
 const JS_IMPORT = /(?:^|[\s;])(?:import|export)\s[^'"`]*?from\s*['"]([^'"]+)['"]|(?:^|[\s;(])import\s*['"]([^'"]+)['"]|\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/gm;
 const PY_IMPORT = /^\s*(?:from\s+(\.+[\w.]*|[\w.]+)\s+import|import\s+([\w.]+))/gm;
@@ -116,7 +116,7 @@ export async function fileFacts(repo: string, file: string, wantImports: boolean
   if (!s.isFile() || s.size > MAX_BYTES) return undefined;
   const key = `${s.size}:${s.mtimeMs}`;
   const hit = cache.get(abs);
-  if (hit?.key === key && (hit.facts.imports.length || !wantImports || !IMPORT_EXT.has(extname(file)))) return hit.facts;
+  if (hit?.key === key && (hit.importsRead || !wantImports)) return hit.facts;
   const text = await readFile(abs, 'utf8');
   const facts: FileFacts = {
     loc: countCode(text),
@@ -125,7 +125,7 @@ export async function fileFacts(repo: string, file: string, wantImports: boolean
     doc: docOf(file, text),
     stamp: key,
   };
-  cache.set(abs, { key, facts });
+  cache.set(abs, { key, facts, importsRead: wantImports });
   return facts;
 }
 
