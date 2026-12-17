@@ -1,6 +1,6 @@
 # Fase 17 · Grafo de código por edificio — Plan de implementación
 
-> **Para agentes:** SUB-SKILL REQUERIDA: usa superpowers:subagent-driven-development (recomendado) o superpowers:executing-plans para ejecutar este plan tarea a tarea. Los pasos usan casillas (`- [ ]`) para el seguimiento.
+> **Para agentes:** SUB-SKILL REQUERIDA: usa superpowers:subagent-driven-development (recomendado) o superpowers:executing-plans para ejecutar este plan tarea a tarea. Los pasos usan casillas (`- [x]`) para el seguimiento.
 
 **Objetivo:** que los agentes reciban al arrancar los archivos clave del edificio de su tarea y puedan consultar un índice local de archivos (`key_files`, `find_files`, `related_files`), midiendo si eso reduce la exploración.
 
@@ -71,7 +71,7 @@
   ```
 - Produce (`@hub/db`): tablas `code_files(id, path UNIQUE, path_terms, module, loc, churn30d, is_entry, is_test, doc, symbols, symbol_terms, stamp, indexed_at)`, `code_edges(from_path, to_path, weight)`, `code_fts(path_terms, symbol_terms, doc)`, `run_metrics(...)`.
 
-- [ ] **Paso 1: test que falla** — en `packages/db/src/db.test.ts`, cambia el `toEqual({ n: 14 })` de «migrates once and is idempotent on reopen» por `{ n: 15 }` y añade:
+- [x] **Paso 1: test que falla** — en `packages/db/src/db.test.ts`, cambia el `toEqual({ n: 14 })` de «migrates once and is idempotent on reopen» por `{ n: 15 }` y añade:
 
 ```ts
   it('migrates hub.sqlite v15 with the code index, its FTS triggers and run_metrics', () => {
@@ -94,12 +94,12 @@
   });
 ```
 
-- [ ] **Paso 2: ejecútalo y comprueba que falla**
+- [x] **Paso 2: ejecútalo y comprueba que falla**
 
 Run: `pnpm --filter @hub/db test`  
 Expected: FAIL (`no such table: code_files` y `expected 14 to equal 15`).
 
-- [ ] **Paso 3: añade la migración 15** al final del array `MIGRATIONS` de `packages/db/src/schema.ts`:
+- [x] **Paso 3: añade la migración 15** al final del array `MIGRATIONS` de `packages/db/src/schema.ts`:
 
 ```ts
   // 15 · Plan 5 Fase 17: per-file code index (files, import edges, FTS) and per-run exploration metrics.
@@ -155,7 +155,7 @@ Expected: FAIL (`no such table: code_files` y `expected 14 to equal 15`).
   `,
 ```
 
-- [ ] **Paso 4: tipos y protocolo** — en `packages/shared/src/types.ts`, encima de `export type LibraryScope`:
+- [x] **Paso 4: tipos y protocolo** — en `packages/shared/src/types.ts`, encima de `export type LibraryScope`:
 
 ```ts
 /** Code index state for the current project (Plan 5, Fase 17). */
@@ -212,12 +212,12 @@ y antes de `dev.simulateQuota`:
   | { c: 'codeGraph.setControl'; enabled: boolean }
 ```
 
-- [ ] **Paso 5: ejecuta tests y typecheck**
+- [x] **Paso 5: ejecuta tests y typecheck**
 
 Run: `pnpm --filter @hub/db test && pnpm --filter @hub/shared typecheck`  
 Expected: PASS.
 
-- [ ] **Paso 6: commit**
+- [x] **Paso 6: commit**
 
 ```bash
 git add packages/shared/src/types.ts packages/shared/src/events.ts packages/db/src/schema.ts packages/db/src/db.test.ts
@@ -248,7 +248,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   ```
   (`packages` es el `Map` nombre de paquete → carpeta raíz que ya devuelve `packageNames(repo, roots)`.)
 
-- [ ] **Paso 1: tests que fallan** — `packages/city/src/symbols.test.ts`:
+- [x] **Paso 1: tests que fallan** — `packages/city/src/symbols.test.ts`:
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -362,12 +362,12 @@ describe('resolveImportFile', () => {
 });
 ```
 
-- [ ] **Paso 2: ejecútalos y comprueba que fallan**
+- [x] **Paso 2: ejecútalos y comprueba que fallan**
 
 Run: `pnpm --filter @hub/city test -- symbols resolve-file`  
 Expected: FAIL (`Cannot find module './symbols'`).
 
-- [ ] **Paso 3: implementa `packages/city/src/symbols.ts`**
+- [x] **Paso 3: implementa `packages/city/src/symbols.ts`**
 
 ```ts
 import { extname } from 'node:path';
@@ -490,7 +490,7 @@ export function splitTerms(s: string): string {
 }
 ```
 
-- [ ] **Paso 4: implementa `packages/city/src/resolve-file.ts`**
+- [x] **Paso 4: implementa `packages/city/src/resolve-file.ts`**
 
 ```ts
 import { dirname, join, normalize } from 'node:path';
@@ -554,7 +554,7 @@ export function resolveImportFile(from: string, spec: string, ctx: FileResolveCo
 }
 ```
 
-- [ ] **Paso 5: amplía `FileFacts` en `packages/city/src/analyze.ts`** — importa `import { docOf, symbolsOf } from './symbols';`, cambia la interfaz y la función:
+- [x] **Paso 5: amplía `FileFacts` en `packages/city/src/analyze.ts`** — importa `import { docOf, symbolsOf } from './symbols';`, cambia la interfaz y la función:
 
 ```ts
 export interface FileFacts {
@@ -583,7 +583,7 @@ y dentro de `fileFacts`, sustituye la línea `const facts = { loc: … }` por:
 
 Nota: la caché guarda los hechos de la primera lectura; si se pidió con `wantImports=false` y luego con `true` devolvería imports vacíos. Hoy todas las llamadas usan `true`; añade al principio de `fileFacts`, tras calcular `key`: `if (hit?.key === key && (hit.facts.imports.length || !wantImports || !IMPORT_EXT.has(extname(file)))) return hit.facts;` en lugar de la comprobación actual.
 
-- [ ] **Paso 6: exports** — en `packages/city/src/index.ts`, cambia la línea de `./analyze` e incluye los módulos nuevos:
+- [x] **Paso 6: exports** — en `packages/city/src/index.ts`, cambia la línea de `./analyze` e incluye los módulos nuevos:
 
 ```ts
 export { analyze, countCode, fileFacts, importsOf, resolveImport, isCode, type Dependency, type FileFacts, type ModuleStats } from './analyze';
@@ -591,12 +591,12 @@ export * from './symbols';
 export * from './resolve-file';
 ```
 
-- [ ] **Paso 7: tests**
+- [x] **Paso 7: tests**
 
 Run: `pnpm --filter @hub/city test && pnpm --filter @hub/city typecheck`  
 Expected: PASS (los tests existentes de la ciudad siguen en verde).
 
-- [ ] **Paso 8: commit**
+- [x] **Paso 8: commit**
 
 ```bash
 git add packages/city/src
@@ -642,7 +642,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   export const KEY_FILES_MAX = 12; export const KEY_FILES_MAX_CHARS = 1500;
   ```
 
-- [ ] **Paso 1: test que falla** — `packages/context-hub/src/code-index.test.ts`:
+- [x] **Paso 1: test que falla** — `packages/context-hub/src/code-index.test.ts`:
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -771,12 +771,12 @@ describe('CodeIndex', () => {
 });
 ```
 
-- [ ] **Paso 2: ejecútalo y comprueba que falla**
+- [x] **Paso 2: ejecútalo y comprueba que falla**
 
 Run: `pnpm --filter @hub/context-hub test -- code-index`  
 Expected: FAIL (`Cannot find module './code-index'`).
 
-- [ ] **Paso 3: implementa `packages/context-hub/src/rank.ts`**
+- [x] **Paso 3: implementa `packages/context-hub/src/rank.ts`**
 
 ```ts
 export interface RankNode {
@@ -881,7 +881,7 @@ export function rankFiles(nodes: RankNode[], edges: RankEdge[], opts: RankOption
 }
 ```
 
-- [ ] **Paso 4: implementa `packages/context-hub/src/code-index.ts`**
+- [x] **Paso 4: implementa `packages/context-hub/src/code-index.ts`**
 
 ```ts
 import type { HubDb } from '@hub/db';
@@ -1071,19 +1071,19 @@ export function keyFilesBlock(index: CodeIndex, module: string, editedInTask: st
 
 En el bloque la ruta se separa con ` — ` de lo demás, y símbolos y comentario con ` · ` (spec §6); por eso `formatFileLine` se llama con `path: ''` y se le quita el separador inicial.
 
-- [ ] **Paso 5: exports** — en `packages/context-hub/src/index.ts` añade:
+- [x] **Paso 5: exports** — en `packages/context-hub/src/index.ts` añade:
 
 ```ts
 export * from './rank';
 export * from './code-index';
 ```
 
-- [ ] **Paso 6: tests**
+- [x] **Paso 6: tests**
 
 Run: `pnpm --filter @hub/context-hub test && pnpm --filter @hub/context-hub typecheck`  
 Expected: PASS.
 
-- [ ] **Paso 7: commit**
+- [x] **Paso 7: commit**
 
 ```bash
 git add packages/context-hub/src/rank.ts packages/context-hub/src/code-index.ts packages/context-hub/src/code-index.test.ts packages/context-hub/src/index.ts
@@ -1118,7 +1118,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   // CityService gana: onComputed?: () => Promise<void> | void; get churn(): Map<string, number>
   ```
 
-- [ ] **Paso 1: test que falla** — `packages/core/src/code-index-service.test.ts`:
+- [x] **Paso 1: test que falla** — `packages/core/src/code-index-service.test.ts`:
 
 ```ts
 import { rmSync, writeFileSync } from 'node:fs';
@@ -1194,12 +1194,12 @@ describe('CodeIndexService', () => {
 });
 ```
 
-- [ ] **Paso 2: ejecútalo y comprueba que falla**
+- [x] **Paso 2: ejecútalo y comprueba que falla**
 
 Run: `pnpm --filter @hub/core test -- code-index-service`  
 Expected: FAIL (`Cannot find module './code-index-service'`).
 
-- [ ] **Paso 3: implementa `packages/core/src/code-index-service.ts`**
+- [x] **Paso 3: implementa `packages/core/src/code-index-service.ts`**
 
 ```ts
 import { basename } from 'node:path';
@@ -1360,7 +1360,7 @@ export class CodeIndexService {
 
 Nota: `isTestFile` está exportado desde `@hub/city` (`export * from './languages'`). Si `fileFacts` devuelve `undefined` para un archivo (binario, > 1 MB, borrado), no entra en `seen` y se elimina del índice si estaba.
 
-- [ ] **Paso 4: gancho en `CityService`** (`packages/core/src/city.ts`): añade el campo público y el getter, y llama al gancho al final de `compute()` (tras `this.locSource = city.locSource;`):
+- [x] **Paso 4: gancho en `CityService`** (`packages/core/src/city.ts`): añade el campo público y el getter, y llama al gancho al final de `compute()` (tras `this.locSource = city.locSource;`):
 
 ```ts
   /** Called after every top-level pass (Fase 17: the code index syncs here). Errors are swallowed by the caller. */
@@ -1375,7 +1375,7 @@ Nota: `isTestFile` está exportado desde `@hub/city` (`export * from './language
     await this.onComputed?.();
 ```
 
-- [ ] **Paso 5: cableado en el orquestador** (`packages/core/src/orchestrator.ts`):
+- [x] **Paso 5: cableado en el orquestador** (`packages/core/src/orchestrator.ts`):
   1. Importa `import { CodeIndexService } from './code-index-service';` y añade el campo `readonly codeIndex: CodeIndexService;`.
   2. Justo después de crear `this.city = new CityService(...)`:
 
@@ -1401,12 +1401,12 @@ Nota: `isTestFile` está exportado desde `@hub/city` (`export * from './language
           break;
 ```
 
-- [ ] **Paso 6: tests**
+- [x] **Paso 6: tests**
 
 Run: `pnpm --filter @hub/core test -- code-index-service city && pnpm --filter @hub/core typecheck`  
 Expected: PASS.
 
-- [ ] **Paso 7: commit**
+- [x] **Paso 7: commit**
 
 ```bash
 git add packages/core/src/code-index-service.ts packages/core/src/code-index-service.test.ts packages/core/src/city.ts packages/core/src/orchestrator.ts
@@ -1433,7 +1433,7 @@ Sin esto la primera ejecución de una tarea nunca recibe archivos clave: hoy `ta
   // createTask opts gana: module?: string
   ```
 
-- [ ] **Paso 1: test que falla** — `packages/core/src/task-module.test.ts`:
+- [x] **Paso 1: test que falla** — `packages/core/src/task-module.test.ts`:
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -1459,12 +1459,12 @@ describe('inferTaskModule', () => {
 });
 ```
 
-- [ ] **Paso 2: ejecútalo y comprueba que falla**
+- [x] **Paso 2: ejecútalo y comprueba que falla**
 
 Run: `pnpm --filter @hub/core test -- task-module`  
 Expected: FAIL.
 
-- [ ] **Paso 3: implementa `packages/core/src/task-module.ts`**
+- [x] **Paso 3: implementa `packages/core/src/task-module.ts`**
 
 ```ts
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -1490,7 +1490,7 @@ export function inferTaskModule(text: string, modules: string[], moduleFor: (pat
 }
 ```
 
-- [ ] **Paso 4: úsalo al crear** — en `createTask` añade `module?: string` al tipo de `opts` y, tras `this.repo.updateTask(id, { level: … })`:
+- [x] **Paso 4: úsalo al crear** — en `createTask` añade `module?: string` al tipo de `opts` y, tras `this.repo.updateTask(id, { level: … })`:
 
 ```ts
     const module = opts.module?.trim() || inferTaskModule([title, description].filter(Boolean).join('\n'), this.moduleNames(), (p) => this.city.moduleFor(p));
@@ -1499,18 +1499,18 @@ export function inferTaskModule(text: string, modules: string[], moduleFor: (pat
 
 (importa `inferTaskModule` de `./task-module`). En `case 'task.create':` pasa `module: cmd.module` dentro de las opciones.
 
-- [ ] **Paso 5: el mapa envía el edificio** — en `apps/desktop/src/screens/MapScreen.tsx`, en el `onSubmit` de la creación rápida:
+- [x] **Paso 5: el mapa envía el edificio** — en `apps/desktop/src/screens/MapScreen.tsx`, en el `onSubmit` de la creación rápida:
 
 ```tsx
                 send({ c: 'task.create', title, description: desc, module: cityScope[0] ?? b.module });
 ```
 
-- [ ] **Paso 6: tests**
+- [x] **Paso 6: tests**
 
 Run: `pnpm --filter @hub/core test && pnpm typecheck`  
 Expected: PASS.
 
-- [ ] **Paso 7: commit**
+- [x] **Paso 7: commit**
 
 ```bash
 git add packages/core/src/task-module.ts packages/core/src/task-module.test.ts packages/core/src/orchestrator.ts apps/desktop/src/screens/MapScreen.tsx
@@ -1544,7 +1544,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   export function codeGraphStats(db: HubDb): CodeGraphStats
   ```
 
-- [ ] **Paso 1: tests que fallan** — `packages/core/src/run-metrics.test.ts`:
+- [x] **Paso 1: tests que fallan** — `packages/core/src/run-metrics.test.ts`:
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -1671,12 +1671,12 @@ describe('Code graph: injection and metrics', () => {
 
 Nota: `listRepoFiles` usa `git ls-files --cached --others --exclude-standard`, así que los archivos escritos tras el commit inicial de `gitRepo()` también se indexan.
 
-- [ ] **Paso 2: ejecútalos y comprueba que fallan**
+- [x] **Paso 2: ejecútalos y comprueba que fallan**
 
 Run: `pnpm --filter @hub/core test -- run-metrics code-graph`  
 Expected: FAIL.
 
-- [ ] **Paso 3: implementa `packages/core/src/run-metrics.ts`**
+- [x] **Paso 3: implementa `packages/core/src/run-metrics.ts`**
 
 ```ts
 import { now, type HubDb } from '@hub/db';
@@ -1770,7 +1770,7 @@ export function codeGraphStats(db: HubDb): CodeGraphStats {
 }
 ```
 
-- [ ] **Paso 4: inyección y contadores en el orquestador**
+- [x] **Paso 4: inyección y contadores en el orquestador**
   1. `ActiveRun` gana `metrics?: RunMetricsTracker;` (importa `RunMetricsTracker, codeGraphStats, writeRunMetrics` de `./run-metrics`).
   2. En `startRun`, tras calcular `prReview` y `rulesBlock`:
 
@@ -1806,12 +1806,12 @@ export function codeGraphStats(db: HubDb): CodeGraphStats {
           break;
 ```
 
-- [ ] **Paso 5: tests**
+- [x] **Paso 5: tests**
 
 Run: `pnpm --filter @hub/core test && pnpm --filter @hub/core typecheck`  
 Expected: PASS (incluidos los tests de la Fase 16 que comprueban `## Reglas activas`).
 
-- [ ] **Paso 6: commit**
+- [x] **Paso 6: commit**
 
 ```bash
 git add packages/core/src/run-metrics.ts packages/core/src/run-metrics.test.ts packages/core/src/code-graph.test.ts packages/core/src/orchestrator.ts
@@ -1832,7 +1832,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Consume: `CodeIndex`, `formatFileLine` (Tarea 3).
 - Produce: `createContextHubServer(store, memory, ctx, codeIndex?: CodeIndex)` — cuarto parámetro opcional; si falta, las herramientas no se registran (los tests antiguos siguen igual).
 
-- [ ] **Paso 1: test que falla** — en `context-hub.test.ts`, deja intacto el test «exposes the six tools» y añade un `describe` nuevo:
+- [x] **Paso 1: test que falla** — en `context-hub.test.ts`, deja intacto el test «exposes the six tools» y añade un `describe` nuevo:
 
 ```ts
 import { CodeIndex } from './code-index';
@@ -1894,12 +1894,12 @@ describe('MCP code graph tools', () => {
 });
 ```
 
-- [ ] **Paso 2: ejecútalo y comprueba que falla**
+- [x] **Paso 2: ejecútalo y comprueba que falla**
 
 Run: `pnpm --filter @hub/context-hub test -- context-hub`  
 Expected: FAIL (`Tool key_files not found`).
 
-- [ ] **Paso 3: registra las herramientas** — en `server.ts`, importa `import { formatFileLine, type CodeIndex } from './code-index';`, añade el parámetro `codeIndex?: CodeIndex` a `createContextHubServer` y, antes de `if (ctx.workflowRunId && ctx.runId)`:
+- [x] **Paso 3: registra las herramientas** — en `server.ts`, importa `import { formatFileLine, type CodeIndex } from './code-index';`, añade el parámetro `codeIndex?: CodeIndex` a `createContextHubServer` y, antes de `if (ctx.workflowRunId && ctx.runId)`:
 
 ```ts
   if (codeIndex) {
@@ -1964,7 +1964,7 @@ Expected: FAIL (`Tool key_files not found`).
   }
 ```
 
-- [ ] **Paso 4: pásalo desde el binario** — en `bin.ts`, importa `CodeIndex` desde `./code-index` y cambia la creación del servidor:
+- [x] **Paso 4: pásalo desde el binario** — en `bin.ts`, importa `CodeIndex` desde `./code-index` y cambia la creación del servidor:
 
 ```ts
 const server = createContextHubServer(
@@ -1981,12 +1981,12 @@ const server = createContextHubServer(
 );
 ```
 
-- [ ] **Paso 5: tests y bundle**
+- [x] **Paso 5: tests y bundle**
 
 Run: `pnpm --filter @hub/context-hub test && pnpm --filter @hub/context-hub build`  
 Expected: PASS y `dist/context-hub.mjs` generado sin errores.
 
-- [ ] **Paso 6: commit**
+- [x] **Paso 6: commit**
 
 ```bash
 git add packages/context-hub/src/server.ts packages/context-hub/src/bin.ts packages/context-hub/src/context-hub.test.ts
@@ -2007,7 +2007,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Consume: `CodeIndexStatus`, `CodeGraphStats`, eventos `codeIndex.updated` / `codeGraph.stats`, comandos `codeGraph.*` (Tarea 1).
 - Produce: campos de store `codeIndex?: CodeIndexStatus`, `codeGraphStats?: CodeGraphStats`.
 
-- [ ] **Paso 1: store** — en `apps/desktop/src/state/store.ts` importa los dos tipos de `@hub/shared`; añade a la interfaz del estado:
+- [x] **Paso 1: store** — en `apps/desktop/src/state/store.ts` importa los dos tipos de `@hub/shared`; añade a la interfaz del estado:
 
 ```ts
   codeIndex?: CodeIndexStatus;
@@ -2025,7 +2025,7 @@ en el `case 'snapshot'`, dentro del `set({...})`, añade `codeIndex: s.codeIndex
         break;
 ```
 
-- [ ] **Paso 2: tarjeta** — `apps/desktop/src/components/CodeGraphCard.tsx`:
+- [x] **Paso 2: tarjeta** — `apps/desktop/src/components/CodeGraphCard.tsx`:
 
 ```tsx
 import { useEffect } from 'react';
@@ -2117,7 +2117,7 @@ export function CodeGraphCard() {
 }
 ```
 
-- [ ] **Paso 3: sección en Ajustes** — en `SettingsScreen.tsx` añade `lazy, Suspense` al import de React, y fuera del componente:
+- [x] **Paso 3: sección en Ajustes** — en `SettingsScreen.tsx` añade `lazy, Suspense` al import de React, y fuera del componente:
 
 ```tsx
 const CodeGraphCard = lazy(() => import('../components/CodeGraphCard').then((m) => ({ default: m.CodeGraphCard })));
@@ -2136,12 +2136,12 @@ y una sección nueva después de la de «Clasificador»:
         </Section>
 ```
 
-- [ ] **Paso 4: build y comprobaciones**
+- [x] **Paso 4: build y comprobaciones**
 
 Run: `pnpm --filter @hub/desktop build && pnpm typecheck`  
 Expected: PASS; aparece un chunk propio `CodeGraphCard-*.js`; `index-*.js` + chunks precargados ≤ 450 kB y CSS ≤ 90 kB. Anota los tamaños para la Tarea 9.
 
-- [ ] **Paso 5: commit**
+- [x] **Paso 5: commit**
 
 ```bash
 git add apps/desktop/src/components/CodeGraphCard.tsx apps/desktop/src/state/store.ts apps/desktop/src/screens/SettingsScreen.tsx
@@ -2161,7 +2161,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Interfaces:**
 - Consume: `CodeIndexService` (Tarea 4), `computeCity` / `moduleForSpecPath` (`@hub/city`), `listRepoFiles` / `churn30d` (`./git`).
 
-- [ ] **Paso 1: medición del indexado sobre un repo real** — crea `packages/core/src/code-index.bench.test.ts` (se salta salvo que se pida con una variable de entorno, así que no ralentiza `pnpm test`):
+- [x] **Paso 1: medición del indexado sobre un repo real** — crea `packages/core/src/code-index.bench.test.ts` (se salta salvo que se pida con una variable de entorno, así que no ralentiza `pnpm test`):
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -2195,17 +2195,17 @@ describe.skipIf(!repo)('code index benchmark', () => {
 Run: `HUB_BENCH_REPO=$(git rev-parse --show-toplevel) pnpm --filter @hub/core exec vitest run src/code-index.bench.test.ts`  
 Expected: PASS; anota los tiempos de la pasada completa e incremental. Si la incremental pasa de 50 ms, perfila `CodeIndexService.write()` (normalmente, el `stat` de cada archivo en `fileFacts`) antes de seguir.
 
-- [ ] **Paso 2: gate completo**
+- [x] **Paso 2: gate completo**
 
 Run: `pnpm test && pnpm typecheck && pnpm --filter @hub/desktop build`  
 Expected: todo en verde; registra tamaños JS/CSS frente a la línea base de la Fase 16 (JS de arranque 284,7 kB, CSS 88,88 kB).
 
-- [ ] **Paso 3: prueba manual aislada** (mismo montaje que en la Fase 16: core con `--repo` y `--global-db` temporales, Vite en :1420, CLI falso primero en el `PATH` que guarda argv en `FAKE_CLI_ARGS_OUT`):
+- [x] **Paso 3: prueba manual aislada** (mismo montaje que en la Fase 16: core con `--repo` y `--global-db` temporales, Vite en :1420, CLI falso primero en el `PATH` que guarda argv en `FAKE_CLI_ARGS_OUT`):
   1. Crear una tarea desde la tarjeta de un edificio en el mapa → la tarea muestra ese edificio.
   2. Ejecutarla → en el argv guardado aparece `## Archivos clave del edificio «…»` antes de `## Reglas activas`.
   3. Ajustes → «Grafo de código»: archivos y relaciones > 0, «Reindexar» pasa por «Indexando…» y vuelve; activar modo control, ejecutar otra tarea y comprobar que el bloque ya no aparece y que la columna «Sin archivos clave» suma una ejecución.
 
-- [ ] **Paso 4: cierre de documentación** — marca las casillas de este plan, cambia el estado de la spec a `Implementado` y commitea:
+- [x] **Paso 4: cierre de documentación** — marca las casillas de este plan, cambia el estado de la spec a `Implementado` y commitea:
 
 ```bash
 git add packages/core/src/code-index.bench.test.ts docs/superpowers/plans/2026-12-17-code-graph.md docs/superpowers/specs/2026-12-17-code-graph-design.md

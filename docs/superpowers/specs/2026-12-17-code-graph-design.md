@@ -1,7 +1,7 @@
 # Diseño · Fase 17: Grafo de código por edificio
 
 **Fecha:** 2026-12-17  
-**Estado:** Borrador para revisión  
+**Estado:** Implementado  
 **Paquetes afectados:** `@hub/city`, `@hub/db`, `@hub/core`, `@hub/context-hub`, `@hub/shared`, `@hub/desktop`
 
 ---
