@@ -13,7 +13,26 @@ describe('openDb', () => {
     db.close();
     const again = openDb(file);
     expect(again.prepare('SELECT value FROM settings WHERE key = ?').get('k')).toEqual({ value: 'v' });
-    expect(again.prepare('SELECT COUNT(*) AS n FROM _migrations').get()).toEqual({ n: 14 });
+    expect(again.prepare('SELECT COUNT(*) AS n FROM _migrations').get()).toEqual({ n: 15 });
+  });
+
+  it('migrates hub.sqlite v15 with the code index, its FTS triggers and run_metrics', () => {
+    const db = openDb(':memory:');
+    const ins = db.prepare(
+      `INSERT INTO code_files (path, path_terms, module, loc, churn30d, is_entry, is_test, doc, symbols, symbol_terms, stamp, indexed_at)
+       VALUES (?, ?, 'core', 10, 0, 0, 0, ?, ?, ?, '1:1', '2026-12-17T00:00:00Z')`,
+    );
+    ins.run('packages/core/src/prompt-library.ts', 'packages core src prompt library ts', 'Library of reusable prompts', 'PromptLibrary', 'PromptLibrary prompt library');
+    const hit = () =>
+      db.prepare(`SELECT f.path FROM code_fts JOIN code_files f ON f.id = code_fts.rowid WHERE code_fts MATCH ?`).all('"librar"*') as { path: string }[];
+    expect(hit().map((r) => r.path)).toEqual(['packages/core/src/prompt-library.ts']);
+    db.prepare(`UPDATE code_files SET symbol_terms = 'Other other', path_terms = 'x', doc = NULL WHERE path = ?`).run('packages/core/src/prompt-library.ts');
+    expect(hit()).toEqual([]);
+    db.prepare('DELETE FROM code_files').run();
+    expect((db.prepare(`SELECT COUNT(*) AS n FROM code_fts WHERE code_fts MATCH '"other"*'`).get() as { n: number }).n).toBe(0);
+    db.prepare(`INSERT INTO code_edges (from_path, to_path, weight) VALUES ('a.ts', 'b.ts', 2)`).run();
+    db.prepare(`INSERT INTO run_metrics (run_id, task_id, module, graph_injected, graph_files, at) VALUES ('r1', 't1', 'core', 1, 12, 'now')`).run();
+    expect(db.prepare('SELECT explore_total, tool_total FROM run_metrics').get()).toEqual({ explore_total: 0, tool_total: 0 });
   });
 
   it('loads sqlite-vec and keeps FTS in sync through triggers', () => {

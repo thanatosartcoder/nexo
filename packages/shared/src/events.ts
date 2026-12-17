@@ -7,6 +7,8 @@ import type {
   CityBreadcrumb,
   CityImpact,
   CliToolStatus,
+  CodeGraphStats,
+  CodeIndexStatus,
   DocCandidate,
   DoctorFixAction,
   DoctorReport,
@@ -122,6 +124,8 @@ export type HubEvent =
   | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string }
   | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; message: string; url?: string }
   | { t: 'library.updated'; rules: ReusableRule[]; prompts: ReusablePrompt[] }
+  | { t: 'codeIndex.updated'; status: CodeIndexStatus }
+  | { t: 'codeGraph.stats'; stats: CodeGraphStats }
   /** Non-error information for a toast (budget alerts, automatic triggers). */
   | { t: 'notice'; message: string; tone: 'info' | 'warn' }
   | { t: 'error'; message: string };
@@ -132,7 +136,7 @@ export type HubCommand =
   | { c: 'switch.confirm'; taskId: string }
   | { c: 'switch.cancel'; taskId: string }
   | { c: 'switch.undo'; taskId: string }
-  | { c: 'task.create'; title: string; description?: string; model?: string; baseBranch?: string; repoPath?: string; ruleSlugs?: string[] }
+  | { c: 'task.create'; title: string; description?: string; model?: string; baseBranch?: string; repoPath?: string; ruleSlugs?: string[]; module?: string }
   | { c: 'run.start'; taskId: string; model?: string; prompt?: string; /** Start from this similar task's handoff. */ reuseFrom?: string }
   | { c: 'task.similar'; taskId: string }
   | { c: 'report.get'; days?: 7 | 30 }
@@ -241,6 +245,10 @@ export type HubCommand =
   | { c: 'prompt.save'; prompt: Omit<ReusablePrompt, 'id' | 'usageCount' | 'updatedAt'> & { id?: string } }
   | { c: 'prompt.delete'; id: string }
   | { c: 'prompt.markUsed'; id: string }
+  /** Code graph (Plan 5, Fase 17). */
+  | { c: 'codeGraph.reindex' }
+  | { c: 'codeGraph.stats' }
+  | { c: 'codeGraph.setControl'; enabled: boolean }
   /** Dev only: pretend a provider's 5 h quota reached pct. */
   | { c: 'dev.simulateQuota'; provider: 'claude' | 'gemini'; pct: number };
 

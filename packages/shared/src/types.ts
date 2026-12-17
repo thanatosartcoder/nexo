@@ -612,6 +612,32 @@ export interface Snapshot {
   /** Reusable rules & prompts library (Plan 5, Fase 16). */
   rules?: ReusableRule[];
   prompts?: ReusablePrompt[];
+  /** Code index of the active project (Plan 5, Fase 17). */
+  codeIndex?: CodeIndexStatus;
+}
+
+/** Code index state for the current project (Plan 5, Fase 17). */
+export interface CodeIndexStatus {
+  files: number;
+  edges: number;
+  indexedAt?: string;
+  state: 'idle' | 'indexing' | 'error';
+  error?: string;
+  /** Control mode: key files are NOT injected (to compare runs). */
+  control: boolean;
+}
+
+export interface CodeGraphGroupStats {
+  runs: number;
+  exploreBeforeEdit: number;
+  toolTotal: number;
+  graphToolCalls: number;
+  inputTokens: number;
+}
+
+export interface CodeGraphStats {
+  withGraph: CodeGraphGroupStats;
+  withoutGraph: CodeGraphGroupStats;
 }
 
 export type LibraryScope = 'global' | 'profile' | 'repo';
