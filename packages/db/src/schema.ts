@@ -153,6 +153,10 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE tasks ADD COLUMN base_branch TEXT;
   `,
+  // 14 · Plan 5 Fase 16: reusable rule slugs explicitly attached to a task.
+  `
+  ALTER TABLE tasks ADD COLUMN rule_slugs TEXT;
+  `,
 ];
 
 /** Created separately: vec0 needs the sqlite-vec extension loaded. */

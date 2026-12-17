@@ -75,6 +75,8 @@ export interface Task {
   model: ModelRef;
   tokens: number;
   workflowSlug?: string;
+  /** Slugs of ReusableRule explicitly attached to this task (Plan 5, Fase 16). */
+  ruleSlugs?: string[];
   /** true = model chosen by hand; the router never changes it (SPEC §7.3). */
   manual?: boolean;
   /** Why the classifier picked this level (SPEC §7.1). */
@@ -607,6 +609,42 @@ export interface Snapshot {
   arenas?: ArenaView[];
   /** Pending live command approval prompts (Plan 4, Fase 11.1). */
   pendingPermissions?: PermissionRequest[];
+  /** Reusable rules & prompts library (Plan 5, Fase 16). */
+  rules?: ReusableRule[];
+  prompts?: ReusablePrompt[];
+}
+
+export type LibraryScope = 'global' | 'profile' | 'repo';
+
+export interface ReusableRule {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string;
+  body: string;
+  scope: LibraryScope;
+  /** Empty string for global, profileId for profile, resolved repo path for repo. */
+  scopeId: string;
+  autoApply: boolean;
+  /** Optional role filter (e.g. ['implementer', 'reviewer']). Empty = applies to all roles. */
+  roles: string[];
+  tags: string[];
+  updatedAt: string;
+}
+
+export interface ReusablePrompt {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string;
+  body: string;
+  scope: LibraryScope;
+  scopeId: string;
+  /** Slugs of ReusableRule linked to this prompt (N:M). */
+  ruleSlugs: string[];
+  tags: string[];
+  usageCount: number;
+  updatedAt: string;
 }
 
 /** One of Hub IA's worktrees, for the Worktrees screen (ADR-0016). */

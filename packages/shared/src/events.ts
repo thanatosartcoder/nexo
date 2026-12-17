@@ -30,6 +30,8 @@ import type {
   QuotaForecast,
   QuotaWindow,
   RepoRef,
+  ReusablePrompt,
+  ReusableRule,
   Role,
   Run,
   Snapshot,
@@ -119,6 +121,7 @@ export type HubEvent =
   | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string }
   | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string }
   | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; message: string; url?: string }
+  | { t: 'library.updated'; rules: ReusableRule[]; prompts: ReusablePrompt[] }
   /** Non-error information for a toast (budget alerts, automatic triggers). */
   | { t: 'notice'; message: string; tone: 'info' | 'warn' }
   | { t: 'error'; message: string };
@@ -129,14 +132,14 @@ export type HubCommand =
   | { c: 'switch.confirm'; taskId: string }
   | { c: 'switch.cancel'; taskId: string }
   | { c: 'switch.undo'; taskId: string }
-  | { c: 'task.create'; title: string; description?: string; model?: string; baseBranch?: string; repoPath?: string }
+  | { c: 'task.create'; title: string; description?: string; model?: string; baseBranch?: string; repoPath?: string; ruleSlugs?: string[] }
   | { c: 'run.start'; taskId: string; model?: string; prompt?: string; /** Start from this similar task's handoff. */ reuseFrom?: string }
   | { c: 'task.similar'; taskId: string }
   | { c: 'report.get'; days?: 7 | 30 }
   /** Run the task by itself when its model has quota again (or stop waiting). */
   | { c: 'run.queue'; taskId: string; queued: boolean }
   /** Kanban moves, title/description/baseBranch edits and manual model choice; model null = back to the router. */
-  | { c: 'task.update'; taskId: string; status?: Task['status']; model?: string | null; title?: string; description?: string | null; baseBranch?: string | null }
+  | { c: 'task.update'; taskId: string; status?: Task['status']; model?: string | null; title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null }
   | { c: 'settings.update'; patch: Partial<HubSettings> }
   | { c: 'price.update'; price: ModelPrice }
   | { c: 'run.cancel'; runId: string }
@@ -229,6 +232,15 @@ export type HubCommand =
   | { c: 'pr.checkoutTask'; number: number }
   | { c: 'pr.fixCi'; number: number; runId?: string; checkName?: string; logExcerpt?: string }
   | { c: 'pr.addressReview'; number: number; commentIds?: number[] }
+  /** Reusable prompts & rules library (Plan 5, Fase 16). */
+  | { c: 'library.list' }
+  | { c: 'library.seedDefaults' }
+  | { c: 'rule.save'; rule: Omit<ReusableRule, 'id' | 'updatedAt'> & { id?: string } }
+  | { c: 'rule.delete'; id: string }
+  | { c: 'rule.toggleAutoApply'; id: string; autoApply: boolean }
+  | { c: 'prompt.save'; prompt: Omit<ReusablePrompt, 'id' | 'usageCount' | 'updatedAt'> & { id?: string } }
+  | { c: 'prompt.delete'; id: string }
+  | { c: 'prompt.markUsed'; id: string }
   /** Dev only: pretend a provider's 5 h quota reached pct. */
   | { c: 'dev.simulateQuota'; provider: 'claude' | 'gemini'; pct: number };
 
