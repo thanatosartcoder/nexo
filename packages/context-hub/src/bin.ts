@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { openDb } from '@hub/db';
 import { LocalEmbedder } from './embedder';
 import { Memory } from './memory';
+import { CodeIndex } from './code-index';
 import { createContextHubServer } from './server';
 import { ContextStore } from './store';
 
@@ -26,6 +27,6 @@ const server = createContextHubServer(store, memory, {
   runId: process.env.HUB_RUN_ID || undefined,
   workflowRunId: process.env.HUB_WORKFLOW_RUN_ID || undefined,
   prReview: process.env.HUB_PR_REVIEW === '1',
-});
+}, new CodeIndex(db));
 
 await server.connect(new StdioServerTransport());

@@ -7,6 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { openDb } from '@hub/db';
 import { HashEmbedder } from './embedder';
 import { Memory, ftsQuery } from './memory';
+import { CodeIndex } from './code-index';
 import { createContextHubServer } from './server';
 import { ContextStore, buildHandoffPrompt } from './store';
 import { syncInstructionFiles } from './sync';
@@ -155,5 +156,62 @@ describe('syncInstructionFiles', () => {
     expect(r[1]?.body).toContain('nota a mano');
     expect(readFileSync(join(repo, 'CLAUDE.md'), 'utf8')).toMatch(/hash:[0-9a-f]{12} -->\nv2\n$/);
     expect(syncInstructionFiles(repo)[0]?.status).toBe('unchanged');
+  });
+});
+
+
+describe('MCP code graph tools', () => {
+  async function connect(withTaskModule: boolean) {
+    const { store, memory, db } = setup();
+    const ins = db.prepare(
+      `INSERT INTO code_files (path, path_terms, module, loc, churn30d, is_entry, is_test, doc, symbols, symbol_terms, stamp, indexed_at)
+       VALUES (?, ?, ?, 10, 0, 0, 0, ?, ?, ?, '1:1', 'now')`,
+    );
+    ins.run('src/pagos/calc.ts', 'src pagos calc ts', 'pagos', 'Totals for payments', 'total', 'total');
+    ins.run('src/pagos/index.ts', 'src pagos index ts', 'pagos', null, 'pay', 'pay');
+    ins.run('src/reportes/index.ts', 'src reportes index ts', 'reportes', null, 'fmt', 'fmt');
+    db.prepare(`INSERT INTO code_edges (from_path, to_path, weight) VALUES ('src/pagos/index.ts', 'src/pagos/calc.ts', 1)`).run();
+    if (withTaskModule) db.prepare(`INSERT INTO tasks (id, project_id, title, status, module, created_at, updated_at) VALUES ('task-env', 'p', 'x', 'todo', 'pagos', 'now', 'now')`).run();
+    const server = createContextHubServer(store, memory, { taskId: 'task-env' }, new CodeIndex(db));
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(a);
+    const c = new Client({ name: 'test', version: '0' });
+    await c.connect(b);
+    return async (name: string, args: Record<string, unknown> = {}) =>
+      ((await c.callTool({ name, arguments: args })) as { content: { text: string }[] }).content[0]!.text;
+  }
+
+  it('key_files defaults to the building of the task', async () => {
+    const call = await connect(true);
+    const out = await call('key_files');
+    expect(out.split('\n')[0]).toBe('Archivos clave de «pagos»:');
+    expect(out).toContain('src/pagos/calc.ts · total · Totals for payments');
+    expect(out).not.toContain('src/reportes');
+  });
+
+  it('key_files without a task building ranks the whole repo', async () => {
+    const call = await connect(false);
+    expect((await call('key_files')).split('\n')[0]).toBe('Archivos clave del repositorio:');
+  });
+
+  it('find_files and related_files answer in compact lines', async () => {
+    const call = await connect(true);
+    expect(await call('find_files', { query: 'payments' })).toContain('src/pagos/calc.ts');
+    expect(await call('find_files', { query: 'zzz' })).toBe('Sin resultados para «zzz».');
+    const rel = await call('related_files', { path: 'src/pagos/index.ts' });
+    expect(rel).toContain('Importa:\n- src/pagos/calc.ts (pagos)');
+    expect(rel).toContain('Lo importan:\n- (ninguno)');
+    expect(await call('related_files', { path: 'x.ts' })).toBe('«x.ts» no está en el índice de código.');
+  });
+
+  it('says the index is not ready when it is empty', async () => {
+    const { store, memory, db } = setup();
+    const server = createContextHubServer(store, memory, {}, new CodeIndex(db));
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(a);
+    const c = new Client({ name: 'test', version: '0' });
+    await c.connect(b);
+    const r = (await c.callTool({ name: 'find_files', arguments: { query: 'x' } })) as { content: { text: string }[] };
+    expect(r.content[0]!.text).toBe('Índice de código no disponible todavía; usa grep/glob.');
   });
 });
