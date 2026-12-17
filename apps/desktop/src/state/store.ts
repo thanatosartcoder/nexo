@@ -46,6 +46,8 @@ import type {
   ThemeId,
   WorkflowView,
   WorkspaceProfile,
+  CodeGraphStats,
+  CodeIndexStatus,
 } from '@hub/shared';
 
 /** Max output chunks kept per run in memory (the core keeps the full log). */
@@ -178,6 +180,8 @@ interface HubState {
   rules: ReusableRule[];
   prompts: ReusablePrompt[];
   contextTab: ContextTab;
+  codeIndex?: CodeIndexStatus;
+  codeGraphStats?: CodeGraphStats;
   /** Rule or prompt to select when opening its tab (⌘K, "Nueva regla"). */
   selectedLibraryId?: string;
   setContextTab: (tab: ContextTab, selectedId?: string) => void;
@@ -479,6 +483,7 @@ export const useHub = create<HubState>((set, get) => ({
           workflows: s.workflows ?? [],
           rules: s.rules ?? [],
           prompts: s.prompts ?? [],
+          codeIndex: s.codeIndex,
           selectedModule: switchedRepo ? s.workflow?.module : (get().selectedModule ?? s.workflow?.module),
           // A new snapshot may come from another project: drop stale UI state.
           openTaskId: s.tasks.some((t) => t.id === get().openTaskId) ? get().openTaskId : undefined,
@@ -610,6 +615,12 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'workspace.profiles':
         set({ profiles: e.profiles, repos: e.repos });
+        break;
+      case 'codeIndex.updated':
+        set({ codeIndex: e.status });
+        break;
+      case 'codeGraph.stats':
+        set({ codeGraphStats: e.stats });
         break;
       case 'library.updated':
         set({ rules: e.rules, prompts: e.prompts });
