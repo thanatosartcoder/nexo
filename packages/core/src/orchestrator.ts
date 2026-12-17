@@ -49,6 +49,7 @@ import { PrPanelService, hasRunningChecks, type GhProbe } from './pr-panel';
 import { TriggerWatcher } from './triggers';
 import { detectTestCommand, runProjectTests } from './tests-runner';
 import { CityService } from './city';
+import { CodeIndexService } from './code-index-service';
 import { Game } from './game';
 import { findSimilarWork, reusePrompt } from './similar';
 import { importDocuments, listDocCandidates, listMemoryEntries, searchMemoryEntries } from './memory-explorer';
@@ -169,6 +170,7 @@ export class Orchestrator {
   private readonly projectId: string;
   private catalog = new Map<string, ModelRef>();
   readonly city: CityService;
+  readonly codeIndex: CodeIndexService;
   readonly game: Game;
   readonly arenas: Arenas;
   readonly pullRequests: PullRequestWatcher;
@@ -251,6 +253,11 @@ export class Orchestrator {
       }
       this.game.check();
     });
+    this.codeIndex = new CodeIndexService(cfg.db, cfg.repoPath, (status) => this.emit({ t: 'codeIndex.updated', status }));
+    this.city.onComputed = () =>
+      this.codeIndex
+        .sync({ files: this.city.lastFiles, churn: this.city.churn, roots: this.city.roots, moduleFor: (p) => this.city.moduleFor(p) })
+        .then(() => undefined);
     this.game = new Game(cfg.db, {
       emit: (e) => this.emit(e),
       savedFlows: () => this.library.entries().filter((f) => f.source === 'saved' && !f.error).length,
@@ -553,6 +560,14 @@ export class Orchestrator {
         case 'prompt.delete':
         case 'prompt.markUsed':
           this.handleLibrary(cmd);
+          break;
+        case 'codeGraph.reindex':
+          this.cfg.db.prepare('DELETE FROM code_edges').run();
+          this.cfg.db.prepare('DELETE FROM code_files').run();
+          await this.refreshCity();
+          break;
+        case 'codeGraph.setControl':
+          this.codeIndex.setControl(cmd.enabled);
           break;
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
@@ -867,6 +882,7 @@ export class Orchestrator {
       workflow: this.workflows.views().find((w) => w.status === 'running' || w.status === 'paused'),
       rules: this.promptLibrary?.listRules() ?? [],
       prompts: this.promptLibrary?.listPrompts() ?? [],
+      codeIndex: this.codeIndex.status(),
     };
   }
 
