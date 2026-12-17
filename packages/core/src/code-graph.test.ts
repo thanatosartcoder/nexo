@@ -73,4 +73,17 @@ describe('Code graph: injection and metrics', () => {
     await orch.handle({ c: 'codeGraph.stats' });
     expect(events.findLast((e) => e.t === 'codeGraph.stats')).toMatchObject({ stats: { withoutGraph: { runs: 1 } } });
   });
+
+  it('records a NULL module and no injection for a task without a building; stats ignore it', async () => {
+    const { orch, events, captured, db } = await setup();
+    await orch.handle({ c: 'task.create', title: 'Pensar', description: 'Sin rutas' });
+    const task = orch.snapshot().tasks[0]!;
+    expect(task.module).toBe('—');
+    await orch.handle({ c: 'run.start', taskId: task.id });
+    await orch.idle();
+    expect(captured[0]!.systemAppend).not.toContain('## Archivos clave');
+    expect(db.prepare('SELECT graph_injected, module FROM run_metrics').get()).toEqual({ graph_injected: 0, module: null });
+    await orch.handle({ c: 'codeGraph.stats' });
+    expect(events.findLast((e) => e.t === 'codeGraph.stats')).toMatchObject({ stats: { withGraph: { runs: 0 }, withoutGraph: { runs: 0 } } });
+  });
 });

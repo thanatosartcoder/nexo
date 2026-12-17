@@ -156,6 +156,8 @@ interface ActiveRun {
   module?: string;
   lastFile?: string;
   metrics?: RunMetricsTracker;
+  /** Building of the task at start; run_metrics must not follow later edits. */
+  metricsModule?: string;
   finished: Promise<void>;
 }
 
@@ -1092,6 +1094,7 @@ export class Orchestrator {
     const baseSystem = step ? `${AGENT_GUIDE}\n\n${step.system}${prGuide}` : AGENT_GUIDE;
     const rulesBlock = this.activeRulesBlock(row, step, opts.role);
     const graphBlock = prReview ? undefined : this.codeIndex.blockFor(row.module ?? undefined, taskId);
+    entry.metricsModule = row.module ?? undefined;
     entry.metrics = new RunMetricsTracker({ graphInjected: !!graphBlock, graphFiles: graphBlock?.count ?? 0 });
     const liveAllowed = [...new Set([...(this.routing.settings().allowedCommands ?? []), ...inherited])];
     entry.finished = this.consume(entry, {
@@ -1349,7 +1352,7 @@ export class Orchestrator {
     this.repo.finishRun(run.id, status, summary, error);
     if (entry.metrics) {
       try {
-        writeRunMetrics(this.cfg.db, { id: run.id, taskId: run.taskId, module: entry.module ?? this.repo.taskRow(run.taskId)?.module ?? undefined, status }, entry.metrics);
+        writeRunMetrics(this.cfg.db, { id: run.id, taskId: run.taskId, module: entry.metricsModule, status }, entry.metrics);
       } catch (err) {
         console.warn(`[run-metrics] ${err instanceof Error ? err.message : String(err)}`);
       }
