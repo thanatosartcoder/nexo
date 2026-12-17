@@ -84,6 +84,7 @@ import {
 import { WorkflowEngine, type StepContext } from './workflow-engine';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
+import { inferTaskModule } from './task-module';
 
 export interface OrchestratorConfig {
   repoPath: string;
@@ -521,7 +522,7 @@ export class Orchestrator {
           this.emit({ t: 'snapshot', snapshot: this.snapshot() });
           break;
         case 'task.create':
-          this.createTask(cmd.title, cmd.description, cmd.model, { baseBranch: cmd.baseBranch, ruleSlugs: cmd.ruleSlugs });
+          this.createTask(cmd.title, cmd.description, cmd.model, { baseBranch: cmd.baseBranch, ruleSlugs: cmd.ruleSlugs, module: cmd.module });
           break;
         case 'run.start':
           await this.startRun(cmd.taskId, { model: cmd.model, prompt: cmd.prompt ?? (cmd.reuseFrom ? this.reusePromptFor(cmd.taskId, cmd.reuseFrom) : undefined) });
@@ -943,13 +944,15 @@ export class Orchestrator {
    * New task: heuristic level and route right away, then (in the background)
    * the cheap-LLM classifier refines the level and re-routes (SPEC §7.1).
    */
-  createTask(title: string, description?: string, model?: string, opts: { skipTriggers?: boolean; baseBranch?: string; ruleSlugs?: string[] } = {}) {
+  createTask(title: string, description?: string, model?: string, opts: { skipTriggers?: boolean; baseBranch?: string; ruleSlugs?: string[]; module?: string } = {}) {
     const id = newId('task');
     const h = this.routing.heuristic(title, description, this.moduleNames());
     const chosen = model ?? this.routing.route(h.level, { estimatedTokens: h.estimatedTokens })?.model ?? this.defaultModel().model;
     const baseBranch = opts.baseBranch?.trim() || undefined;
     this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model, ruleSlugs: opts.ruleSlugs });
     this.repo.updateTask(id, { level: h.level, reasons: h.reasons, estimatedTokens: h.estimatedTokens });
+    const module = opts.module?.trim() || inferTaskModule([title, description].filter(Boolean).join('\n'), this.moduleNames(), (p) => this.city.moduleFor(p));
+    if (module) this.repo.updateTask(id, { module });
     const task = this.repo.task(id)!;
     this.emit({ t: 'task.created', task });
     if (opts.skipTriggers || model) this.noTriggers.add(id);

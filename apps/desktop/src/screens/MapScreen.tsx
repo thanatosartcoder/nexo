@@ -366,7 +366,7 @@ function BuildingCard() {
                 if (!title) return;
                 const scopeLabel = [...cityScope, b.module].join('/');
                 const desc = b.paths?.length ? `Módulo: ${scopeLabel}\nRutas: ${b.paths.join(', ')}` : `Módulo: ${scopeLabel}`;
-                send({ c: 'task.create', title, description: desc });
+                send({ c: 'task.create', title, description: desc, module: cityScope[0] ?? b.module });
                 setQuickTask('');
               }}
             >
