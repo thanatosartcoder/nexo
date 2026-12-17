@@ -39,6 +39,8 @@ import type {
   PlayerState,
   QuotaWindow,
   RepoRef,
+  ReusablePrompt,
+  ReusableRule,
   Run,
   Task,
   ThemeId,
@@ -48,6 +50,8 @@ import type {
 
 /** Max output chunks kept per run in memory (the core keeps the full log). */
 const OUTPUT_CAP = 4000;
+
+export type ContextTab = 'memory' | 'prompts' | 'rules';
 
 export type Section =
   | 'tasks'
@@ -170,6 +174,13 @@ interface HubState {
   similar: Record<string, SimilarWork[]>;
   report?: WeeklyReport;
   memoryEntries: MemoryEntry[];
+  /** Reusable prompts & rules library (Plan 5, Fase 16). */
+  rules: ReusableRule[];
+  prompts: ReusablePrompt[];
+  contextTab: ContextTab;
+  /** Rule or prompt to select when opening its tab (⌘K, "Nueva regla"). */
+  selectedLibraryId?: string;
+  setContextTab: (tab: ContextTab, selectedId?: string) => void;
   contextMd: string;
   docCandidates?: DocCandidate[];
   memoryFilterModule?: string;
@@ -338,6 +349,10 @@ export const useHub = create<HubState>((set, get) => ({
   section: 'map',
   similar: {},
   memoryEntries: [],
+  rules: [],
+  prompts: [],
+  contextTab: 'memory',
+  setContextTab: (contextTab, selectedLibraryId) => set({ contextTab, selectedLibraryId }),
   contextMd: '',
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
@@ -462,6 +477,8 @@ export const useHub = create<HubState>((set, get) => ({
           forecasts: s.forecasts ?? [],
           flows: s.flows ?? [],
           workflows: s.workflows ?? [],
+          rules: s.rules ?? [],
+          prompts: s.prompts ?? [],
           selectedModule: switchedRepo ? s.workflow?.module : (get().selectedModule ?? s.workflow?.module),
           // A new snapshot may come from another project: drop stale UI state.
           openTaskId: s.tasks.some((t) => t.id === get().openTaskId) ? get().openTaskId : undefined,
@@ -593,6 +610,9 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'workspace.profiles':
         set({ profiles: e.profiles, repos: e.repos });
+        break;
+      case 'library.updated':
+        set({ rules: e.rules, prompts: e.prompts });
         break;
       case 'task.diff':
         set({ diffs: { ...get().diffs, [e.diff.taskId]: e.diff } });

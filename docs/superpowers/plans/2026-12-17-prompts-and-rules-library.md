@@ -865,7 +865,7 @@ git commit -m "feat(core): add PromptLibrary service and wire prompt/rule resolu
   - Lazy UI views `RulesTab` & `PromptsTab` mounted inside `ContextScreen`.
   - `CommandPalette` searches and opens/copies prompts and rules.
 
-- [ ] **Step 1: Extend Zustand store (`apps/desktop/src/state/store.ts`)**
+- [x] **Step 1: Extend Zustand store (`apps/desktop/src/state/store.ts`)**
 
 Add to `HubState`:
 ```ts
@@ -882,7 +882,7 @@ In `applyEvent`:
 - `case 'library.updated'`: set `rules: e.rules`, `prompts: e.prompts`.
 In `setContextTab(tab, selectedId)`: sets `contextTab: tab`, `selectedLibraryId: selectedId`.
 
-- [ ] **Step 2: Create `apps/desktop/src/components/RulesTab.tsx`**
+- [x] **Step 2: Create `apps/desktop/src/components/RulesTab.tsx`**
 
 Implement a clean 2-column layout matching `ContextScreen`:
 - Left column (`w-[340px]`):
@@ -894,7 +894,7 @@ Implement a clean 2-column layout matching `ContextScreen`:
   - Form for creating/editing: Título, Slug (auto-derived until manually edited), Alcance (`global` | `profile` | `repo`, with profile dropdown when `profile`), Descripción, Roles opcionales (chips toggle over `ROLES` excluding `approval`), Etiquetas (comma-separated), Switch `Auto-aplicar en este alcance`, and Markdown body with `Editar` / `Vista previa` tabs using `<MarkdownView />`.
   - Footer actions: `Guardar regla`, `Copiar Markdown`, `Eliminar` (with confirmation if used by `N > 0` prompts).
 
-- [ ] **Step 3: Create `apps/desktop/src/components/PromptsTab.tsx`**
+- [x] **Step 3: Create `apps/desktop/src/components/PromptsTab.tsx`**
 
 Implement a clean 2-column layout matching `RulesTab`:
 - Left column (`w-[340px]`):
@@ -908,7 +908,7 @@ Implement a clean 2-column layout matching `RulesTab`:
   - Markdown body editor with `Editar` / `Vista previa` tabs using `<MarkdownView />`.
   - Footer actions: `Guardar prompt`, `Copiar Markdown`, `Eliminar`.
 
-- [ ] **Step 4: Add segmented tabs to `apps/desktop/src/screens/ContextScreen.tsx` and wire `CommandPalette.tsx`**
+- [x] **Step 4: Add segmented tabs to `apps/desktop/src/screens/ContextScreen.tsx` and wire `CommandPalette.tsx`**
 
 - In `ContextScreen.tsx`:
   - Lazy-load `PromptsTab` and `RulesTab` with `React.lazy(...)`.
@@ -917,12 +917,12 @@ Implement a clean 2-column layout matching `RulesTab`:
 - In `CommandPalette.tsx`:
   - Add search groups for **Prompts** (click → copies Markdown or opens in Context Hub → Prompts) and **Reglas** (click → switches to `context` section + `rules` tab with that rule selected).
 
-- [ ] **Step 5: Verify desktop build and typecheck**
+- [x] **Step 5: Verify desktop build and typecheck**
 
 Run: `pnpm --filter @hub/desktop typecheck && pnpm --filter @hub/desktop build`
 Expected: PASS; `PromptsTab-*.js` and `RulesTab-*.js` emitted as separate lazy chunks; `index-*.js <= 450 kB`.
 
-- [ ] **Step 6: Commit Task 4**
+- [x] **Step 6: Commit Task 4**
 
 ```bash
 git add apps/desktop/src/state/store.ts apps/desktop/src/components/RulesTab.tsx apps/desktop/src/components/PromptsTab.tsx apps/desktop/src/screens/ContextScreen.tsx apps/desktop/src/components/CommandPalette.tsx

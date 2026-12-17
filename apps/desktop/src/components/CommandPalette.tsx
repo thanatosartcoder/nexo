@@ -11,6 +11,8 @@ import {
   LayoutGrid,
   ListTodo,
   Map as MapIcon,
+  MessageSquareText,
+  ScrollText,
   Pause,
   Play,
   Plus,
@@ -30,7 +32,7 @@ import { cx } from './primitives';
 
 interface PaletteItem {
   id: string;
-  group: 'Recientes' | 'Acciones' | 'Secciones' | 'Tareas' | 'Flujos' | 'Worktrees' | 'Pull Requests';
+  group: 'Recientes' | 'Acciones' | 'Secciones' | 'Tareas' | 'Flujos' | 'Prompts' | 'Reglas' | 'Worktrees' | 'Pull Requests';
   title: string;
   subtitle?: string;
   keywords?: string;
@@ -66,7 +68,7 @@ const SECTIONS: { id: Section; label: string; keywords: string; icon: LucideIcon
   { id: 'tasks', label: 'Tareas (Kanban)', keywords: 'kanban tablero cola', icon: ListTodo },
   { id: 'canvas', label: 'Canvas de agentes', keywords: 'pipeline nodos flujo vivo', icon: Workflow },
   { id: 'workflows', label: 'Flujos de trabajo', keywords: 'yaml plantillas disparadores', icon: Route },
-  { id: 'context', label: 'Context Hub', keywords: 'memoria decisiones traspasos notas documentos', icon: BrainCircuit },
+  { id: 'context', label: 'Context Hub', keywords: 'memoria decisiones traspasos notas documentos prompts reglas', icon: BrainCircuit },
   { id: 'worktrees', label: 'Worktrees', keywords: 'git ramas limpiar', icon: FolderGit2 },
   { id: 'prs', label: 'PRs y CI (GitHub)', keywords: 'pull request pr github ci checks review merge', icon: GitPullRequest },
   { id: 'quotas', label: 'Cuotas y ahorro', keywords: 'uso informe semanal', icon: Gauge },
@@ -93,6 +95,9 @@ export function CommandPalette() {
   const selectPr = useHub((s) => s.selectPr);
   const openTaskId = useHub((s) => s.openTaskId);
   const runs = useHub((s) => s.runs);
+  const prompts = useHub((s) => s.prompts);
+  const rules = useHub((s) => s.rules);
+  const setContextTab = useHub((s) => s.setContextTab);
 
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -297,6 +302,36 @@ export function CommandPalette() {
       });
     }
 
+    for (const p of prompts) {
+      items.push({
+        id: `prompt:${p.id}`,
+        group: 'Prompts',
+        title: p.title,
+        subtitle: `/${p.slug}${p.description ? ` · ${p.description}` : ''}`,
+        keywords: `prompt plantilla ${p.slug} ${p.tags.join(' ')}`,
+        icon: MessageSquareText,
+        run: () => {
+          setContextTab('prompts', p.id);
+          setSection('context');
+        },
+      });
+    }
+
+    for (const r of rules) {
+      items.push({
+        id: `rule:${r.id}`,
+        group: 'Reglas',
+        title: r.title,
+        subtitle: `/${r.slug}${r.autoApply ? ' · auto-aplicada' : ''}`,
+        keywords: `regla norma ${r.slug} ${r.tags.join(' ')}`,
+        icon: ScrollText,
+        run: () => {
+          setContextTab('rules', r.id);
+          setSection('context');
+        },
+      });
+    }
+
     for (const w of worktrees ?? []) {
       items.push({
         id: `wt:${w.key}`,
@@ -328,7 +363,7 @@ export function CommandPalette() {
     }
 
     return items;
-  }, [live, openTaskObj, openWf, activeWorkflows, activeRuns, flows, tasks, worktrees, prs, send, setSection, openTask, openDiff, openDoctor, setDraft, selectPr]);
+  }, [live, openTaskObj, openWf, activeWorkflows, activeRuns, flows, tasks, prompts, rules, worktrees, prs, send, setSection, setContextTab, openTask, openDiff, openDoctor, setDraft, selectPr]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
