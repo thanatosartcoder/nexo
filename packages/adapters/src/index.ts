@@ -4,4 +4,5 @@ export { AntigravityAdapter, agyModelId, decidePermission, type AntigravityOptio
 export { parseAgyUsage } from './antigravity/usage';
 export { OpenCodeAdapter, decideOpencode, parseOpencodeModels, type OpenCodeOptions } from './opencode/adapter';
 export { spawnLines, probe } from './process';
-export { DEFAULT_ALLOWED_COMMANDS, claudeBashRules, commandVerdict, suggestCommandPrefix } from './commands';
+export { DEFAULT_ALLOWED_COMMANDS, claudeBashRules, commandVerdict, suggestCommandPrefix, type CommandVerdict } from './commands';
+export { RUN_CANCELLED } from './agent-text';

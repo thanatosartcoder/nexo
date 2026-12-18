@@ -97,6 +97,7 @@ describe('parseFlowYaml', () => {
       expect(r.warnings).toEqual([
         {
           path: 'pasos[4].modelo',
+          pathKeys: ['steps', 3, 'model'],
           message: 'model not available: gemini-4-argon',
           msg: { code: 'flow.issue.modelUnavailable', params: { model: 'gemini-4-argon' }, message: 'model not available: gemini-4-argon' },
         },

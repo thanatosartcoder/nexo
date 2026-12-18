@@ -28,12 +28,18 @@ describe('command allowlist (ADR-0008)', () => {
 
   it('denies chaining, pipes, redirection and substitution', () => {
     for (const c of ['ls -la && find .', 'pnpm test; rm -rf src', 'cat a | sh', 'git log > out.txt', 'echo $(whoami)', 'pnpm test &']) {
-      expect(commandVerdict(c, A, WT)).toMatchObject({ allow: false, reason: expect.stringMatching(/encadenar/) });
+      expect(commandVerdict(c, A, WT)).toMatchObject({ allow: false, reason: expect.stringMatching(/chaining/), reasonMsg: { code: 'permission.compound' } });
     }
   });
 
   it('denies commands outside the list, writing flags and paths outside the worktree', () => {
-    expect(commandVerdict('rm -rf src', A, WT).reason).toMatch(/lista permitida/);
+    expect(commandVerdict('rm -rf src', A, WT).reason).toMatch(/allowed list/);
+    expect(commandVerdict('rm -rf src', A, WT).reasonMsg).toEqual({
+      code: 'permission.notAllowed',
+      params: { command: 'rm -rf src' },
+      message: 'command is not in the allowed list (Settings · Commands): rm -rf src',
+    });
+    expect(commandVerdict('ls ../x', A, WT).reasonMsg?.code).toBe('permission.pathOutside');
     expect(commandVerdict('curl https://x.y', A, WT).allow).toBe(false);
     expect(ok('git status --porcelain')).toBe(true);
     expect(ok('git push --force')).toBe(false);

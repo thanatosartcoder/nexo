@@ -27,6 +27,11 @@ export const AGENT = {
   handoffFallback: (tail?: string): string => (tail ? `Last lines of the previous agent:\n${tail}` : 'Run produced no output'),
   handoffPending: (title: string): string => `Complete: ${title}`,
 
+  /** Run error when the agent reported the step as failed without a reason. */
+  stepFailedFallback: 'The step reported a failure.',
+  /** Run error when the project's test command failed after the step. */
+  projectTestsFailed: 'The project tests failed.',
+
   autoSwitchNote: (from: string): string => `Automatic provider switch: ${from} ran out of quota. Continue the task.`,
   undoSwitchNote: 'The user undid the provider switch: you continue the task.',
 

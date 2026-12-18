@@ -11,6 +11,13 @@ describe('formatMessage', () => {
   it('keeps unknown placeholders untouched', () => {
     expect(formatMessage('Hi {who}', {})).toBe('Hi {who}');
   });
+  it('picks select branches by value, falling back to other', () => {
+    const tpl = '{window, select, 5h {Session} other {Week}} · {service, select, jira {Jira} linear {Linear} other {?}}';
+    expect(formatMessage(tpl, { window: '5h', service: 'linear' })).toBe('Session · Linear');
+    expect(formatMessage(tpl, { window: '7d', service: 'jira' })).toBe('Week · Jira');
+    expect(formatMessage('{x, select, a {A {y}} other {O}}', { x: 'a', y: 'z' })).toBe('A z');
+    expect(formatMessage('{x, select, a {A} other {O}}', {})).toBe('{x, select, a {A} other {O}}');
+  });
   it('picks plural branches with Intl.PluralRules', () => {
     const tpl = '{n, plural, one {# archivo} other {# archivos}}';
     expect(formatMessage(tpl, { n: 1 }, 'es')).toBe('1 archivo');

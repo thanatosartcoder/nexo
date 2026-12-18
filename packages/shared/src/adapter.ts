@@ -1,3 +1,4 @@
+import type { Msg } from './messages';
 import type { Provider } from './types';
 
 /** 'antigravity' replaces 'gemini-cli' for individual Google plans (antigravity/NOTES.md). */
@@ -12,7 +13,9 @@ export interface ModelInfo {
 
 export interface CommandApprovalRequest {
   command: string;
+  /** English (agents read it too); `reasonMsg` is its code for the permission prompt. */
   reason: string;
+  reasonMsg?: Msg;
   suggestedPrefix?: string;
   canAlwaysAllow: boolean;
 }

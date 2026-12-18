@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { newId, now, type HubDb } from '@hub/db';
 import { AGENT } from './agent-text';
 import type { Memory } from './memory';
+import { HubError, msg } from '@hub/shared';
 
 export interface Decision {
   id: string;
@@ -54,7 +55,7 @@ export class ContextStore {
   async updateDecision(id: string, title: string, rationale: string): Promise<boolean> {
     const cleanTitle = title.trim();
     const cleanBody = rationale.trim();
-    if (!cleanTitle || !cleanBody) throw new Error('La decisión necesita título y contenido.');
+    if (!cleanTitle || !cleanBody) throw new HubError(msg('memory.decisionNeedsContent'));
     const res = this.db.prepare('UPDATE decisions SET title = ?, rationale = ?, at = ? WHERE id = ?').run(cleanTitle, cleanBody, now(), id);
     if (res.changes === 0) return false;
     await this.memory.index('decision', id, `${cleanTitle}\n${cleanBody}`);
@@ -76,7 +77,7 @@ export class ContextStore {
   async saveNote(ref: string | undefined, title: string, body: string, module?: string): Promise<string> {
     const cleanTitle = title.trim();
     const cleanBody = body.trim();
-    if (!cleanTitle || !cleanBody) throw new Error('La nota necesita título y contenido.');
+    if (!cleanTitle || !cleanBody) throw new HubError(msg('memory.noteNeedsContent'));
     const id = ref?.trim() || newId('note');
     const header = module?.trim() ? `${cleanTitle} [modulo:${module.trim()}]` : cleanTitle;
     await this.memory.index('note', id, `${header}\n${cleanBody}`);

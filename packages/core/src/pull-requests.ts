@@ -3,6 +3,7 @@ import { msg, noticeEvent, toErrorMsg, type HubEvent } from '@hub/shared';
 import { probe } from '@hub/adapters';
 import type { LoadedFlow } from './flow-library';
 import { ensureTaskWorktree, fetchPullRequest } from './git';
+import { TASK_TEXT, type TaskLocale } from './task-text';
 
 /** What `gh pr list --json …` returns for each PR. */
 export interface GhPullRequest {
@@ -30,6 +31,8 @@ export interface PrHost {
   apply(taskId: string, slug: string): Promise<void>;
   setting(key: string): string | undefined;
   setSetting(key: string, value: string): void;
+  /** UI language for the tasks it creates (Fase 18). */
+  locale?(): TaskLocale;
 }
 
 /** The first flow whose pull_request trigger accepts this PR. */
@@ -43,16 +46,15 @@ export function flowForPr(flows: LoadedFlow[], pr: Pick<GhPullRequest, 'baseRefN
     });
 }
 
-export function prTaskDescription(pr: GhPullRequest, forkPoint?: string): string {
-  return [
-    `Pull request #${pr.number}${pr.author?.login ? ` de @${pr.author.login}` : ''}: ${pr.baseRefName} ← ${pr.headRefName}.`,
-    pr.url,
-    '',
-    'El worktree de esta tarea es el código del PR.',
-    forkPoint
-      ? `Sus cambios: \`git diff ${forkPoint.slice(0, 12)}\` (y \`git log ${forkPoint.slice(0, 12)}..HEAD\` para los commits).`
-      : `Compara con la rama ${pr.baseRefName} para ver sus cambios.`,
-  ].join('\n');
+export function prTaskDescription(pr: GhPullRequest, forkPoint?: string, locale: TaskLocale = 'es'): string {
+  return TASK_TEXT[locale].prDescription({
+    number: pr.number,
+    author: pr.author?.login,
+    base: pr.baseRefName,
+    head: pr.headRefName,
+    url: pr.url,
+    forkPoint,
+  });
 }
 
 /**
@@ -126,7 +128,7 @@ export class PullRequestWatcher {
   private async start(pr: GhPullRequest, entry: LoadedFlow): Promise<void> {
     try {
       const { head, forkPoint } = await fetchPullRequest(this.h.repoPath, pr);
-      const task = this.h.createTask(`PR #${pr.number}: ${pr.title}`, prTaskDescription(pr, forkPoint));
+      const task = this.h.createTask(`PR #${pr.number}: ${pr.title}`, prTaskDescription(pr, forkPoint, this.h.locale?.()));
       await ensureTaskWorktree(this.h.repoPath, task.id, head);
       this.remember(pr, task.id, entry.slug);
       this.h.emit(noticeEvent('info', msg('pr.flowApplied', { number: pr.number, flow: entry.flow.name })));

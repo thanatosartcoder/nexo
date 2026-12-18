@@ -3,6 +3,10 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import type { AdapterEvent, AdapterId, ModelInfo, Provider, ProviderAdapter, RunInput } from '@hub/shared';
 import { suggestCommandPrefix } from '../commands';
 import { AcpClient } from './client';
+import { msg, type Msg } from '@hub/shared';
+import { AGENT, RUN_CANCELLED } from '../agent-text';
+
+const NOT_IN_LIST = msg('permission.notInList');
 
 export type Json = Record<string, unknown>;
 
@@ -13,7 +17,7 @@ export interface ToolInfo {
   paths: string[];
 }
 
-export type Verdict = { allow: boolean; reason?: string; canAlwaysAllow?: boolean };
+export type Verdict = { allow: boolean; reason?: string; reasonMsg?: Msg; canAlwaysAllow?: boolean };
 
 interface Active {
   client: AcpClient;
@@ -23,9 +27,6 @@ interface Active {
 
 /** Agents end the turn when a permission is rejected; nudge them to go on (antigravity/NOTES.md). */
 const MAX_CONTINUATIONS = 2;
-const CONTINUE_PROMPT = (reasons: string[]) =>
-  `Hub IA bloqueó por política: ${reasons.join('; ')}. No lo intentes de nuevo ni lo rodees con otras herramientas. ` +
-  'Continúa la tarea original solo con las herramientas permitidas: leer y editar archivos dentro del worktree y el Context Hub.';
 export const QUOTA_RE = /quota|rate.?limit|resource.?exhausted|429|limit reached|límite|insufficient.?(credit|balance)/i;
 
 export function inside(root: string, p: string): boolean {
@@ -128,7 +129,7 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
   protected abstract toolLabel(tool: ToolInfo, rawInput: Json): string;
   /** Requests from the agent other than permissions (e.g. fs/write_text_file). */
   protected clientRequest(method: string, _params: Json): unknown {
-    throw new Error(`método no soportado: ${method}`);
+    throw new Error(`unsupported method: ${method}`);
   }
   /** After a run that was not cancelled (e.g. read the quota). */
   protected async afterRun(_input: RunInput): Promise<AdapterEvent[]> {
@@ -221,7 +222,8 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
           q.push({ type: 'text', chunk: `⏸ esperando tu aprobación para ejecutar: ${cmd}\n` });
           const decision = await input.approveCommand({
             command: cmd,
-            reason: verdict.reason ?? 'comando fuera de la lista permitida',
+            reason: verdict.reason ?? NOT_IN_LIST.message,
+            reasonMsg: verdict.reasonMsg ?? NOT_IN_LIST,
             suggestedPrefix,
             canAlwaysAllow: Boolean(verdict.canAlwaysAllow && suggestedPrefix),
           });
@@ -286,17 +288,17 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
           const stalled = res.stopReason === 'end_turn' && deniedSinceText.length > 0 && !active.cancelled;
           if (!stalled || turn >= MAX_CONTINUATIONS) break;
           q.push({ type: 'text', chunk: '↻ el agente se detuvo tras una acción bloqueada; Hub IA le pide continuar\n' });
-          text = CONTINUE_PROMPT(deniedSinceText);
+          text = AGENT.continueAfterBlock(deniedSinceText);
         }
         if (Object.keys(total).length) q.push({ ...usageEvent(total), ...(costUsd !== undefined ? { costUsd } : {}) });
 
         if (res.stopReason === 'cancelled' || active.cancelled) {
-          q.push({ type: 'error', message: 'Ejecución cancelada', retryable: false });
+          q.push({ type: 'error', message: RUN_CANCELLED, retryable: false });
           q.push({ type: 'done', ok: false });
         } else if (res.stopReason === 'end_turn') {
           q.push({ type: 'done', ok: true, summary: lastMessage.trim() || undefined });
         } else {
-          q.push({ type: 'error', message: `el agente se detuvo: ${res.stopReason ?? 'desconocido'}`, retryable: true });
+          q.push({ type: 'error', message: `the agent stopped: ${res.stopReason ?? 'unknown'}`, retryable: true });
           q.push({ type: 'done', ok: false });
         }
         // Skipped on cancel: a baton pass is waiting for this run to end.
@@ -304,7 +306,7 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
       } catch (err) {
         flushText(true);
         if (active.cancelled) {
-          q.push({ type: 'error', message: 'Ejecución cancelada', retryable: false });
+          q.push({ type: 'error', message: RUN_CANCELLED, retryable: false });
         } else {
           const message = (err instanceof Error ? err.message : String(err)) || client.stderrTail();
           q.push({ type: 'error', message, retryable: true, quotaExhausted: QUOTA_RE.test(message) || undefined });

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { ModelInfo, RunInput } from '@hub/shared';
 import { probe } from '../process';
 import { AcpAgentAdapter, inside, type Json, type ToolInfo, type Verdict } from '../acp/agent';
+import { AGENT } from '../agent-text';
 
 export interface OpenCodeOptions {
   /** Path to the official `opencode` binary (tests point this at fake-acp). */
@@ -58,15 +59,15 @@ export function decideOpencode(tool: ToolInfo, rawInput: Json, cwd: string, allo
   if (tool.kind === 'other' || !tool.kind) {
     // MCP tools arrive as "<server>_<tool>".
     if (title.startsWith('context-hub_')) return { allow: true };
-    return { allow: false, reason: `herramienta no permitida (${title})` };
+    return { allow: false, reason: AGENT.deny.tool(title) };
   }
   if (!['read', 'edit', 'delete', 'move', 'search'].includes(tool.kind)) {
-    return { allow: false, reason: `tipo de herramienta no permitido (${tool.kind})` };
+    return { allow: false, reason: AGENT.deny.toolKind(String(tool.kind)) };
   }
   // grep/glob without a path search the session directory: the worktree.
-  if (!tool.paths.length) return tool.kind === 'search' ? { allow: true } : { allow: false, reason: 'herramienta sin rutas declaradas' };
+  if (!tool.paths.length) return tool.kind === 'search' ? { allow: true } : { allow: false, reason: AGENT.deny.noPaths };
   const root = resolve(cwd);
-  return tool.paths.every((p) => inside(root, p)) ? { allow: true } : { allow: false, reason: 'ruta fuera del worktree de la tarea' };
+  return tool.paths.every((p) => inside(root, p)) ? { allow: true } : { allow: false, reason: AGENT.deny.outsideWorktree };
 }
 
 /**

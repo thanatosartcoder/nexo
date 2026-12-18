@@ -1,4 +1,4 @@
-import type { HubSettings, ModelRef, Provider, ProviderAdapter, QuotaForecast, QuotaWindow, UsageEvent } from '@hub/shared';
+import { msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type UsageEvent } from '@hub/shared';
 import {
   CLASSIFY_SCHEMA,
   DEFAULT_CRITICAL_MODULES,
@@ -96,8 +96,9 @@ export class Routing {
     const answer = await this.structured(prompt, CLASSIFY_SCHEMA, parseClassification);
     if (!answer) return { result: heuristic };
     const { value, usage, model } = answer;
-    // The LLM refines the level; the heuristic reasons stay visible when it gave none.
-    return { result: { ...value, reasons: value.reasons.length ? value.reasons : heuristic.reasons }, usage, model };
+    // The LLM refines the level; the heuristic reasons (coded) stay visible when it gave none.
+    const reasons = value.reasons.length ? { reasons: value.reasons } : { reasons: heuristic.reasons, reasonMsgs: heuristic.reasonMsgs };
+    return { result: { ...value, ...reasons }, usage, model };
   }
 
   /**
@@ -133,16 +134,16 @@ export class Routing {
     return !this.block(provider, opts);
   }
 
-  /** Why work can't use a provider now, and when that ends (a window reset), if known. */
-  block(provider: Provider, opts: { auto?: boolean } = {}): { reason: string; until?: string } | undefined {
-    if (!this.d.adapterFor(provider)) return { reason: 'no está instalado' };
+  /** Why work can't use a provider now (`quota.reason.*`), and when that ends (a window reset), if known. */
+  block(provider: Provider, opts: { auto?: boolean } = {}): { reason: Msg; until?: string } | undefined {
+    if (!this.d.adapterFor(provider)) return { reason: msg('quota.reason.notInstalled') };
     const h5 = this.window(provider, '5h');
     const d7 = this.window(provider, '7d');
-    if ((d7?.usedPct ?? 0) >= 100) return { reason: 'sin cuota semanal', until: d7?.resetsAt };
-    if ((h5?.usedPct ?? 0) >= this.settings().switchAtPct) return { reason: 'sin cuota de la sesión de 5 h', until: h5?.resetsAt };
+    if ((d7?.usedPct ?? 0) >= 100) return { reason: msg('quota.reason.weekly'), until: d7?.resetsAt };
+    if ((h5?.usedPct ?? 0) >= this.settings().switchAtPct) return { reason: msg('quota.reason.session'), until: h5?.resetsAt };
     const cap = opts.auto ? this.settings().autoBudgetPct?.[provider] : undefined;
     if (cap !== undefined && cap < 100 && (d7?.usedPct ?? 0) >= cap) {
-      return { reason: `llegó al presupuesto semanal para trabajo automático (${cap} %)`, until: d7?.resetsAt };
+      return { reason: msg('quota.reason.autoBudget', { cap }), until: d7?.resetsAt };
     }
     return undefined;
   }

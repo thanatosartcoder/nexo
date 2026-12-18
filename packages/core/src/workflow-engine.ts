@@ -1,7 +1,7 @@
 import { newId } from '@hub/db';
 import { AGENT } from './agent-text';
 import type { Handoff } from '@hub/context-hub';
-import { HubError, errorEvent, msg, noticeEvent, toErrorMsg, type HubEvent, type ModelRef, type Msg, type MsgParams, type Run, type WorkflowStepView, type WorkflowView } from '@hub/shared';
+import { HubError, errorEvent, msg, nestMsg, noticeEvent, toErrorMsg, type HubEvent, type ModelRef, type Msg, type MsgParams, type Run, type WorkflowStepView, type WorkflowView } from '@hub/shared';
 import {
   GENERATE_SCHEMA,
   StepSchema,
@@ -403,7 +403,7 @@ export class WorkflowEngine {
     const first = blocks.sort((a, b) => Date.parse(a.block!.until!) - Date.parse(b.block!.until!))[0]!;
     const when = whenParams(first.block!.until!);
     this.h.repo.updateWorkflowRun(wfId, { step: i, waitUntil: first.block!.until! });
-    this.finish(wfId, 'paused', msg('flow.waitingQuota', { model: first.ref.label, reason: first.block!.reason, ...when }));
+    this.finish(wfId, 'paused', msg('flow.waitingQuota', { model: first.ref.label, ...nestMsg('reason', first.block!.reason), ...when }));
     const flowName = this.def(this.h.repo.workflowRun(wfId)!).name;
     this.h.emit(noticeEvent('info', msg('flow.stepWaitingQuota', { flow: flowName, ...stepParams(step), ...when })));
     return true;
@@ -913,10 +913,10 @@ export class WorkflowEngine {
   }
 
   /** The switch found nowhere to go: the flow can't continue now. */
-  onStuck(taskId: string, reason: string): void {
+  onStuck(taskId: string, reason: Msg): void {
     const row = this.h.repo.openWorkflowFor(taskId);
     if (!row || row.status !== 'running' || this.h.isRunning(taskId)) return;
-    this.finish(row.id, 'paused', msg('flow.noQuota', { reason }));
+    this.finish(row.id, 'paused', msg('flow.noQuota', nestMsg('reason', reason)));
   }
 
   /** Budgets (SPEC §8.5): alert at 80 %; at 100 % pause or switch to the fallback. */

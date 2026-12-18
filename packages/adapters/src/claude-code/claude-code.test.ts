@@ -111,7 +111,7 @@ describe('ClaudeCodeAdapter with fake-cli', () => {
     await new Promise((r) => setTimeout(r, 300));
     await adapter.cancel('r3');
     const events = await run;
-    expect(events[0]).toMatchObject({ type: 'error', message: 'Ejecución cancelada', retryable: false });
+    expect(events[0]).toMatchObject({ type: 'error', message: 'Run cancelled', retryable: false });
   });
 
   it('isInstalled is false for a missing binary', async () => {

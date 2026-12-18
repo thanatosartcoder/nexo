@@ -1,6 +1,6 @@
 import { MSG_EN, formatMessage } from '@hub/shared';
 import { describe, expect, it } from 'vitest';
-import { EXCLUSIVE_TEMPLATES, TEMPLATES, exclusiveTemplates, generatePrompt, parseFlowYaml, templates, triggerMsg, validateFlow } from './index';
+import { EXCLUSIVE_TEMPLATES, issuePathLabel, TEMPLATES, exclusiveTemplates, generatePrompt, parseFlowYaml, templates, triggerMsg, validateFlow } from './index';
 
 const SPANISH = /[¿¡áéíóúñÁÉÍÓÚÑ]/;
 
@@ -81,5 +81,19 @@ describe('coded validation and trigger messages', () => {
       params: expect.objectContaining({ target: 'nadie' }),
       message: 'there is no earlier step called “nadie”',
     });
+  });
+});
+
+describe('issue path labels (Fase 18)', () => {
+  it('keeps the Spanish path for matching and adds keys to label it in either language', () => {
+    const r = parseFlowYaml('name: Flujo\nsteps:\n  - role: implementer\n    model: gemini-4-neon\n  - role: nope\n    model: gemini-4-neon\n');
+    expect(r.ok).toBe(false);
+    const issue = (r as { issues: import('./parse').FlowIssue[] }).issues[0]!;
+    expect(issue.path).toBe('pasos[2].rol');
+    expect(issue.pathKeys).toEqual(['steps', 1, 'role']);
+    expect(issuePathLabel(issue, 'es')).toBe('pasos[2].rol');
+    expect(issuePathLabel(issue, 'en')).toBe('steps[2].role');
+    expect(issuePathLabel({ path: 'yaml' }, 'en')).toBe('yaml');
+    expect(issuePathLabel({ path: 'flujo', pathKeys: [] }, 'en')).toBe('flow');
   });
 });

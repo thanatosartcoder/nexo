@@ -58,7 +58,7 @@ describe('Orchestrator (Fase 7) · worktree cleanup (7.1)', () => {
 
     // Reject removing the running task's worktree.
     await orch.handle({ c: 'worktrees.remove', keys: [running.id] });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/tarea en curso/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/running task/), msg: { code: 'worktrees.taskRunning' } });
     expect(existsSync(join(repoPath, '.hub', 'worktrees', running.id))).toBe(true);
 
     // Removing the orphan succeeds and updates the worktrees list.

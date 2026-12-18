@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { newId, now, openDb, type GlobalDb, type HubDb } from '@hub/db';
 import type { Embedder } from '@hub/context-hub';
-import { errorEvent, msg, noticeEvent, type HubCommand, type HubEvent, type ProviderAdapter, type RepoRef, type Snapshot, type WorkspaceProfile } from '@hub/shared';
+import { HubError, errorEvent, msg, noticeEvent, type HubCommand, type HubEvent, type ProviderAdapter, type RepoRef, type Snapshot, type WorkspaceProfile } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { PromptLibrary, applyLibraryCommand, isLibraryCommand } from './prompt-library';
 import { weeklyReportMulti } from './report';
@@ -140,7 +140,7 @@ export class Workspace implements CoreTarget {
     const resolved = resolve(repoPath);
     const existing = this.entries.get(resolved);
     if (existing) return existing;
-    if (!isDir(resolved)) throw new Error(`La carpeta «${resolved}» no existe.`);
+    if (!isDir(resolved)) throw new HubError(msg('workspace.folderMissing', { path: resolved }));
 
     const dbPath = join(resolved, '.hub', 'hub.sqlite');
     const db = openDb(dbPath);
@@ -218,7 +218,7 @@ export class Workspace implements CoreTarget {
 
   active(): RepoEntry {
     const entry = this.entries.get(this.activePath) ?? [...this.entries.values()][0];
-    if (!entry) throw new Error('No hay ningún repositorio abierto en el espacio de trabajo.');
+    if (!entry) throw new HubError(msg('workspace.noRepoOpen'));
     return entry;
   }
 
@@ -281,7 +281,7 @@ export class Workspace implements CoreTarget {
     favoriteFlows?: string[];
   }): WorkspaceProfile {
     const name = input.name.trim();
-    if (!name) throw new Error('El nombre del perfil no puede estar vacío.');
+    if (!name) throw new HubError(msg('workspace.profileNameEmpty'));
     const id = input.id?.trim() || newId('prof');
     const repos = [...new Set(input.repos.map((r) => resolve(r)))];
     const allowedCommands = [...new Set((input.allowedCommands ?? []).map((c) => c.trim()).filter(Boolean))];
@@ -375,7 +375,7 @@ export class Workspace implements CoreTarget {
 
   switchRepo(repoPath: string): void {
     const resolved = resolve(repoPath);
-    if (!this.entries.has(resolved)) throw new Error(`El repositorio «${resolved}» no está abierto.`);
+    if (!this.entries.has(resolved)) throw new HubError(msg('workspace.repoNotOpen', { repo: resolved }));
     if (resolved === this.activePath) return;
     this.entries.get(this.activePath)?.orchestrator.stopPrWatch();
     this.setActiveRow(resolved);
@@ -385,10 +385,10 @@ export class Workspace implements CoreTarget {
   removeRepo(repoPath: string): void {
     const resolved = resolve(repoPath);
     const entry = this.entries.get(resolved);
-    if (!entry) throw new Error(`El repositorio «${resolved}» no está abierto.`);
-    if (this.entries.size <= 1) throw new Error('Debe quedar al menos un repositorio abierto.');
+    if (!entry) throw new HubError(msg('workspace.repoNotOpen', { repo: resolved }));
+    if (this.entries.size <= 1) throw new HubError(msg('workspace.lastRepo'));
     if (entry.orchestrator.activeCount > 0) {
-      throw new Error(`No se puede cerrar «${entry.name}» mientras tiene agentes trabajando.`);
+      throw new HubError(msg('workspace.repoBusy', { repo: entry.name }));
     }
 
     entry.unsub();

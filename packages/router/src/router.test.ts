@@ -22,14 +22,20 @@ describe('classifyHeuristic', () => {
   it('scores keywords, critical modules, files and size', () => {
     expect(classifyHeuristic({ title: 'Renombrar la variable usr a usuario' }).level).toBe(1);
     expect(classifyHeuristic({ title: 'Agregar tests al formateador de fechas' }).level).toBe(2);
-    expect(classifyHeuristic({ title: 'Exportar reportes a CSV' })).toMatchObject({ level: 3, reasons: ['feature normal'] });
+    expect(classifyHeuristic({ title: 'Exportar reportes a CSV' })).toMatchObject({
+      level: 3,
+      reasons: ['regular feature'],
+      reasonMsgs: [{ code: 'router.reason.regular', message: 'regular feature' }],
+    });
     expect(classifyHeuristic({ title: 'Refactorizar el servicio de notificaciones' }).level).toBe(4);
     const pay = classifyHeuristic({ title: 'Migrar la autenticación a JWT en pagos' });
     expect(pay.level).toBe(5);
-    expect(pay.reasons).toContain('toca módulos críticos (pagos)');
+    expect(pay.reasons).toContain('touches critical modules (pagos)');
+    expect(pay.reasonMsgs).toContainEqual({ code: 'router.reason.critical', params: { modules: 'pagos' }, message: 'touches critical modules (pagos)' });
     const many = classifyHeuristic({ title: 'Ajustar a.ts', description: 'src/a/b.ts src/a/c.ts src/a/d.ts src/a/e.ts src/a/f.ts src/a/g.ts' });
     expect(many.level).toBe(3);
-    expect(many.reasons).toContain('menciona 6 archivos');
+    expect(many.reasons).toContain('mentions 6 files');
+    expect(many.reasonMsgs?.map((m) => m.code)).toEqual(['router.reason.scoped', 'router.reason.files']);
   });
 
   it('ignores accents and respects configured critical modules', () => {
@@ -104,9 +110,13 @@ describe('forecast', () => {
     const samples = [{ at: now - H, usedPct: 70 }, { at: now, usedPct: 82 }];
     const f = forecast('5h', { usedPct: 82, resetsAt: now + 2 * H, now, samples, effort: 'high' }, 'Opus');
     // 18 %/h at high effort → 100 % in 1 h; reset in 2 h.
-    expect(f[0]).toEqual({ text: 'Sesión · se agota 1 h antes del reinicio', tone: 'warn' });
-    expect(f[1]).toEqual({ text: 'Con esfuerzo bajo, Opus duraría hasta después del reinicio.', tone: 'ok' });
-    expect(forecast('7d', { usedPct: 100, now, samples: [] }, 'x')[0]!.tone).toBe('danger');
+    expect(f[0]).toEqual({
+      text: 'Session · runs out 1 h before the reset',
+      tone: 'warn',
+      msg: { code: 'quota.forecast.runsOut', params: { window: '5h', duration: '1 h' }, message: 'Session · runs out 1 h before the reset' },
+    });
+    expect(f[1]).toMatchObject({ text: 'At low effort, Opus would last past the reset.', tone: 'ok', msg: { code: 'quota.forecast.lowerEffort', params: { effort: 'low', model: 'Opus' } } });
+    expect(forecast('7d', { usedPct: 100, now, samples: [] }, 'x')[0]).toMatchObject({ tone: 'danger', text: 'Week · exhausted', msg: { code: 'quota.forecast.exhausted' } });
   });
 });
 
@@ -137,7 +147,7 @@ describe('select', () => {
       candidates: [state('gemini-4-neon', 96), state('claude-sonnet-5-5', 20)],
     });
     expect(r.chosen?.model).toBe('claude-sonnet-5-5');
-    expect(r.ranked.find((x) => x.model.model === 'gemini-4-neon')?.discarded).toBe('sesión al 96 %');
+    expect(r.ranked.find((x) => x.model.model === 'gemini-4-neon')?.discarded).toEqual({ code: 'router.discard.session', params: { pct: 96 }, message: 'session at 96 %' });
     // Heavily used (not exhausted) also loses against a fresh provider.
     const r2 = select({ level: 3, defaultModel: 'gemini-4-neon', candidates: [state('gemini-4-neon', 88), state('claude-sonnet-5-5', 10)] });
     expect(r2.chosen?.model).toBe('claude-sonnet-5-5');
@@ -188,6 +198,8 @@ describe('classifyPrompt', () => {
 
   it('writes the instructions in English and passes the task text untouched', () => {
     const p = classifyPrompt(input, h);
+    // The heuristic reasons inside the prompt are English too, whatever the UI language.
+    expect(p).toContain('The heuristics suggest level 3 (regular feature).');
     expect(p).toContain('Classify the complexity');
     expect(p).toContain('Task: Corregir validación del año');
     expect(p).toContain('Detail: Añade tests');

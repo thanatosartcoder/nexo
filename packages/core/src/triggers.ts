@@ -5,6 +5,7 @@ import { msg, noticeEvent, toErrorMsg, type HubEvent } from '@hub/shared';
 import { probe } from '@hub/adapters';
 import type { LoadedFlow } from './flow-library';
 import { ensureTaskWorktree } from './git';
+import { TASK_TEXT, type TaskLocale } from './task-text';
 
 const execFileAsync = promisify(execFile);
 
@@ -31,6 +32,8 @@ export interface TriggerHost {
   apply(taskId: string, slug: string): Promise<void>;
   setting(key: string): string | undefined;
   setSetting(key: string, value: string): void;
+  /** UI language: tasks this watcher creates are the person's data, written in it (Fase 18). */
+  locale?(): TaskLocale;
 }
 
 async function gitOut(cwd: string, args: string[]): Promise<string> {
@@ -184,15 +187,10 @@ export class TriggerWatcher {
       if (!match) continue;
 
       const short = sha.slice(0, 7);
-      const desc = [
-        `Commit \`${short}\` en \`${branch}\`: ${cleanSubject}`,
-        body.trim(),
-        files.length ? `Archivos modificados:\n${files.slice(0, 30).map((f) => `- ${f}`).join('\n')}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n\n');
+      const text = TASK_TEXT[this.h.locale?.() ?? 'es'];
+      const desc = text.commitDescription({ sha: short, branch, subject: cleanSubject, body: body.trim(), files });
       try {
-        const task = this.h.createTask(`Commit ${short}: ${cleanSubject || 'sin mensaje'}`, desc);
+        const task = this.h.createTask(text.commitTitle(short, cleanSubject), desc);
         this.h.emit(noticeEvent('info', msg('commit.flowApplied', { sha: short, branch, flow: match.flow.name })));
         await this.h.apply(task.id, match.slug);
       } catch (err) {
@@ -262,14 +260,9 @@ export class TriggerWatcher {
 
         try {
           const tail = await this.failedLogTail(run.databaseId);
-          const desc = [
-            `CI falló en \`${run.headBranch}\` (commit \`${run.headSha.slice(0, 7)}\`).`,
-            run.url,
-            tail ? `Últimas líneas del fallo:\n\`\`\`\n${tail}\n\`\`\`` : '',
-          ]
-            .filter(Boolean)
-            .join('\n\n');
-          const task = this.h.createTask(`CI falló: ${run.name} en ${run.headBranch}`, desc);
+          const text = TASK_TEXT[this.h.locale?.() ?? 'es'];
+          const desc = text.ciDescription({ branch: run.headBranch, sha: run.headSha.slice(0, 7), url: run.url, tail });
+          const task = this.h.createTask(text.ciTitle(run.name, run.headBranch), desc);
           const startPoint = await this.resolveCommit(run.headSha);
           await ensureTaskWorktree(this.h.repoPath, task.id, startPoint);
           this.h.emit(noticeEvent('info', msg('ci.flowApplied', { run: run.name, flow: match.flow.name })));

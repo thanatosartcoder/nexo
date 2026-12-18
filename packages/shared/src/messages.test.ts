@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HubError, MSG_EN, type MsgCode, errorEvent, msg, noticeEvent, toErrorMsg } from './messages';
+import { HubError, MSG_EN, type MsgCode, errorEvent, msg, nestMsg, noticeEvent, toErrorMsg } from './messages';
 
 describe('messages', () => {
   it('builds an English fallback from the catalog', () => {
@@ -28,6 +28,12 @@ describe('messages', () => {
     expect(noticeEvent('info', m)).toEqual({ t: 'notice', tone: 'info', message: m.message, msg: m });
     expect(errorEvent(new Error('x'))).toEqual({ t: 'error', message: 'x', msg: toErrorMsg(new Error('x')) });
   });
+  it('nests a coded reason inside another message', () => {
+    const reason = msg('quota.reason.autoBudget', { cap: 80 });
+    const m = msg('flow.noQuota', nestMsg('reason', reason));
+    expect(m.params).toEqual({ reason: reason.message, reasonCode: 'quota.reason.autoBudget', cap: 80 });
+    expect(m.message).toBe('No quota: reached its weekly budget for automatic work (80 %)');
+  });
   it('has English-only templates', () => {
     for (const tpl of Object.values(MSG_EN)) expect(tpl).not.toMatch(/[¿¡áéíóúñÁÉÍÓÚÑ«»]/);
   });
@@ -35,6 +41,7 @@ describe('messages', () => {
     for (const [code, tpl] of Object.entries(MSG_EN)) {
       const params: Record<string, string | number> = {};
       for (const m of tpl.matchAll(/\{(\w+),\s*plural/g)) params[m[1]!] = 2;
+      for (const m of tpl.matchAll(/\{(\w+),\s*select/g)) params[m[1]!] = 'x';
       for (const m of tpl.matchAll(/\{(\w+)\}/g)) params[m[1]!] ??= 'x';
       const { message } = msg(code as MsgCode, params);
       expect(message, code).not.toMatch(/[{}]/);

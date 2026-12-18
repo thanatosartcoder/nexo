@@ -81,8 +81,10 @@ export interface Task {
   ruleSlugs?: string[];
   /** true = model chosen by hand; the router never changes it (SPEC §7.3). */
   manual?: boolean;
-  /** Why the classifier picked this level (SPEC §7.1). */
+  /** Why the classifier picked this level (SPEC §7.1): LLM labels in the UI language, or the heuristic's in English. */
   reasons?: string[];
+  /** Heuristic reasons as codes (`router.reason.*`, Fase 18); absent for LLM labels and older rows. */
+  reasonMsgs?: Msg[];
   estimatedTokens?: number;
   /** Waiting for quota: starts by itself when its model's provider has quota again (ADR-0017). */
   queuedAt?: string;
@@ -272,6 +274,8 @@ export interface WorkflowView {
 /** One flow validation issue (same shape as @hub/workflows FlowIssue): `msg` lets the UI translate it. */
 export interface FlowIssueView {
   path: string;
+  /** YAML path keys, to label `path` in the UI language (issuePathLabel in @hub/workflows). */
+  pathKeys?: (string | number)[];
   /** English text, or the raw parser text when there is no code. */
   message: string;
   msg?: Msg;
@@ -311,8 +315,10 @@ export interface FileDiff {
 export interface TaskDiff {
   taskId: string;
   available: boolean;
-  /** Why there is no diff (no worktree, not git…). */
+  /** Why there is no diff (no worktree, not git…), in English. */
   reason?: string;
+  /** Coded `reason` (`diff.*`, `arena.finished`) for the UI language (Fase 18). */
+  reasonMsg?: Msg;
   branch?: string;
   /** Branch the merge goes into. */
   target?: string;
@@ -456,7 +462,10 @@ export interface PermissionRequest {
   taskId: string;
   taskTitle: string;
   command: string;
+  /** English text (`reasonMsg.message` when coded). */
   reason: string;
+  /** `permission.*` (Fase 18). */
+  reasonMsg?: Msg;
   suggestedPrefix?: string;
   canAlwaysAllow: boolean;
   expiresAt: string;
@@ -589,8 +598,11 @@ export interface ModelPrice {
 export interface QuotaForecast {
   provider: Provider;
   window: '5h' | '7d';
+  /** English text (`msg.message`). */
   text: string;
   tone: 'ok' | 'warn' | 'danger';
+  /** `quota.forecast.*` (Fase 18). */
+  msg?: Msg;
 }
 
 export interface RepoRef {
@@ -956,5 +968,8 @@ export interface PrDetail extends PrSummary {
 
 export interface PrPanelError {
   code: 'no-gh' | 'no-auth' | 'no-remote' | 'error';
+  /** English text (`msg.message`), or gh's own output. */
   message: string;
+  /** `pr.noGh`, `pr.noAuth`, `pr.noRemote`, `pr.ghFailed`, … or `error.raw` with gh's output (Fase 18). */
+  msg?: Msg;
 }

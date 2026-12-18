@@ -13,6 +13,7 @@ import type {
   HubCommand,
   HubEvent,
   ModelRef,
+  Msg,
   PermissionRequest,
   PrDetail,
   PrPanelError,
@@ -40,7 +41,8 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { HubError, errorEvent, msg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
+import { HubError, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
+import { RUN_CANCELLED } from '@hub/adapters';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
@@ -65,6 +67,7 @@ import {
   MergeConflictError,
   changedFilesForBranch,
   changedFilesForTask,
+  diffReason,
   ensureArenaWorktree,
   ensureTaskWorktree,
   excludeHubDirs,
@@ -326,6 +329,7 @@ export class Orchestrator {
       apply: async (taskId, slug) => void (await this.workflows.apply(taskId, slug, { auto: true })),
       setting: (k) => this.repo.setting(k),
       setSetting: (k, v) => this.repo.setSetting(k, v),
+      locale: () => this.locale(),
     });
     this.prPanel = new PrPanelService(cfg.repoPath, cfg.ghBin ?? 'gh', cfg.ghProbe);
     this.triggers = new TriggerWatcher({
@@ -338,6 +342,7 @@ export class Orchestrator {
       apply: async (taskId, slug) => void (await this.workflows.apply(taskId, slug, { auto: true })),
       setting: (k) => this.repo.setting(k),
       setSetting: (k, v) => this.repo.setSetting(k, v),
+      locale: () => this.locale(),
     });
   }
 
@@ -448,7 +453,7 @@ export class Orchestrator {
     const row = this.repo.taskRow(taskId);
     const from = this.repo.taskRow(fromId);
     const handoff = this.store.getHandoff(fromId);
-    if (!row || !from || !handoff) throw new Error('Esa tarea no dejó un traspaso para reutilizar.');
+    if (!row || !from || !handoff) throw new HubError(msg('task.noHandoff'));
     return reusePrompt(row.title, row.description ?? undefined, from as any, handoff);
   }
 
@@ -479,9 +484,9 @@ export class Orchestrator {
 
   private queueRun(taskId: string, queued: boolean): void {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    if (queued && (this.runningFor(taskId) || this.repo.openWorkflowFor(taskId))) throw new Error('La tarea ya está en marcha o tiene un flujo abierto.');
-    if (queued && row.status === 'done') throw new Error('La tarea ya está terminada.');
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (queued && (this.runningFor(taskId) || this.repo.openWorkflowFor(taskId))) throw new HubError(msg('task.busyOrFlow'));
+    if (queued && row.status === 'done') throw new HubError(msg('task.alreadyDone'));
     this.repo.setQueued(taskId, queued);
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
     if (queued) this.track(this.startWaiting());
@@ -734,7 +739,7 @@ export class Orchestrator {
             this.emit(noticeEvent('info', msg('memory.contextSaved')));
           } else if (cmd.source === 'decision') {
             const ok = await this.store.updateDecision(cmd.ref, cmd.title ?? '', cmd.body);
-            if (!ok) throw new Error('Esa decisión ya no existe.');
+            if (!ok) throw new HubError(msg('memory.decisionGone'));
             this.emit(noticeEvent('info', msg('memory.decisionUpdated')));
           } else if (cmd.source === 'note') {
             await this.store.saveNote(cmd.ref, cmd.title ?? '', cmd.body);
@@ -761,7 +766,7 @@ export class Orchestrator {
           else if (cmd.source === 'handoff') this.store.deleteHandoff(cmd.ref);
           else if (cmd.source === 'note') this.store.deleteNote(cmd.ref);
           else if (cmd.source === 'doc') this.store.deleteDoc(cmd.ref);
-          else throw new Error('CONTEXT.md se edita, no se borra desde aquí.');
+          else throw new HubError(msg('memory.contextNotDeletable'));
           this.emit(noticeEvent('info', msg('memory.entryDeleted')));
           this.emit({
             t: 'memory.listed',
@@ -912,7 +917,7 @@ export class Orchestrator {
   /** library.* / rule.* / prompt.* commands; every change re-broadcasts the whole library. */
   private handleLibrary(cmd: LibraryCommand): void {
     const lib = this.promptLibrary;
-    if (!lib) throw new Error('La librería de prompts y reglas no está disponible.');
+    if (!lib) throw new HubError(msg('library.unavailable'));
     const res = applyLibraryCommand(lib, cmd);
     if (res.notice) this.emit(noticeEvent('info', res.notice));
     this.emit({ t: 'library.updated', rules: lib.listRules(), prompts: lib.listPrompts() });
@@ -966,7 +971,7 @@ export class Orchestrator {
     const chosen = model ?? this.routing.route(h.level, { estimatedTokens: h.estimatedTokens })?.model ?? this.defaultModel().model;
     const baseBranch = opts.baseBranch?.trim() || undefined;
     this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model, ruleSlugs: opts.ruleSlugs });
-    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, estimatedTokens: h.estimatedTokens });
+    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, reasonMsgs: h.reasonMsgs, estimatedTokens: h.estimatedTokens });
     const explicit = opts.module?.trim();
     const module = (explicit && this.moduleNames().includes(explicit) ? explicit : undefined) ?? inferTaskModule([title, description].filter(Boolean).join('\n'), this.moduleNames(), (p) => this.city.moduleFor(p));
     if (module) this.repo.updateTask(id, { module });
@@ -984,14 +989,19 @@ export class Orchestrator {
     const { result, usage, model } = await this.routing.classify(row.title, row.description ?? undefined, this.moduleNames());
     if (usage && model) this.repo.insertUsage({ runId: '', taskId, model, ...usage });
     const now = this.repo.taskRow(taskId)!;
-    const patch: Parameters<CoreRepo['updateTask']>[1] = { level: result.level, reasons: result.reasons, estimatedTokens: result.estimatedTokens };
+    const patch: Parameters<CoreRepo['updateTask']>[1] = {
+      level: result.level,
+      reasons: result.reasons,
+      reasonMsgs: result.reasonMsgs,
+      estimatedTokens: result.estimatedTokens,
+    };
     // Re-route only if nobody picked a model and it hasn't started.
     if (!now.manual_override && now.status === 'todo') {
       const routed = this.routing.route(result.level, { estimatedTokens: result.estimatedTokens });
       if (routed) patch.model = routed.model;
     }
     this.repo.updateTask(taskId, patch);
-    this.emit({ t: 'task.classified', taskId, level: result.level, reasons: result.reasons });
+    this.emit({ t: 'task.classified', taskId, level: result.level, reasons: result.reasons, ...(result.reasonMsgs ? { reasonMsgs: result.reasonMsgs } : {}) });
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
     if (!this.noTriggers.has(taskId)) this.workflows.autoApply(taskId, result.level);
   }
@@ -1007,7 +1017,7 @@ export class Orchestrator {
     ruleSlugs?: string[] | null,
   ): void {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
     const textPatch: { title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null } = {};
     if (ruleSlugs !== undefined) textPatch.ruleSlugs = ruleSlugs;
     if (title !== undefined && title.trim()) textPatch.title = title.trim();
@@ -1041,14 +1051,14 @@ export class Orchestrator {
     opts: { model?: string; prompt?: string; handoff?: Handoff; step?: StepContext; role?: Run['role']; arena?: { id: string; key: string }; worktreeKey?: string } = {},
   ): Promise<Run> {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
     // Arena contenders and parallel workflow branches run side by side; anything else waits for the task's run.
-    if (!opts.arena && !opts.worktreeKey && this.runningFor(taskId)) throw new Error('La tarea ya tiene una ejecución en curso.');
-    if (!opts.arena && this.arenas.openFor(taskId)) throw new Error('La tarea tiene una Arena abierta: elige una propuesta o cancélala.');
+    if (!opts.arena && !opts.worktreeKey && this.runningFor(taskId)) throw new HubError(msg('flow.taskAlreadyRunning'));
+    if (!opts.arena && this.arenas.openFor(taskId)) throw new HubError(msg('task.arenaOpen'));
     // A run started on a task with a flow in progress (provider switch, undo) belongs to its current step.
     const step = opts.step ?? this.workflows.stepContext(taskId);
     if (!step && this.repo.openWorkflowFor(taskId)) {
-      throw new Error('La tarea tiene un flujo en pausa: reanúdalo o cancélalo antes de lanzar otra ejecución.');
+      throw new HubError(msg('task.flowPaused'));
     }
 
     // Without an explicit model, the router decides again: quotas may have moved.
@@ -1059,7 +1069,7 @@ export class Orchestrator {
     const model = this.modelRef(opts.model ?? routed?.model ?? row.assigned_model);
     const adapter = this.adapterFor(model.provider);
     const worktree = this.useWorktrees && step?.worktree !== false;
-    if ((opts.arena || opts.worktreeKey) && !this.useWorktrees) throw new Error('Los pasos en paralelo necesitan un repo git con worktrees.');
+    if ((opts.arena || opts.worktreeKey) && !this.useWorktrees) throw new HubError(msg('task.parallelNeedsWorktrees'));
     const startRef = worktree && row.base_branch ? await resolveStartRef(this.cfg.repoPath, row.base_branch) : undefined;
     const cwd = opts.arena
       ? await ensureArenaWorktree(this.cfg.repoPath, taskId, opts.arena.key)
@@ -1159,6 +1169,7 @@ export class Orchestrator {
       taskTitle,
       command: req.command,
       reason: req.reason,
+      ...(req.reasonMsg ? { reasonMsg: req.reasonMsg } : {}),
       suggestedPrefix: req.suggestedPrefix,
       canAlwaysAllow: req.canAlwaysAllow,
       expiresAt: new Date(Date.now() + timeoutMs).toISOString(),
@@ -1208,10 +1219,12 @@ export class Orchestrator {
         integrations: this.routing.settings().integrations,
         ghBin: this.cfg.ghBin,
         fetchFn: this.cfg.fetchFn,
+        locale: this.locale(),
       });
       this.emit({ t: 'ticket.imported', input, ticket });
     } catch (err) {
-      this.emit({ t: 'ticket.imported', input, error: err instanceof Error ? err.message : String(err) });
+      const m = toErrorMsg(err);
+      this.emit({ t: 'ticket.imported', input, error: m.message, errorMsg: m });
     }
   }
 
@@ -1316,7 +1329,7 @@ export class Orchestrator {
           summary = ev.summary;
         } else if (ev.type === 'error') {
           error = ev.message;
-          cancelled = ev.message === 'Ejecución cancelada';
+          cancelled = ev.message === RUN_CANCELLED;
           quotaExhausted ||= !!ev.quotaExhausted;
         }
       }
@@ -1329,7 +1342,7 @@ export class Orchestrator {
     let reportedFailure = ok && !!stepResult && !stepResult.ok;
     if (reportedFailure) {
       ok = false;
-      error = stepResult?.reason || 'El paso reportó un fallo.';
+      error = stepResult?.reason || AGENT.stepFailedFallback;
     }
 
     const testCmd = this.routing.settings().testCommand?.trim();
@@ -1342,7 +1355,7 @@ export class Orchestrator {
         if (!tr.ok) {
           ok = false;
           reportedFailure = true;
-          error = 'Los tests del proyecto fallaron.';
+          error = AGENT.projectTestsFailed;
           out(`\n\x1b[31m✖ Tests en rojo (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
           this.emit(noticeEvent('warn', msg('tests.failed', { seconds: (tr.durationMs / 1000).toFixed(1) })));
         } else {
@@ -1397,7 +1410,7 @@ export class Orchestrator {
     this.emit({ t: 'run.finished', runId: run.id, ok, underBudget: !budget || finished.tokens <= budget });
     this.emit({ t: 'task.updated', task: this.repo.task(run.taskId)! });
     this.emitCity();
-    if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, `${run.model.label} se quedó sin cuota.`);
+    if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, msg('quota.switch.exhausted', { model: run.model.label }));
   }
 
   private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void): void {
@@ -1491,7 +1504,7 @@ export class Orchestrator {
     if (ev.window === '5h' && ev.usedPct >= this.routing.settings().switchAtPct) {
       for (const a of this.active.values()) {
         if (a.run.model.provider !== provider || this.declined.has(a.run.id)) continue;
-        this.proposeSwitch(a.run.taskId, a.run.model, `${a.run.model.label} al ${Math.round(ev.usedPct)} % de la sesión.`, a.run.id);
+        this.proposeSwitch(a.run.taskId, a.run.model, msg('quota.switch.sessionAt', { model: a.run.model.label, pct: Math.round(ev.usedPct) }), a.run.id);
       }
     }
   }
@@ -1519,7 +1532,9 @@ export class Orchestrator {
   }
 
   /** Emits switch.proposed and switches on its own after the countdown, unless disabled. */
-  proposeSwitch(taskId: string, from: ModelRef, reason: string, runId?: string): void {
+  proposeSwitch(taskId: string, from: ModelRef, reason: Msg | string, runId?: string): void {
+    // A plain string is legacy/raw text (kept for callers outside the core).
+    const reasonMsg = typeof reason === 'string' ? msg('error.raw', { detail: reason }) : reason;
     if (this.proposals.has(taskId)) return;
     const row = this.repo.taskRow(taskId);
     if (!row) return;
@@ -1528,8 +1543,8 @@ export class Orchestrator {
       this.workflows.switchTarget(taskId, from) ??
       this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined, exclude: [from.provider] });
     if (!to) {
-      this.emit({ t: 'error', message: `${reason} No hay otro proveedor con cuota disponible.` });
-      this.workflows.onStuck(taskId, reason);
+      this.emit(errorEvent(new HubError(msg('quota.noProvider', nestMsg('reason', reasonMsg)))));
+      this.workflows.onStuck(taskId, reasonMsg);
       return;
     }
     const warn = this.routing.settings().warnBeforeSwitch && this.workflows.confirmSwitch(taskId) !== false;
@@ -1541,7 +1556,7 @@ export class Orchestrator {
     const ms = this.cfg.switchCountdownMs ?? 6_000;
     const timer = setTimeout(() => this.track(this.confirmSwitch(taskId)), ms);
     this.proposals.set(taskId, { from, to, runId, timer });
-    this.emit({ t: 'switch.proposed', taskId, from, to, reason, autoAt: new Date(Date.now() + ms).toISOString() });
+    this.emit({ t: 'switch.proposed', taskId, from, to, reason: reasonMsg.message, reasonMsg, autoAt: new Date(Date.now() + ms).toISOString() });
   }
 
   async confirmSwitch(taskId: string): Promise<void> {
@@ -1596,17 +1611,17 @@ export class Orchestrator {
   // ── Diff, merge and discard (SPEC §12.1, Fase 3) ──────────────────────────
 
   private async diff(taskId: string) {
-    if (!this.useWorktrees) return { taskId, available: false, reason: 'El proyecto no es un repo git: los agentes trabajan directamente en la carpeta.', files: [] };
+    if (!this.useWorktrees) return { taskId, available: false, ...diffReason(msg('diff.notGit')), files: [] };
     const row = this.repo.taskRow(taskId);
     return taskDiff(this.cfg.repoPath, taskId, undefined, row?.base_branch ?? undefined);
   }
 
   private async merge(taskId: string): Promise<void> {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    if (this.runningFor(taskId)) throw new Error('Espera a que termine la ejecución antes de fusionar.');
-    if (this.arenas.openFor(taskId)) throw new Error('La tarea tiene una Arena abierta: elige una propuesta antes de fusionar.');
-    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new Error('El flujo sigue en marcha: espera a que termine.');
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (this.runningFor(taskId)) throw new HubError(msg('merge.waitRun'));
+    if (this.arenas.openFor(taskId)) throw new HubError(msg('merge.arenaOpen'));
+    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new HubError(msg('merge.flowRunning'));
     this.shells.close(taskId);
     let merged: { target: string; files: number };
     try {
@@ -1624,7 +1639,7 @@ export class Orchestrator {
     this.repo.updateTask(taskId, { status: 'done' });
     this.onTaskDone(taskId);
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
-    this.emit({ t: 'task.diff', diff: { taskId, available: false, reason: `Fusionada en ${target}.`, files: [] } });
+    this.emit({ t: 'task.diff', diff: { taskId, available: false, ...diffReason(msg('diff.mergedInto', { target })), files: [] } });
     this.emit(noticeEvent('info', msg('task.merged', { title: row.title, target, files })));
     await this.refreshCity();
     this.emitCity();
@@ -1632,11 +1647,11 @@ export class Orchestrator {
 
   /** Reverse-merges target into the task worktree and launches an implementer agent to resolve conflicts (Fase 7.4). */
   private async resolveConflicts(taskId: string, modelId?: string): Promise<void> {
-    if (!this.useWorktrees) throw new Error('Esta carpeta no usa worktrees.');
+    if (!this.useWorktrees) throw new HubError(msg('task.noWorktrees'));
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    if (this.runningFor(taskId)) throw new Error('La tarea tiene una ejecución en curso.');
-    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new Error('El flujo sigue en marcha.');
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (this.runningFor(taskId)) throw new HubError(msg('flow.taskBusy'));
+    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new HubError(msg('task.flowRunning'));
 
     const { target, conflicts } = await prepareConflictWorktree(this.cfg.repoPath, taskId, row.base_branch ?? undefined);
     if (conflicts.length === 0) {
@@ -1656,14 +1671,14 @@ export class Orchestrator {
 
   private async discard(taskId: string): Promise<void> {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    if (this.runningFor(taskId)) throw new Error('Detén la ejecución antes de descartar los cambios.');
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (this.runningFor(taskId)) throw new HubError(msg('task.stopBeforeDiscard'));
     if (this.repo.openWorkflowFor(taskId)) await this.workflows.cancel(taskId);
     this.shells.close(taskId);
     if (this.useWorktrees) await removeTaskWorktree(this.cfg.repoPath, taskId);
     this.repo.updateTask(taskId, { status: 'todo' });
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
-    this.emit({ t: 'task.diff', diff: { taskId, available: false, reason: 'Cambios descartados.', files: [] } });
+    this.emit({ t: 'task.diff', diff: { taskId, available: false, ...diffReason(msg('diff.discarded')), files: [] } });
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
@@ -1708,7 +1723,7 @@ export class Orchestrator {
 
   private adapterFor(provider: Provider): ProviderAdapter {
     const a = this.cfg.adapters.find((x) => x.provider === provider);
-    if (!a) throw new Error(`No hay adaptador instalado para ${provider}.`);
+    if (!a) throw new HubError(msg('adapter.missing', { provider }));
     return a;
   }
 
@@ -1720,12 +1735,12 @@ export class Orchestrator {
     const targets: WorktreeView[] = [];
     for (const key of [...new Set(keys)]) {
       const w = byKey.get(key);
-      if (!w) throw new Error(`El worktree «${key}» no existe en .hub/worktrees.`);
+      if (!w) throw new HubError(msg('worktrees.notFound', { key }));
       if (w.taskId && (this.runningFor(w.taskId) || w.taskStatus === 'running')) {
-        throw new Error(`No se puede borrar el worktree de una tarea en curso («${w.taskTitle ?? w.key}»).`);
+        throw new HubError(msg('worktrees.taskRunning', { task: w.taskTitle ?? w.key }));
       }
       if (w.kind === 'arena' && w.taskId && this.arenas.openFor(w.taskId)) {
-        throw new Error('No se puede borrar el worktree de una Arena abierta.');
+        throw new HubError(msg('worktrees.arenaOpen'));
       }
       targets.push(w);
     }
@@ -1816,7 +1831,7 @@ export class Orchestrator {
   /** Resets custom/AI children for `scope` in `.hub/city.json` and returns to automatic folder detection. */
   private async resetCityScope(scope: string[]): Promise<void> {
     if (!scope.length) return;
-    if (!(await isGitRepo(this.cfg.repoPath))) throw new Error('Esta carpeta no es un repositorio git.');
+    if (!(await isGitRepo(this.cfg.repoPath))) throw new HubError(msg('repo.notGit'));
     const files = this.city.lastFiles.length ? this.city.lastFiles : await listRepoFiles(this.cfg.repoPath);
     saveSubCityConfig(this.cfg.repoPath, this.city.modules, scope, files, undefined);
     await this.city.refresh();
@@ -1827,7 +1842,7 @@ export class Orchestrator {
 
   /** Uses a cheap model on the folder tree (no source code) to build `.hub/city.json` (root or inside `scope`). */
   private async organizeCity(scope?: string[]): Promise<void> {
-    if (!(await isGitRepo(this.cfg.repoPath))) throw new Error('Esta carpeta no es un repositorio git.');
+    if (!(await isGitRepo(this.cfg.repoPath))) throw new HubError(msg('repo.notGit'));
     const files = await listRepoFiles(this.cfg.repoPath);
     const targetScope = scope?.length ? scope : [];
     const candidates = [
@@ -1839,7 +1854,7 @@ export class Orchestrator {
     if (targetScope.length) {
       const resolved = resolveScopeNode(this.city.modules, targetScope, files);
       const node = resolved.current;
-      if (!node) throw new Error(`No encuentro el edificio «${targetScope.join(' / ')}» para organizar su interior.`);
+      if (!node) throw new HubError(msg('city.buildingNotFound', { scope: targetScope.join(' / ') }));
       const scopedFiles = files.filter((f) => fileMatchesPaths(f, node.paths));
       const summary = summarizeSubtree(node.name, node.paths, scopedFiles);
       const answer = await this.routing.structured(
@@ -1849,7 +1864,7 @@ export class Orchestrator {
         candidates,
       );
       if (!answer) {
-        throw new Error(`No pude organizar el interior de «${node.name}» con los modelos baratos disponibles. Revisa tus cuotas o prueba de nuevo.`);
+        throw new HubError(msg('city.organizeInteriorFailed', { module: node.name }));
       }
       const { value, usage, model } = answer;
       if (usage) this.repo.insertUsage({ runId: '', taskId: '', model, ...usage });
@@ -1869,7 +1884,7 @@ export class Orchestrator {
       candidates,
     );
     if (!answer) {
-      throw new Error('No pude organizar la ciudad con los modelos baratos disponibles. Revisa tus cuotas o prueba de nuevo.');
+      throw new HubError(msg('city.organizeFailed'));
     }
     const { value, usage, model } = answer;
     if (usage) this.repo.insertUsage({ runId: '', taskId: '', model, ...usage });
@@ -1974,11 +1989,11 @@ export class Orchestrator {
       return;
     }
     if (!(await isGitRepo(this.cfg.repoPath))) {
-      throw new Error('Esta carpeta no es un repositorio git.');
+      throw new HubError(msg('repo.notGit'));
     }
     if (taskId) {
       const row = this.repo.taskRow(taskId);
-      if (!row) throw new Error('Tarea no encontrada.');
+      if (!row) throw new HubError(msg('task.notFound'));
       const res = await changedFilesForTask(this.cfg.repoPath, taskId, row.base_branch ?? undefined);
       this.activeImpact = {
         kind: 'task',
@@ -2359,6 +2374,7 @@ export class Orchestrator {
         author: detail.author ? { login: detail.author } : undefined,
       },
       forkPoint,
+      this.locale(),
     );
     const task = this.createTask(`PR #${detail.number}: ${detail.title}`, description, undefined, { skipTriggers: true });
     if (this.useWorktrees) {

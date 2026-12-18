@@ -82,7 +82,7 @@ describe('AntigravityAdapter (fake agy acp)', () => {
     expect(events).toContainEqual({ type: 'file_changed', path: 'src/reportes/pdf.ts' });
     expect(events.filter((e) => e.type === 'file_changed')).toHaveLength(1);
     expect(events.some((e) => e.type === 'text' && e.chunk.includes('permiso denegado (Run npm test)'))).toBe(true);
-    expect(events.some((e) => e.type === 'text' && e.chunk.includes('ruta fuera del worktree'))).toBe(true);
+    expect(events.some((e) => e.type === 'text' && e.chunk.includes("path outside the task's worktree"))).toBe(true);
     expect(events).toContainEqual({ type: 'usage', input: 27373, output: 246, reasoning: 159, cached: 10663 });
     expect(events.at(-1)).toEqual({ type: 'done', ok: true, summary: 'Creé src/reportes/pdf.ts con aPdf(filas).' });
 
@@ -104,7 +104,7 @@ describe('AntigravityAdapter (fake agy acp)', () => {
     const events = await collect(adapter.run({ runId: 'r6', prompt: 'crea nota.txt', model: 'gemini-4-neon', cwd }));
     const prompts = sent().filter((m) => m.method === 'session/prompt');
     expect(prompts).toHaveLength(2);
-    expect((prompts[1]!.params as { prompt: { text: string }[] }).prompt[0]!.text).toContain('Hub IA bloqueó por política: ls');
+    expect((prompts[1]!.params as { prompt: { text: string }[] }).prompt[0]!.text).toContain('Nexo blocked by policy: ls');
     expect(events).toContainEqual({ type: 'file_changed', path: 'nota.txt' });
     // Usage of both turns is reported once, summed.
     expect(events.filter((e) => e.type === 'usage')).toEqual([{ type: 'usage', input: 3000, output: 30, reasoning: 10, cached: 500 }]);
@@ -120,7 +120,7 @@ describe('AntigravityAdapter (fake agy acp)', () => {
     await new Promise((r) => setTimeout(r, 300));
     await a.cancel('r2');
     const events = await run;
-    expect(events).toContainEqual({ type: 'error', message: 'Ejecución cancelada', retryable: false });
+    expect(events).toContainEqual({ type: 'error', message: 'Run cancelled', retryable: false });
     expect(events.at(-1)).toEqual({ type: 'done', ok: false });
   });
 

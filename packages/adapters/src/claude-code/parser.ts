@@ -132,7 +132,7 @@ export class ClaudeStreamParser {
       const quotaExhausted = this.limitRejected || LIMIT_TEXT.test(text);
       out.push({
         type: 'error',
-        message: text || `Claude Code terminó con ${e.subtype}`,
+        message: text || `Claude Code ended with ${e.subtype}`,
         retryable: !quotaExhausted,
         quotaExhausted,
       });

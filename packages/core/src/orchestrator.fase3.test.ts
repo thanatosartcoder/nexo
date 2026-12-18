@@ -145,7 +145,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     await orch.idle();
     writeFileSync(join(repoPath, 'CONTEXT.md'), 'cambio local sin commit\n');
     await orch.handle({ c: 'task.merge', taskId: t.id });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/cambios sin guardar en main/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/unsaved changes in main/), msg: { code: 'git.dirtyTarget', params: { target: 'main' } } });
     expect(readFileSync(join(repoPath, 'CONTEXT.md'), 'utf8')).toBe('cambio local sin commit\n');
 
     await orch.handle({ c: 'task.discard', taskId: t.id });
@@ -222,7 +222,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     await orch.handle({ c: 'run.cancel', runId: firstRun });
     expect(wf(orch, t.id)).toMatchObject({ status: 'paused', step: 0, note: 'Stopped by the user.', noteMsg: { code: 'flow.stoppedByUser' } });
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.status).toBe('todo');
-    await expect(orch.startRun(t.id)).rejects.toThrow(/flujo en pausa/);
+    await expect(orch.startRun(t.id)).rejects.toThrow(/paused flow/);
 
     await orch.handle({ c: 'workflow.resume', taskId: t.id });
     expect(wf(orch, t.id).status).toBe('running');

@@ -115,6 +115,8 @@ export class CoreRepo {
       manual?: boolean;
       level?: number;
       reasons?: string[];
+      /** Coded heuristic reasons: stored instead of `reasons` when given (same column, Fase 18). */
+      reasonMsgs?: Msg[];
       estimatedTokens?: number;
       ruleSlugs?: string[] | null;
     },
@@ -129,7 +131,8 @@ export class CoreRepo {
     if (patch.model) (sets.push('assigned_model = ?'), vals.push(patch.model));
     if (patch.manual !== undefined) (sets.push('manual_override = ?'), vals.push(patch.manual ? 1 : 0));
     if (patch.level !== undefined) (sets.push('level = ?'), vals.push(patch.level));
-    if (patch.reasons) (sets.push('level_reasons = ?'), vals.push(JSON.stringify(patch.reasons)));
+    const reasons = patch.reasonMsgs ?? patch.reasons;
+    if (reasons) (sets.push('level_reasons = ?'), vals.push(JSON.stringify(reasons)));
     if (patch.estimatedTokens !== undefined) (sets.push('estimated_tokens = ?'), vals.push(patch.estimatedTokens));
     if (patch.ruleSlugs !== undefined) (sets.push('rule_slugs = ?'), vals.push(ruleSlugsJson(patch.ruleSlugs)));
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
@@ -187,7 +190,7 @@ export class CoreRepo {
       tokens: tokens.n,
       workflowSlug: r.workflow_slug ?? undefined,
       manual: !!r.manual_override,
-      reasons: r.level_reasons ? (JSON.parse(r.level_reasons) as string[]) : undefined,
+      ...levelReasons(r.level_reasons),
       estimatedTokens: r.estimated_tokens ?? undefined,
       queuedAt: r.queued_at ?? undefined,
       ...(ruleSlugs.length ? { ruleSlugs } : {}),
@@ -554,4 +557,22 @@ export function parseRuleSlugs(raw: unknown): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * `level_reasons` holds either plain labels (LLM, or rows from before Fase 18) or coded
+ * heuristic reasons (`Msg[]`); the view always has `reasons` (English for coded ones).
+ */
+export function levelReasons(raw: string | null | undefined): { reasons?: string[]; reasonMsgs?: Msg[] } {
+  if (!raw) return {};
+  let list: unknown;
+  try {
+    list = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!Array.isArray(list)) return {};
+  const coded = list.filter((x): x is Msg => !!x && typeof x === 'object' && typeof (x as Msg).code === 'string' && typeof (x as Msg).message === 'string');
+  if (coded.length && coded.length === list.length) return { reasons: coded.map((m) => m.message), reasonMsgs: coded };
+  return { reasons: list.filter((x): x is string => typeof x === 'string') };
 }

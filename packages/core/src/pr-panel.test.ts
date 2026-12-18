@@ -1168,7 +1168,8 @@ describe('Orchestrator PR panel integration', () => {
 
     const res = events.filter((e): e is Extract<HubEvent, { t: 'pr.actionResult' }> => e.t === 'pr.actionResult').at(-1)!;
     expect(res).toMatchObject({ action: 'checkoutTask', number: 42, ok: false });
-    expect(res.message).toContain('No pude traer el PR #42');
+    expect(res.message).toContain('Could not fetch PR #42');
+    expect(res.msg).toMatchObject({ code: 'pr.fetchFailed', params: { number: 42 } });
     expect(orch.snapshot().tasks).toHaveLength(0);
   });
 

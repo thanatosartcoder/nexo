@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { AGENT } from './agent-text';
 import { newId, now, type GlobalDb } from '@hub/db';
-import { isValidLibrarySlug, msg, slugifyLibraryName, type HubCommand, type Msg, type LibraryScope, type ReusablePrompt, type ReusableRule } from '@hub/shared';
+import { HubError, isValidLibrarySlug, msg, slugifyLibraryName, type HubCommand, type Msg, type LibraryScope, type ReusablePrompt, type ReusableRule } from '@hub/shared';
 
 /** Hard cap for the `## Reglas activas` block appended to systemAppend (Plan 5, Fase 16). */
 export const MAX_RULES_BLOCK_CHARS = 12_000;
@@ -208,7 +208,7 @@ export class PromptLibrary {
 
   deleteRule(id: string): void {
     const row = this.db.prepare('SELECT slug FROM rules WHERE id = ?').get(id) as { slug: string } | undefined;
-    if (!row) throw new Error('La regla ya no existe.');
+    if (!row) throw new HubError(msg('library.ruleGone'));
     this.tx(() => {
       this.db.prepare('DELETE FROM rules WHERE id = ?').run(id);
       // Overrides in other scopes still answer to the slug: keep prompt links.
@@ -218,7 +218,7 @@ export class PromptLibrary {
 
   toggleRuleAutoApply(id: string, autoApply: boolean): ReusableRule {
     const res = this.db.prepare('UPDATE rules SET auto_apply = ?, updated_at = ? WHERE id = ?').run(autoApply ? 1 : 0, now(), id);
-    if (!res.changes) throw new Error('La regla ya no existe.');
+    if (!res.changes) throw new HubError(msg('library.ruleGone'));
     return this.rule(id)!;
   }
 
@@ -228,7 +228,7 @@ export class PromptLibrary {
     const base = this.normalize('prompts', input, 'prompt');
     const ruleSlugs = cleanList(input.ruleSlugs);
     const bad = ruleSlugs.find((s) => !isValidLibrarySlug(s));
-    if (bad) throw new Error(`El slug de regla «${bad}» no es válido.`);
+    if (bad) throw new HubError(msg('library.badRuleSlug', { slug: bad }));
     const tags = cleanList(input.tags);
     const at = now();
     if (input.id && this.db.prepare('SELECT 1 FROM prompts WHERE id = ?').get(input.id)) {
@@ -252,7 +252,7 @@ export class PromptLibrary {
 
   deletePrompt(id: string): void {
     const res = this.db.prepare('DELETE FROM prompts WHERE id = ?').run(id);
-    if (!res.changes) throw new Error('El prompt ya no existe.');
+    if (!res.changes) throw new HubError(msg('library.promptGone'));
   }
 
   markPromptUsed(id: string): void {
@@ -364,22 +364,22 @@ export class PromptLibrary {
     noun: 'regla' | 'prompt',
   ) {
     const title = input.title?.trim();
-    if (!title) throw new Error(`${noun === 'regla' ? 'La regla' : 'El prompt'} necesita un título.`);
+    if (!title) throw new HubError(msg(noun === 'regla' ? 'library.ruleNeedsTitle' : 'library.promptNeedsTitle'));
     const body = input.body?.trim();
-    if (!body) throw new Error(`${noun === 'regla' ? 'La regla' : 'El prompt'} necesita contenido.`);
-    if (!SCOPES.includes(input.scope)) throw new Error(`Alcance desconocido: «${String(input.scope)}».`);
+    if (!body) throw new HubError(msg(noun === 'regla' ? 'library.ruleNeedsBody' : 'library.promptNeedsBody'));
+    if (!SCOPES.includes(input.scope)) throw new HubError(msg('library.unknownScope', { scope: String(input.scope) }));
     const rawScopeId = (input.scopeId ?? '').trim();
     const scopeId = input.scope === 'global' ? '' : input.scope === 'repo' ? (rawScopeId ? resolve(rawScopeId) : '') : rawScopeId;
     if (input.scope !== 'global' && !scopeId) {
-      throw new Error(input.scope === 'repo' ? 'Falta el repositorio del alcance.' : 'Falta el perfil del alcance.');
+      throw new HubError(msg(input.scope === 'repo' ? 'library.scopeRepoMissing' : 'library.scopeProfileMissing'));
     }
     const slug = slugifyLibraryName(input.slug?.trim() || title, noun);
-    if (!isValidLibrarySlug(slug)) throw new Error(`El slug «${slug}» no es válido.`);
+    if (!isValidLibrarySlug(slug)) throw new HubError(msg('library.badSlug', { slug }));
     const dup = this.db
       .prepare(`SELECT id FROM ${table} WHERE scope = ? AND scope_id = ? AND slug = ? AND id != ?`)
       .get(input.scope, scopeId, slug, input.id ?? '');
     if (dup) {
-      throw new Error(`Ya existe ${noun === 'regla' ? 'una regla' : 'un prompt'} con el slug «${slug}» en ese alcance.`);
+      throw new HubError(msg(noun === 'regla' ? 'library.ruleSlugTaken' : 'library.promptSlugTaken', { slug }));
     }
     return { slug, title, description: input.description?.trim() ?? '', body, scope: input.scope, scopeId };
   }

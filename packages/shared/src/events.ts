@@ -51,7 +51,7 @@ export type HubEvent =
   | { t: 'snapshot'; snapshot: Snapshot }
   | { t: 'task.created'; task: Task }
   | { t: 'task.updated'; task: Task }
-  | { t: 'task.classified'; taskId: string; level: number; reasons: string[] }
+  | { t: 'task.classified'; taskId: string; level: number; reasons: string[]; reasonMsgs?: Msg[] }
   | { t: 'run.started'; run: Run }
   | { t: 'run.updated'; run: Run }
   | { t: 'run.output'; runId: string; chunk: string }
@@ -72,7 +72,10 @@ export type HubEvent =
       taskId: string;
       from: ModelRef;
       to: ModelRef;
+      /** English text (`reasonMsg.message`). */
       reason: string;
+      /** `quota.switch.*` (Fase 18). */
+      reasonMsg?: Msg;
       /** ISO time at which the switch happens if nobody answers. */
       autoAt: string;
     }
@@ -121,7 +124,7 @@ export type HubEvent =
     }
   | { t: 'permission.requested'; request: PermissionRequest }
   | { t: 'permission.resolved'; requestId: string; decision: 'once' | 'always' | 'deny' }
-  | { t: 'ticket.imported'; input: string; ticket?: ImportedTicket; error?: string }
+  | { t: 'ticket.imported'; input: string; ticket?: ImportedTicket; error?: string; errorMsg?: Msg }
   | { t: 'shell.opened'; taskId: string; cwd: string; shell: string }
   | { t: 'shell.output'; taskId: string; data: string }
   | { t: 'shell.closed'; taskId: string; code?: number }

@@ -27,12 +27,14 @@ function readGroup(s: string, open: number): { inner: string; end: number } | un
 }
 
 const SELECTOR = /^\s*(=\d+|zero|one|two|few|many|other)\s*/;
+const SELECT_KEY = /^\s*([\w-]+)\s*/;
 
-function plural(body: string, n: number, params: MsgParams, locale: string): string {
+/** `key {text} key {text} …` → map of branches. */
+function branches(body: string, selector: RegExp): Map<string, string> {
   const options = new Map<string, string>();
   let i = 0;
   while (i < body.length) {
-    const m = SELECTOR.exec(body.slice(i));
+    const m = selector.exec(body.slice(i));
     if (!m) break;
     const start = i + m[0].length;
     const g = body[start] === '{' ? readGroup(body, start) : undefined;
@@ -40,6 +42,11 @@ function plural(body: string, n: number, params: MsgParams, locale: string): str
     options.set(m[1]!, g.inner);
     i = g.end;
   }
+  return options;
+}
+
+function plural(body: string, n: number, params: MsgParams, locale: string): string {
+  const options = branches(body, SELECTOR);
   const pick =
     options.get(`=${n}`) ??
     (n === 0 ? options.get('zero') : undefined) ??
@@ -50,8 +57,9 @@ function plural(body: string, n: number, params: MsgParams, locale: string): str
 }
 
 /**
- * Minimal message formatter shared by core and desktop: `{name}` interpolation and
- * `{n, plural, one {…} other {…}}` resolved with Intl.PluralRules. Not a full ICU parser.
+ * Minimal message formatter shared by core and desktop: `{name}` interpolation,
+ * `{n, plural, one {…} other {…}}` resolved with Intl.PluralRules and
+ * `{key, select, a {…} other {…}}` picked by value. Not a full ICU parser.
  */
 export function formatMessage(template: string, params: MsgParams = {}, locale = 'en'): string {
   let out = '';
@@ -62,11 +70,16 @@ export function formatMessage(template: string, params: MsgParams = {}, locale =
     out += template.slice(i, open);
     const g = readGroup(template, open);
     if (!g) return out + template.slice(open);
-    const pm = /^\s*(\w+)\s*,\s*plural\s*,([\s\S]*)$/.exec(g.inner);
+    let pm = /^\s*(\w+)\s*,\s*plural\s*,([\s\S]*)$/.exec(g.inner);
     if (pm) {
       const raw = params[pm[1]!];
       const n = typeof raw === 'number' ? raw : raw !== undefined ? Number(raw) : Number.NaN;
       out += Number.isFinite(n) ? plural(pm[2]!, n, params, locale) : template.slice(open, g.end);
+    } else if ((pm = /^\s*(\w+)\s*,\s*select\s*,([\s\S]*)$/.exec(g.inner))) {
+      const raw = params[pm[1]!];
+      const options = branches(pm[2]!, SELECT_KEY);
+      const pick = raw === undefined ? undefined : (options.get(String(raw)) ?? options.get('other'));
+      out += pick === undefined ? template.slice(open, g.end) : formatMessage(pick, params, locale);
     } else {
       const key = g.inner.trim();
       out += Object.hasOwn(params, key) ? String(params[key]) : template.slice(open, g.end);

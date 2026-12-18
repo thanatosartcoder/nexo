@@ -226,6 +226,146 @@ export const MSG_EN = {
   'ci.triggerUnavailable':
     'Some flows have a CI failure trigger, but GitHub Actions cannot be read: check that `gh` is installed and signed in (`gh auth login`).',
   'ci.flowApplied': 'CI failed ({run}): applying flow “{flow}”.',
+  // Quota (Fase 18, tanda 5). Reasons travel nested: `reason` (English) + `reasonCode` + the reason's own params (see nestMsg).
+  'quota.reason.notInstalled': 'is not installed',
+  'quota.reason.weekly': 'has no weekly quota left',
+  'quota.reason.session': 'has no quota left in the 5 h session',
+  'quota.reason.autoBudget': 'reached its weekly budget for automatic work ({cap} %)',
+  'quota.switch.exhausted': '{model} ran out of quota.',
+  'quota.switch.sessionAt': '{model} is at {pct} % of its session.',
+  'quota.noProvider': '{reason} No other provider has quota available.',
+  'quota.forecast.exhausted': '{window, select, 5h {Session} other {Week}} · exhausted',
+  'quota.forecast.reachesReset': '{window, select, 5h {Session} other {Week}} · reaches the reset (~{pct} %)',
+  'quota.forecast.runsOut': '{window, select, 5h {Session} other {Week}} · runs out {duration} before the reset',
+  'quota.forecast.lowerEffort': 'At {effort, select, low {low} other {medium}} effort, {model} would last past the reset.',
+  // Router: heuristic classification reasons (labels) and why a candidate model was dropped.
+  'router.reason.minor': 'minor change (rename, docs or formatting)',
+  'router.reason.scoped': 'scoped task (tests, styles or copy)',
+  'router.reason.hard': 'refactor, migration or hard problem',
+  'router.reason.system': 'whole-system scope',
+  'router.reason.regular': 'regular feature',
+  'router.reason.critical': 'touches critical modules ({modules})',
+  'router.reason.files': 'mentions {count} files',
+  'router.reason.modules': 'spans {count} modules',
+  'router.reason.long': 'long description',
+  'router.discard.excluded': 'provider excluded',
+  'router.discard.session': 'session at {pct} %',
+  'router.discard.weekly': 'week exhausted',
+  'router.discard.noRoom': 'the quota is not enough for the task',
+  // Ticket import. `ticket.needsSettings*` are the ones the UI answers with a “Go to Settings” button.
+  'ticket.badReference': 'Paste a Jira (…/browse/KEY-123), GitHub Issue (…/issues/42 or #42) or Linear URL.',
+  'ticket.ghFailed': 'Could not read issue {key} with gh ({detail}). Check that gh is signed in.',
+  'ticket.needsSettings':
+    'Set your {service, select, jira {Jira email and API token} other {Linear API key}} in Settings · Integrations to import {key}.',
+  'ticket.needsSettingsBranch':
+    'Set your {service, select, jira {Jira email and API token} other {Linear API key}} in Settings · Integrations to import {key} (branch found: {branch}).',
+  'ticket.jiraHttp': 'Jira answered HTTP {status} for {key}. Check the token and permissions.',
+  'ticket.linearHttp': 'Linear answered HTTP {status} for {key}.',
+  'ticket.linearNotFound': 'Ticket {key} was not found in Linear.',
+  // PR panel (gh). Unclassified gh output is error.raw.
+  'pr.noGh': 'GitHub CLI (`gh`) was not found. Install it (for example `brew install gh`) to use the PR panel.',
+  'pr.noAuth': 'GitHub CLI (`gh`) is not signed in. Run `gh auth login` in your terminal.',
+  'pr.noRemote': 'This repository has no GitHub remote set up.',
+  'pr.ghFailed': 'The GitHub CLI (`gh`) operation could not be completed.',
+  'pr.invalidNumber': 'Invalid PR number.',
+  'pr.invalidRunId': 'Invalid CI run ID.',
+  'pr.badListResponse': 'Invalid GitHub CLI response while listing PRs.',
+  'pr.unexpectedListResponse': 'Unexpected GitHub CLI response while listing PRs.',
+  'pr.badDetailResponse': 'Invalid GitHub CLI response while loading PR #{number}.',
+  'pr.emptyComment': 'The comment cannot be empty.',
+  'pr.invalidReviewType': 'Invalid review type.',
+  'pr.invalidMergeMethod': 'Invalid merge method.',
+  'pr.titleRequired': 'The PR title is required.',
+  'pr.headRequired': 'The source branch (head) is required.',
+  'pr.fetchFailed': 'Could not fetch PR #{number} (neither pull/{number}/head from origin nor branch {branch}).',
+  // Arena.
+  'arena.modelCount': 'Arena needs 2 or 3 different models.',
+  'arena.waitForRun': 'Wait for the current run to finish before opening an Arena.',
+  'arena.alreadyOpen': 'This task already has an open Arena.',
+  'arena.noQuota': 'No quota right now: {models}.',
+  'arena.gone': 'That Arena no longer exists.',
+  'arena.notThisArena': 'That proposal is not part of this Arena.',
+  'arena.finished': 'This Arena has already finished.',
+  'arena.waitProposals': 'Wait for all proposals to finish.',
+  'arena.proposalFailed': 'That proposal did not finish successfully: pick another one.',
+  // Tasks, runs and merges (orchestrator).
+  'task.notFound': 'Task not found.',
+  'task.noHandoff': 'That task left no handoff to reuse.',
+  'task.busyOrFlow': 'The task is already running or has an open flow.',
+  'task.alreadyDone': 'The task is already finished.',
+  'task.arenaOpen': 'The task has an open Arena: pick a proposal or cancel it.',
+  'task.flowPaused': 'The task has a paused flow: resume or cancel it before starting another run.',
+  'task.parallelNeedsWorktrees': 'Parallel steps need a git repository with worktrees.',
+  'task.noWorktrees': 'This folder does not use worktrees.',
+  'task.flowRunning': 'The flow is still running.',
+  'task.stopBeforeDiscard': 'Stop the run before discarding the changes.',
+  'merge.waitRun': 'Wait for the run to finish before merging.',
+  'merge.arenaOpen': 'The task has an open Arena: pick a proposal before merging.',
+  'merge.flowRunning': 'The flow is still running: wait for it to finish.',
+  'adapter.missing': 'No adapter is installed for {provider}.',
+  'worktrees.notFound': 'Worktree “{key}” does not exist in .hub/worktrees.',
+  'worktrees.taskRunning': 'Cannot delete the worktree of a running task (“{task}”).',
+  'worktrees.arenaOpen': 'Cannot delete the worktree of an open Arena.',
+  'repo.notGit': 'This folder is not a git repository.',
+  'city.buildingNotFound': 'Building “{scope}” was not found, so its interior cannot be organized.',
+  'city.organizeInteriorFailed':
+    'Could not organize the interior of “{module}” with the cheap models available. Check your quotas or try again.',
+  'city.organizeFailed': 'Could not organize the city with the cheap models available. Check your quotas or try again.',
+  'city.moduleNotFound': 'Module “{module}” was not found in the city hierarchy.',
+  'city.invalidScope': 'Invalid building scope.',
+  'memory.decisionGone': 'That decision no longer exists.',
+  'memory.contextNotDeletable': 'CONTEXT.md is edited, not deleted, from here.',
+  'memory.decisionNeedsContent': 'The decision needs a title and content.',
+  'memory.noteNeedsContent': 'The note needs a title and content.',
+  // Diff panel (TaskDiff.reasonMsg).
+  'diff.notGit': 'The project is not a git repository: agents work directly in the folder.',
+  'diff.mergedInto': 'Merged into {target}.',
+  'diff.discarded': 'Changes discarded.',
+  'diff.noWorktree': 'The task has no worktree yet.',
+  'diff.detachedHead': 'Your repository is on a detached HEAD: switch to a branch to compare.',
+  // Git.
+  'git.detachedImpact': 'Your repository is on a detached HEAD: switch to a branch to compute the impact.',
+  'git.detachedMerge': 'Your repository is on a detached HEAD: switch to a branch before merging.',
+  'git.noWorktreeToMerge': 'The task has no worktree to merge.',
+  'git.noWorktree': 'The task has no worktree.',
+  'git.nothingToMerge': 'There are no changes to merge.',
+  'git.mergeFailed': 'Could not merge ({detail}). Your branch {target} was left as it was.',
+  'git.dirtyTarget': 'You have unsaved changes in {target}. Commit or stash them before merging.',
+  'git.proposalGone': "That proposal's worktree no longer exists.",
+  'git.baseBranchMissing': 'Base branch “{branch}” was not found locally or on origin.',
+  'git.branchMissing': 'Branch “{branch}” was not found.',
+  'git.targetBranchMissing': 'Target branch “{branch}” was not found.',
+  'shell.worktreeMissing': 'The worktree folder does not exist: {path}',
+  // Workspace.
+  'workspace.folderMissing': 'Folder “{path}” does not exist.',
+  'workspace.noRepoOpen': 'No repository is open in the workspace.',
+  'workspace.profileNameEmpty': 'The profile name cannot be empty.',
+  'workspace.repoNotOpen': 'Repository “{repo}” is not open.',
+  'workspace.lastRepo': 'At least one repository must stay open.',
+  'workspace.repoBusy': 'Cannot close “{repo}” while it has agents working.',
+  // Prompt & rules library.
+  'library.unavailable': 'The prompt and rules library is not available.',
+  'library.ruleGone': 'The rule no longer exists.',
+  'library.promptGone': 'The prompt no longer exists.',
+  'library.badRuleSlug': 'Rule slug “{slug}” is not valid.',
+  'library.badSlug': 'Slug “{slug}” is not valid.',
+  'library.ruleNeedsTitle': 'The rule needs a title.',
+  'library.promptNeedsTitle': 'The prompt needs a title.',
+  'library.ruleNeedsBody': 'The rule needs content.',
+  'library.promptNeedsBody': 'The prompt needs content.',
+  'library.unknownScope': 'Unknown scope: “{scope}”.',
+  'library.scopeRepoMissing': 'The scope repository is missing.',
+  'library.scopeProfileMissing': 'The scope profile is missing.',
+  'library.ruleSlugTaken': 'A rule with slug “{slug}” already exists in that scope.',
+  'library.promptSlugTaken': 'A prompt with slug “{slug}” already exists in that scope.',
+  // Command permissions (PermissionRequest.reasonMsg).
+  'permission.emptyCommand': 'empty command',
+  'permission.compound': 'chaining, redirecting or substituting commands is not allowed; run a single command',
+  'permission.dangerousArgs': 'arguments that write or delete are not allowed',
+  'permission.outsideCwd': "the command must run inside the task's worktree",
+  'permission.pathOutside': 'path outside the worktree ({path})',
+  'permission.notAllowed': 'command is not in the allowed list (Settings · Commands): {command}',
+  'permission.notInList': 'command outside the allowed list',
 } as const;
 
 export type MsgCode = keyof typeof MSG_EN;
@@ -252,6 +392,15 @@ export class HubError extends Error {
 export function toErrorMsg(err: unknown): Msg {
   if (err instanceof HubError) return err.msg;
   return msg('error.raw', { detail: err instanceof Error ? err.message : String(err) });
+}
+
+/**
+ * Params that carry another coded message inside this one: `<name>` (its English text),
+ * `<name>Code` and the inner params, flattened. The desktop's describeMsg re-renders
+ * `<name>` from `core.<name>Code` in the UI language.
+ */
+export function nestMsg(name: string, inner: Msg): MsgParams {
+  return { [name]: inner.message, [`${name}Code`]: inner.code, ...inner.params };
 }
 
 export function noticeEvent(tone: 'info' | 'warn', m: Msg): Extract<HubEvent, { t: 'notice' }> {

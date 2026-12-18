@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { extname, join } from 'node:path';
 import { AGENT, type ReplyLanguage } from './agent-text';
 import { detectSubmodules, fileMatchesPaths, type ModuleSpec } from './modules';
+import { HubError, msg } from '@hub/shared';
 
 const CODE_EXTS = new Set([
   '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro',
@@ -214,7 +215,7 @@ export function saveSubCityConfig(
     const seg = scope[i]!;
     const match = level.find((m) => m.name === seg) ?? level.find((m) => m.name.toLowerCase() === seg.toLowerCase());
     if (!match) {
-      throw new Error(`No encuentro el módulo «${seg}» en la jerarquía de la ciudad.`);
+      throw new HubError(msg('city.moduleNotFound', { module: seg }));
     }
     target = match;
     if (i < scope.length - 1) {
@@ -226,7 +227,7 @@ export function saveSubCityConfig(
     }
   }
 
-  if (!target) throw new Error('Ámbito de edificio no válido.');
+  if (!target) throw new HubError(msg('city.invalidScope'));
   if (children?.length) {
     target.children = children;
   } else {

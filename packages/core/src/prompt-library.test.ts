@@ -93,16 +93,16 @@ describe('PromptLibrary service', () => {
     try {
       const lib = new PromptLibrary(gdb);
       const r = lib.saveRule(rule({ slug: 'vieja', body: 'x' }));
-      expect(() => lib.saveRule(rule({ slug: 'vieja', body: 'y' }))).toThrow(/Ya existe una regla con el slug «vieja»/);
+      expect(() => lib.saveRule(rule({ slug: 'vieja', body: 'y' }))).toThrow(/A rule with slug “vieja” already exists/);
       // Same slug in another scope is an override, not a duplicate.
       expect(() => lib.saveRule(rule({ slug: 'vieja', body: 'y', scope: 'profile', scopeId: 'p' }))).not.toThrow();
       lib.savePrompt({ slug: 'p', title: 'P', body: 'b', scope: 'global', scopeId: '', ruleSlugs: ['vieja'], tags: [] });
       lib.saveRule({ ...rule({ slug: 'nueva', body: 'x' }), id: r.id });
       // The profile override still answers to «vieja»: the link stays.
       expect(lib.listPrompts()[0]!.ruleSlugs).toEqual(['vieja']);
-      expect(() => lib.savePrompt({ slug: 'p', title: 'P2', body: 'b', scope: 'global', scopeId: '', ruleSlugs: [], tags: [] })).toThrow(/un prompt/);
-      expect(() => lib.saveRule(rule({ slug: 'z', body: '  ' }))).toThrow(/contenido/);
-      expect(() => lib.saveRule(rule({ slug: 'z', body: 'x', scope: 'repo', scopeId: '' }))).toThrow(/repositorio/);
+      expect(() => lib.savePrompt({ slug: 'p', title: 'P2', body: 'b', scope: 'global', scopeId: '', ruleSlugs: [], tags: [] })).toThrow(/A prompt with slug/);
+      expect(() => lib.saveRule(rule({ slug: 'z', body: '  ' }))).toThrow(/needs content/);
+      expect(() => lib.saveRule(rule({ slug: 'z', body: 'x', scope: 'repo', scopeId: '' }))).toThrow(/scope repository/);
     } finally {
       gdb.close();
     }

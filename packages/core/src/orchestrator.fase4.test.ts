@@ -213,7 +213,7 @@ describe('Orchestrator (Fase 4) · Arena', () => {
 
     // A normal run or merge waits for the pick.
     await orch.handle({ c: 'run.start', taskId: t.id });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/Arena abierta/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/open Arena/), msg: { code: expect.stringMatching(/arenaOpen/) } });
 
     await orch.handle({ c: 'arena.diff', arenaId: arena.id, runId: arena.entries[1]!.runId });
     const d = events.findLast((e) => e.t === 'arena.diff') as Extract<HubEvent, { t: 'arena.diff' }>;

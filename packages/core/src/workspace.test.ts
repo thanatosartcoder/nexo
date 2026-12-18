@@ -190,7 +190,7 @@ describe('Workspace multi-repo (Fase 9.4, ADR-0022)', () => {
         if (e.t === 'error') errors.push(e.message);
       });
       await ws.handle({ c: 'workspace.removeRepo', path: repoA });
-      expect(errors.at(-1)).toMatch(/al menos un repositorio/);
+      expect(errors.at(-1)).toMatch(/At least one repository/);
     } finally {
       ws.close();
       globalDb.close();
