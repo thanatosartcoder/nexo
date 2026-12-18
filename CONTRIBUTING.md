@@ -1,54 +1,54 @@
-# Cómo contribuir a Nexo
+# Contributing to Nexo
 
-¡Gracias por querer ayudar! Esta guía resume cómo preparar el entorno, cómo trabajar con ramas y pull requests y qué revisamos antes de fusionar.
+Thanks for wanting to help! This guide covers how to set up your environment, how we work with branches and pull requests, and what we check before merging.
 
-Antes de empezar algo grande (una pantalla nueva, un adaptador, soporte de Windows…), abre un issue para hablarlo. Así evitamos trabajo duplicado o que no encaje con el plan.
+Before starting something big (a new screen, an adapter, Windows support…), open an issue to discuss it. That avoids duplicated work or changes that don't fit the plan.
 
-## 1. Preparar el entorno
+## 1. Set up your environment
 
-Requisitos: Node 22.13+, pnpm 11, Rust estable (1.92+) y, para la app de escritorio, las dependencias de Tauri de tu sistema (ver [docs/EMPAQUETAR.md](docs/EMPAQUETAR.md)).
+Requirements: Node 22.13+, pnpm 11, stable Rust (1.92+) and, for the desktop app, the Tauri dependencies for your system (see [docs/PACKAGING.md](docs/PACKAGING.md)).
 
 ```bash
 git clone https://github.com/thanatosartcoder/nexo.git
 cd nexo
 pnpm install
-pnpm test && pnpm typecheck      # todo en verde antes de tocar nada
-pnpm app                         # app de escritorio en modo desarrollo
+pnpm test && pnpm typecheck      # everything green before you touch anything
+pnpm app                         # desktop app in development mode
 ```
 
-Para trabajar solo en la interfaz no necesitas Rust: `pnpm --filter @hub/desktop dev` abre la UI en <http://localhost:1420> con un orquestador simulado. Más detalles en el [README](README.md#cómo-iniciarlo-desarrollo).
+To work only on the interface you don't need Rust: `pnpm --filter @hub/desktop dev` opens the UI at <http://localhost:1420> with a simulated orchestrator. More details in the [README](README.md#getting-started-development).
 
-No necesitas claves de API ni gastar cuota para la mayoría de los cambios: los tests usan un CLI simulado y la UI tiene un orquestador simulado.
+You don't need API keys or to spend quota for most changes: the tests use a simulated CLI and the UI has a simulated orchestrator.
 
-## 2. Ramas y pull requests
+## 2. Branches and pull requests
 
-**`main` está protegida.** Nadie (tampoco quien mantiene el proyecto) puede hacer `push` directo a `main`. Una regla de GitHub lo impide y además:
+**`main` is protected.** Nobody (including the maintainer) can push directly to `main`. A GitHub rule prevents it, and in addition:
 
-- todo cambio entra por **pull request**;
-- no se permite `push --force` sobre `main`;
-- no se puede borrar `main`.
+- every change goes in through a **pull request**;
+- `push --force` on `main` is not allowed;
+- `main` cannot be deleted.
 
-El flujo es:
+The workflow is:
 
-1. Haz un fork (o una rama, si tienes acceso) a partir de `main` actualizado.
-2. Nombra la rama según el tipo de cambio:
+1. Fork the repo (or create a branch, if you have access) from an up-to-date `main`.
+2. Name the branch after the type of change:
 
-   | Prefijo | Para |
+   | Prefix | For |
    |---|---|
-   | `feat/…` | funcionalidad nueva (`feat/linux-tray`) |
-   | `fix/…` | corrección de un error (`fix/plan-door-labels`) |
-   | `docs/…` | solo documentación (`docs/readme`) |
-   | `refactor/…` | cambios internos sin cambio de comportamiento |
-   | `perf/…` | mejoras de rendimiento |
-   | `test/…` | solo tests |
-   | `chore/…` | dependencias, configuración, scripts |
+   | `feat/…` | a new feature (`feat/linux-tray`) |
+   | `fix/…` | a bug fix (`fix/plan-door-labels`) |
+   | `docs/…` | documentation only (`docs/readme`) |
+   | `refactor/…` | internal changes with no behavior change |
+   | `perf/…` | performance improvements |
+   | `test/…` | tests only |
+   | `chore/…` | dependencies, configuration, scripts |
 
-3. Abre el pull request contra `main` y rellena la plantilla (checklist incluido).
-4. Mantén el PR pequeño y centrado en una cosa. Si crece, divídelo.
+3. Open the pull request against `main` and fill in the template (checklist included).
+4. Keep the PR small and focused on one thing. If it grows, split it.
 
 ## 3. Commits
 
-- **En inglés**, con el estilo *conventional commits* que ya usa el repo: `tipo(alcance): descripción en imperativo`.
+- **In English**, using the *conventional commits* style the repo already follows: `type(scope): description in the imperative`.
 
   ```text
   feat(desktop): connect constellation doors to their files
@@ -56,72 +56,72 @@ El flujo es:
   docs: add building plan design spec
   ```
 
-  Alcances habituales: `desktop`, `core`, `city`, `context-hub`, `db`, `shared`, `workflows`, `router`, `adapters`, `gamification`, `ui`.
-- Un commit por cambio lógico; que cada commit compile y pase los tests si es posible.
-- **Firma tus commits** con `git commit -s` (ver [sección 7](#7-licencia-de-las-contribuciones)).
+  Usual scopes: `desktop`, `core`, `city`, `context-hub`, `db`, `shared`, `workflows`, `router`, `adapters`, `gamification`, `ui`.
+- One commit per logical change; each commit should build and pass the tests if possible.
+- **Sign off your commits** with `git commit -s` (see [section 7](#7-licensing-of-contributions)).
 
-## 4. Idioma y estilo de código
+## 4. Language and code style
 
-Reglas de [AGENTS.md](AGENTS.md), que también aplican a personas:
+Rules from [AGENTS.md](AGENTS.md), which also apply to people:
 
-- **Nombre visible:** la app se llama **Nexo**. No cambies las rutas internas heredadas (`~/.hub-ia`, `.hub/`, ramas `hub/<tarea>`, paquetes `@hub/*`).
-- **Idioma:** textos de la interfaz y documentación (`docs/`) en **español**; identificadores, comentarios de código y mensajes de commit en **inglés**.
-- **Arquitectura:** antes de cambiar algo estructural, lee `docs/SPEC.md`, los planes de `docs/` y las decisiones de `docs/decisions/`. Si tomas una decisión de arquitectura nueva, añade un ADR.
-- TypeScript estricto; sin `any` nuevos salvo justificación. Cada paquete tiene sus tests junto al código (`*.test.ts`).
-- Añade o actualiza tests para el comportamiento que cambies.
+- **Display name:** the app is called **Nexo**. Do not change the inherited internal paths (`~/.hub-ia`, `.hub/`, `hub/<task>` branches, `@hub/*` packages).
+- **Language:** code, comments, commits and public documentation (README, contributing guide, templates) in **English**. The app UI is currently in Spanish; UI strings will move to i18n. Internal design documents under `docs/` may still be in Spanish.
+- **Architecture:** before changing something structural, read `docs/SPEC.md`, the plans in `docs/` and the decisions in `docs/decisions/`. If you make a new architecture decision, add an ADR.
+- Strict TypeScript; no new `any` without justification. Each package keeps its tests next to the code (`*.test.ts`).
+- Add or update tests for the behavior you change.
 
-## 5. Checklist de rendimiento (obligatorio)
+## 5. Performance checklist (mandatory)
 
-Después de cualquier cambio en UI, WebGL, estado, IPC o el núcleo, aplica [docs/PERFORMANCE.md](docs/PERFORMANCE.md). En resumen:
+After any change to the UI, WebGL, state, IPC or the core, apply [docs/PERFORMANCE.md](docs/PERFORMANCE.md). In short:
 
-- Popovers, menús y modales sobre el mapa 3D: `bg-panel-solid` + `animate-[menu-in_.11s_ease-out]`; nunca `animate-[pop_…]` ni `backdrop-blur-*` encima del `<Canvas>`.
-- Selectores de Zustand (`useHub`) estables: nada de `s.foo ?? []` ni `.filter()`/`.map()` dentro del selector; usa constantes `EMPTY` y `useMemo`.
-- Pantallas y modales nuevos con `React.lazy`; dependencias pesadas (> 100 kB) en chunks diferidos.
-- `React.memo` en nodos 3D repetidos; nada de `new THREE.*` dentro de `useFrame` sin memoizar.
-- Streams frecuentes agrupados por frame; `invoke(...)` de Tauri deduplicados; escrituras SQLite en lote dentro de una transacción.
-- Presupuestos: `dist/assets/index-*.js` **≤ 450 kB** (≤ 140 kB gzip), CSS inicial ≤ 90 kB, 0 avisos de chunks de Vite.
+- Popovers, menus and modals over the 3D map: `bg-panel-solid` + `animate-[menu-in_.11s_ease-out]`; never `animate-[pop_…]` or `backdrop-blur-*` on top of the `<Canvas>`.
+- Stable Zustand selectors (`useHub`): no `s.foo ?? []` and no `.filter()`/`.map()` inside the selector; use `EMPTY` constants and `useMemo`.
+- New screens and modals with `React.lazy`; heavy dependencies (> 100 kB) in deferred chunks.
+- `React.memo` on repeated 3D nodes; no `new THREE.*` inside `useFrame` without memoizing.
+- Frequent streams batched per frame; Tauri `invoke(...)` calls deduplicated; SQLite writes batched inside a transaction.
+- Budgets: `dist/assets/index-*.js` **≤ 450 kB** (≤ 140 kB gzip), initial CSS ≤ 90 kB, 0 Vite chunk warnings.
 
-Comprueba:
+Check with:
 
 ```bash
-pnpm --filter @hub/desktop build   # revisa el tamaño de index-*.js
+pnpm --filter @hub/desktop build   # check the size of index-*.js
 pnpm test && pnpm typecheck
 ```
 
-## 6. Qué revisamos en un pull request
+## 6. What we check in a pull request
 
-- [ ] `pnpm test && pnpm typecheck` en verde.
-- [ ] `pnpm --filter @hub/desktop build` sin avisos y dentro de los presupuestos de [docs/PERFORMANCE.md](docs/PERFORMANCE.md) (indica el tamaño de `index-*.js` en el PR).
-- [ ] Checklist de rendimiento revisado.
-- [ ] Textos de la interfaz en español; código y commits en inglés.
-- [ ] Capturas o un GIF si cambia algo visible.
-- [ ] Documentación actualizada (README, `docs/`, ADR si aplica).
-- [ ] Commits firmados con `Signed-off-by`.
+- [ ] `pnpm test && pnpm typecheck` green.
+- [ ] `pnpm --filter @hub/desktop build` with no warnings and within the budgets in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) (state the size of `index-*.js` in the PR).
+- [ ] Performance checklist reviewed.
+- [ ] Code, comments and commits in English; any new UI text follows the current UI language (Spanish) until i18n lands.
+- [ ] Screenshots or a GIF if anything visible changes.
+- [ ] Documentation updated (README, `docs/`, ADR if applicable).
+- [ ] Commits signed off with `Signed-off-by`.
 
-## 7. Licencia de las contribuciones
+## 7. Licensing of contributions
 
-Nexo se publica con la [PolyForm Noncommercial License 1.0.0](LICENSE). Al enviar un pull request:
+Nexo is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). By submitting a pull request:
 
-- aceptas que tu contribución se publique bajo esa misma licencia, y que quien mantiene el proyecto pueda distribuirla con ella;
-- confirmas que la escribiste tú o que tienes derecho a aportarla (no copias código con una licencia incompatible ni de tu empleador sin permiso).
+- you agree that your contribution is published under that same license, and that the maintainer may distribute it under it;
+- you confirm that you wrote it or have the right to contribute it (no code copied under an incompatible license, and none from your employer without permission).
 
-Lo confirmas firmando cada commit con `git commit -s`, que añade una línea como esta (al estilo del [Developer Certificate of Origin](https://developercertificate.org/)):
+You confirm this by signing off each commit with `git commit -s`, which adds a line like this (in the style of the [Developer Certificate of Origin](https://developercertificate.org/)):
 
 ```text
-Signed-off-by: Tu Nombre <tu@email.com>
+Signed-off-by: Your Name <you@example.com>
 ```
 
-Si olvidaste firmar, puedes corregirlo con `git commit --amend -s` (último commit) o `git rebase --signoff main` (toda la rama) y volver a subir la rama.
+If you forgot to sign off, fix it with `git commit --amend -s` (last commit) or `git rebase --signoff main` (the whole branch) and push the branch again.
 
-## 8. Reportar errores y proponer ideas
+## 8. Reporting bugs and suggesting ideas
 
-Abre un issue en <https://github.com/thanatosartcoder/nexo/issues> con:
+Open an issue at <https://github.com/thanatosartcoder/nexo/issues> with:
 
-- qué hiciste, qué esperabas y qué pasó;
-- sistema operativo y versión, versión de Node (`node -v`) y qué CLIs de IA usas (Claude Code, Antigravity, OpenCode);
-- el resultado de **Doctor** (Ajustes → Ejecutar Doctor) si tiene que ver con CLIs o la puesta a punto;
-- las últimas líneas de `~/.hub-ia/logs/core.log` y, si es visual, una captura.
+- what you did, what you expected and what happened;
+- operating system and version, Node version (`node -v`) and which AI CLIs you use (Claude Code, Antigravity, OpenCode);
+- the output of **Doctor** (Settings → Run Doctor; *Ajustes → Ejecutar Doctor* in the UI) if it relates to CLIs or setup;
+- the last lines of `~/.hub-ia/logs/core.log` and, if it is visual, a screenshot.
 
-Revisa que el log no contenga rutas o nombres que no quieras publicar.
+Check that the log contains no paths or names you don't want to publish.
 
-Para fallos de seguridad (por ejemplo, algo que exponga el token del orquestador o permita ejecutar comandos sin aprobación), no abras un issue público: escribe directamente a quien mantiene el proyecto desde su perfil de GitHub.
+For security issues (for example, anything that exposes the orchestrator token or allows running commands without approval), do not open a public issue: contact the maintainer directly through their GitHub profile.
