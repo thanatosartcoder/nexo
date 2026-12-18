@@ -1,307 +1,311 @@
+English · [Español](README.es.md)
+
 <div align="center">
 
 # Nexo
 
-**Un escritorio para trabajar con varios agentes de IA a la vez: comparten el contexto, se reparten la cuota y ves tu código como una ciudad.**
+**A desktop app for working with several AI agents at once: they share context, split your quota between them, and you see your code as a city.**
 
-[![Licencia: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/licencia-PolyForm%20Noncommercial%201.0.0-c98a5e)](LICENSE)
-![Plataformas: macOS · Linux sin probar](https://img.shields.io/badge/plataformas-macOS%20%C2%B7%20Linux%20(sin%20probar)-6b7280)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-c98a5e)](LICENSE)
+![Platforms: macOS · Linux untested](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Linux%20(untested)-6b7280)
 ![Node 22.13+](https://img.shields.io/badge/node-22.13%2B-3c873a)
 ![pnpm 11](https://img.shields.io/badge/pnpm-11-f69220)
 ![Tauri 2](https://img.shields.io/badge/tauri-2-24c8db)
 
-![La ciudad del código de Nexo: cada edificio es un módulo del repositorio, con la lista de tareas a la izquierda](docs/images/ciudad.png)
+![Nexo's code city: each building is a module of the repository, with the task list on the left](docs/images/ciudad.png)
 
 </div>
 
-## ¿Qué es Nexo?
+> **Note on the UI language:** the app's interface, and therefore every screenshot below, is currently in Spanish. English UI support is planned. Where this README names a button or screen, it uses the label you will see in the app, with an English gloss the first time.
 
-Nexo es una app de escritorio (macOS; Linux en camino) que orquesta los **CLIs oficiales** de IA que ya usas (Claude Code, Antigravity y OpenCode) sobre tu repositorio:
+## What is Nexo?
 
-- **Un solo contexto para todos los agentes.** Decisiones, traspasos y notas viven en un Context Hub local (servidor MCP) que todos los agentes leen y escriben.
-- **Usa la cuota que te queda.** Un router elige el modelo según la dificultad de la tarea y la cuota de cada suscripción. Si una se agota, la tarea **pasa la posta** a otro proveedor con todo su contexto.
-- **Cada tarea en su worktree.** Los agentes trabajan en `.hub/worktrees/<tarea>` (rama `hub/<tarea>`); tú revisas el diff y fusionas o descartas.
-- **Tu código como una ciudad.** Cada módulo es un edificio; las calles son los imports y los operarios son los agentes trabajando.
+Nexo is a desktop app (macOS today; Linux on the way) that orchestrates the **official AI CLIs** you already use (Claude Code, Antigravity and OpenCode) on top of your repository:
 
-Nexo no usa claves de API ni toca los tokens OAuth de tus CLIs: lanza los binarios oficiales que tienes instalados, con tus suscripciones.
+- **One context for every agent.** Decisions, handoffs and notes live in a local Context Hub (an MCP server) that all agents read from and write to.
+- **Use the quota you have left.** A router picks the model based on task difficulty and the remaining quota of each subscription. If one runs out, the task **passes the baton** to another provider with its full context.
+- **Every task in its own worktree.** Agents work in `.hub/worktrees/<task>` (branch `hub/<task>`); you review the diff and merge or discard.
+- **Your code as a city.** Each module is a building, streets are imports, and agents show up as workers at the buildings they are working on.
 
-> Nexo se llamaba antes «Hub IA». Por eso las rutas internas siguen siendo `~/.hub-ia`, `.hub/` y los paquetes `@hub/*`.
+Nexo does not use API keys and never touches the OAuth tokens of your CLIs: it launches the official binaries you have installed, with your own subscriptions.
 
-## Contenido
+> Nexo used to be called "Hub IA", which is why the internal paths are still `~/.hub-ia`, `.hub/` and the `@hub/*` packages.
 
-- [Funciones](#funciones)
-- [Requisitos](#requisitos)
-- [Cómo iniciarlo (desarrollo)](#cómo-iniciarlo-desarrollo)
-- [Empaquetar](#empaquetar)
-- [Para quién es](#para-quién-es)
-- [Arquitectura](#arquitectura)
-- [Datos y privacidad](#datos-y-privacidad)
-- [Estado](#estado)
-- [Contribuir](#contribuir)
-- [Licencia](#licencia)
+## Contents
 
-## Funciones
+- [Features](#features)
+- [Requirements](#requirements)
+- [Getting started (development)](#getting-started-development)
+- [Packaging](#packaging)
+- [Who it is for](#who-it-is-for)
+- [Architecture](#architecture)
+- [Data and privacy](#data-and-privacy)
+- [Status](#status)
+- [Contributing](#contributing)
+- [License](#license)
 
-### La ciudad del código
+## Features
 
-Nexo analiza el repositorio y dibuja cada módulo como un edificio en 3D: la altura sale de las líneas de código, las calles son los imports entre módulos y los agentes aparecen como operarios en el edificio donde trabajan. Al terminar flujos ganas pisos para tus edificios.
+### The code city
 
-- Capas del mapa: actividad de los últimos 30 días, módulos sin tests, complejidad y fallos de agentes.
-- **Rayos X**: resalta qué edificios y calles toca una tarea o una rama.
-- Desglose de lenguajes del repo y de cada edificio, minimapa, buscador y «Seguir agente».
-- **Entrar en un edificio** grande para verlo como una sub-ciudad, y «Organizar con IA» para agrupar módulos.
+Nexo analyzes your repository and draws each module as a 3D building: height comes from lines of code, streets are the imports between modules, and agents appear as workers at the building where they are working. As you finish workflows you earn extra floors for your buildings.
 
-![La ciudad con agentes trabajando: andamios en los edificios con tareas en curso y el progreso del flujo arriba a la izquierda (orquestador simulado)](docs/images/ciudad-agentes.png)
+- Map layers: activity over the last 30 days, modules without tests, complexity and agent failures.
+- **X-ray** (*Rayos X*): highlights the buildings and streets a task or branch touches.
+- Language breakdown for the repo and for each building, minimap, search and "Follow agent" (*Seguir agente*).
+- **Enter a building** to see a large one as a sub-city, and "Organize with AI" (*Organizar con IA*) to group modules.
 
-### Plano del edificio: Constelación y Planta
+![The city with agents at work: scaffolding on buildings with running tasks and the workflow progress at the top left (simulated orchestrator)](docs/images/ciudad-agentes.png)
 
-Desde la ficha de un edificio, **Plano** muestra sus archivos y cómo se importan entre sí (el grafo de código de la fase 17). Las salas son archivos (más grandes cuanto más importantes), los pasillos son imports y las puertas llevan a otros edificios.
+### Building plan: Constellation and Floor plan
 
-- **Constelación** (por defecto): un grafo de fuerzas donde cada carpeta tiene su color y las puertas a otros módulos quedan alrededor.
-- **Planta**: el mismo grafo dibujado como plano arquitectónico, con alas por carpeta.
-- Desde una tarea, el plano marca qué archivos recibió el agente («plano entregado») y cuáles editó («obras»).
+From a building's card, **Plano** (building plan) shows its files and how they import each other (the code graph from phase 17). Rooms are files (bigger when more important), corridors are imports, and doors lead to other buildings.
 
-| Constelación | Planta |
+- **Constelación** (Constellation, the default): a force-directed graph where each folder has its own color and the doors to other modules sit around the edge.
+- **Planta** (Floor plan): the same graph drawn as an architectural plan, with a wing per folder.
+- From a task, the plan marks which files the agent was given ("plano entregado", plan delivered) and which it edited ("obras", works in progress).
+
+| Constellation | Floor plan |
 |---|---|
-| ![Plano en estilo Constelación del módulo desktop: archivos como estrellas agrupadas por carpeta y puertas hacia shared, ui, workflows y otros módulos](docs/images/plano-constelacion.png) | ![Plano en estilo Planta del módulo desktop: archivos como salas dentro de las alas src y src-tauri, con puertas a otros módulos en los bordes](docs/images/plano-planta.png) |
+| ![Constellation-style plan of the desktop module: files as stars grouped by folder and doors to shared, ui, workflows and other modules](docs/images/plano-constelacion.png) | ![Floor-plan-style plan of the desktop module: files as rooms inside the src and src-tauri wings, with doors to other modules on the edges](docs/images/plano-planta.png) |
 
-El mismo índice da a los agentes los **archivos clave** del edificio al empezar una tarea y tres herramientas MCP (`key_files`, `find_files`, `related_files`) para no explorar el repo a ciegas. En Ajustes → Grafo de código puedes medir si eso reduce la exploración.
+The same index gives agents a building's **key files** when they start a task, plus three MCP tools (`key_files`, `find_files`, `related_files`) so they don't explore the repo blindly. In Settings → Code graph (*Ajustes → Grafo de código*) you can measure whether this reduces exploration.
 
-### Tareas, Kanban y worktrees
+### Tasks, Kanban and worktrees
 
-- Escribe una tarea en la barra superior o pega un enlace de **Jira, GitHub Issues o Linear** para importarla.
-- Kanban con arrastrar y soltar: Por hacer → En curso → Revisión → Hecho.
-- Checklists en la descripción (`- [ ]`) con el avance en la tarjeta.
-- Detalle con la salida del agente en vivo, tokens, costo equivalente, **terminal en el worktree** y diff estilo IDE (lado a lado o unificado, con comentarios que se envían al agente).
-- Fusionar o descartar el worktree; un agente puede resolver los conflictos de fusión.
-- Pantalla de **Worktrees** para abrir, limpiar los huérfanos y ver su estado.
+- Type a task in the top bar, or paste a **Jira, GitHub Issues or Linear** link to import it.
+- Drag-and-drop Kanban: To do → In progress → Review → Done (*Por hacer → En curso → Revisión → Hecho*).
+- Checklists in the description (`- [ ]`) with progress shown on the card.
+- A detail view with live agent output, tokens, equivalent cost, a **terminal in the worktree** and an IDE-style diff (side by side or unified, with comments that are sent to the agent).
+- Merge or discard the worktree; an agent can resolve merge conflicts.
+- A **Worktrees** screen to open them, clean up orphans and check their status.
 
-![Kanban de tareas con columnas Por hacer, En curso, Revisión y Hecho](docs/images/kanban.png)
+![Task Kanban with columns Por hacer, En curso, Revisión and Hecho](docs/images/kanban.png)
 
-### Router por cuota y «Pasar la posta»
+### Quota-aware router and "Pasar la posta" (pass the baton)
 
-- Un clasificador barato pone a cada tarea un nivel del 1 al 5, y una **tabla editable** decide qué modelo de cada proveedor la hace.
-- El router mira cuánta cuota queda en cada ventana (5 h y 7 d) y elige en consecuencia; puede esperar al reinicio de la cuota en vez de gastar el respaldo.
-- Cuando un proveedor llega al umbral (95 % por defecto), avisa durante 6 s y la tarea pasa a otro proveedor **con su contexto**. Puedes quedarte o deshacer el cambio.
-- **Pasar la posta** a mano: cambia de modelo a mitad de una tarea dejando una indicación para el siguiente agente.
-- Presupuesto semanal para lo que se lanza solo (flujos por horario, por commit o por PR).
+- A cheap classifier gives each task a level from 1 to 5, and an **editable table** decides which model from each provider handles it.
+- The router checks how much quota is left in each window (5 h and 7 d) and chooses accordingly; it can wait for the quota to reset instead of burning the fallback.
+- When a provider reaches the threshold (95% by default), a 6-second notice appears and the task moves to another provider **with its context**. You can stay or undo the switch.
+- **Pasar la posta** by hand: switch models mid-task, leaving a note for the next agent.
+- Weekly budget for anything that launches on its own (scheduled, per-commit or per-PR workflows).
 
-| Aviso de cambio de suscripción | Tabla de asignación |
+| Subscription switch notice | Assignment table |
 |---|---|
-| ![Aviso de cambio: Claude Sonnet al 95 % de la sesión, la tarea pasará a Gemini 4 Neon y el contexto viaja por el Context Hub (orquestador simulado)](docs/images/cambio-de-suscripcion.png) | ![Tabla de asignación del router: modelo de Claude y de Gemini para cada nivel de tarea](docs/images/router.png) |
+| ![Switch notice: Claude Sonnet at 95% of the session, the task will move to Gemini 4 Neon and the context travels through the Context Hub (simulated orchestrator)](docs/images/cambio-de-suscripcion.png) | ![Router assignment table: a Claude model and a Gemini model for each task level](docs/images/router.png) |
 
-### Cuotas y uso
+### Quotas and usage
 
-Porcentaje usado de cada ventana, cuándo se reinicia y si llegas con el ritmo actual; informe semanal con lo que habría costado por API, éxito al primer intento y desperdicio; comparativa de calidad y costo por modelo y rol. Con el icono de la **barra de menús** ves las cuotas sin abrir la ventana.
+Percentage used in each window, when it resets and whether you will make it at the current pace; a weekly report with what it would have cost through the API, first-attempt success and waste; and a quality and cost comparison by model and role. The **menu bar** icon shows your quotas without opening the window.
 
-![Pantalla de Cuotas y uso con las ventanas de 5 horas y 7 días de Gemini y Claude (orquestador simulado)](docs/images/cuotas.png)
+![Quotas and usage screen (Cuotas y uso) with the 5-hour and 7-day windows for Gemini and Claude (simulated orchestrator)](docs/images/cuotas.png)
 
-La cuota de Claude se lee de la barra de estado de Claude Code, sin gastar tokens (ADR-0011). Doctor la instala en un clic; a mano necesita `jq`:
+Claude's quota is read from Claude Code's status line, without spending tokens (ADR-0011). Doctor installs it in one click; by hand it needs `jq`:
 
 ```sh
 mkdir -p ~/.hub && cp scripts/claude-statusline.sh ~/.hub/ && chmod +x ~/.hub/claude-statusline.sh
 ```
 
-y en `~/.claude/settings.json`:
+and in `~/.claude/settings.json`:
 
 ```json
 "statusLine": { "type": "command", "command": "~/.hub/claude-statusline.sh" }
 ```
 
-### Flujos y canvas de agentes
+### Workflows and the agent canvas
 
-Los flujos encadenan agentes con roles (Planner, Implementer, Reviewer, Tester, Docs…), cada uno con su modelo, su respaldo y su tope de tokens. Se guardan como YAML en `.hub/flujos/` y se versionan con git.
+Workflows chain agents with roles (Planner, Implementer, Reviewer, Tester, Docs…), each with its own model, fallback and token cap. They are stored as YAML in `.hub/flujos/` (*flujos* = workflows) and versioned with git.
 
-- Cuatro plantillas (Feature completa, Bugfix rápido, Refactor seguro, Revisión cruzada de PR), generar un flujo describiéndolo o **desde tu `CLAUDE.md`**.
-- Pasos de aprobación humana, condiciones y reintentos, pasos en paralelo, tests del proyecto como semáforo.
-- Disparadores: manual, por nivel de tarea, por horario, por commit en una rama, por fallo de CI y por pull request.
-- El **canvas** muestra el flujo como nodos (React Flow), con la línea de tiempo de tokens y el avance en vivo.
+- Four templates (Full feature, Quick bugfix, Safe refactor, Cross-review of a PR), plus generating a workflow from a description or **from your `CLAUDE.md`**.
+- Human approval steps, conditions and retries, parallel steps, and the project's tests as a traffic light.
+- Triggers: manual, by task level, by schedule, by commit on a branch, by CI failure and by pull request.
+- The **canvas** shows the workflow as nodes (React Flow), with a token timeline and live progress.
 
-| Editor de flujos | Canvas de agentes |
+| Workflow editor | Agent canvas |
 |---|---|
-| ![Editor del flujo «Feature completa»: pasos con rol, modelo, respaldo y herramientas MCP, y a la derecha disparador y presupuesto](docs/images/flujos.png) | ![Canvas con los nodos Planner, Implementer, Reviewer y Tester conectados al Context Hub y la línea de tiempo de tokens](docs/images/canvas.png) |
+| ![Editor for the "Feature completa" (full feature) workflow: steps with role, model, fallback and MCP tools, and the trigger and budget on the right](docs/images/flujos.png) | ![Canvas with the Planner, Implementer, Reviewer and Tester nodes connected to the Context Hub, and the token timeline](docs/images/canvas.png) |
 
-### Context Hub: memoria, prompts y reglas
+### Context Hub: memory, prompts and rules
 
-Un servidor MCP local que Nexo conecta a cada agente, con 11 herramientas (`get_project_context`, `search_memory`, `save_decision`, `get_handoff`, `write_handoff`, `key_files`, …).
+A local MCP server that Nexo connects to every agent, with 11 tools (`get_project_context`, `search_memory`, `save_decision`, `get_handoff`, `write_handoff`, `key_files`, …).
 
-- **Memoria** con búsqueda híbrida (palabras clave + embeddings locales): decisiones, traspasos, notas, documentos importados y `CONTEXT.md`, filtrable por módulo.
-- `CONTEXT.md` es la fuente única: Nexo genera `CLAUDE.md`, `GEMINI.md` y `AGENTS.md` a partir de él sin pisar tus ediciones manuales.
-- **Prompts** reutilizables con variables (`{{tarea}}`, `{{rama}}`, `{{archivos}}`…) que se invocan con `/` al escribir una tarea o desde un paso de flujo.
-- **Reglas** (estilo, seguridad, verificación) que se aplican solas por alcance y rol, o se vinculan a prompts, flujos y tareas.
+- **Memory** with hybrid search (keywords + local embeddings): decisions, handoffs, notes, imported documents and `CONTEXT.md`, filterable by module.
+- `CONTEXT.md` is the single source of truth: Nexo generates `CLAUDE.md`, `GEMINI.md` and `AGENTS.md` from it without overwriting your manual edits.
+- Reusable **prompts** with variables (`{{tarea}}`, `{{rama}}`, `{{archivos}}`… i.e. task, branch, files) that you invoke with `/` when writing a task or from a workflow step.
+- **Rules** (style, security, verification) that apply automatically by scope and role, or can be linked to prompts, workflows and tasks.
 
-![Context Hub en la pestaña Prompts: el prompt «Corregir bug» con sus reglas vinculadas y variables detectadas](docs/images/context-hub-prompts.png)
+![Context Hub on the Prompts tab: the "Corregir bug" (fix bug) prompt with its linked rules and detected variables](docs/images/context-hub-prompts.png)
 
-### Y además
+### And more
 
-- **Arena**: 2 o 3 modelos resuelven la misma tarea en paralelo, cada uno en su worktree; comparas y eliges la ganadora.
-- **PRs y CI**: panel de pull requests y checks de GitHub a través de `gh`; desde un check en rojo lanzas un agente que lo arregla.
-- **Varios repos** a la vez, con perfiles de workspace y cuotas compartidas.
-- **Aprobación de comandos en vivo**: si un agente pide algo fuera de la lista de comandos seguros, decides tú (una vez, siempre en este repo o denegar).
-- Paleta de comandos **⌘K**, captura rápida de tareas con un atajo global, notificaciones nativas accionables.
-- **Doctor**: comprueba CLIs, sesión, statusline, SQLite y worktrees, y repara en un clic.
-- **Logros**: la XP premia la eficiencia (flujos terminados, tareas bajo presupuesto, revisiones cruzadas), nunca gastar tokens. Desbloquea estatuas, parques y otros adornos para la ciudad.
+- **Arena**: 2 or 3 models solve the same task in parallel, each in its own worktree; you compare and pick the winner.
+- **PRs and CI**: a pull request and GitHub checks panel through `gh`; from a failing check you can launch an agent that fixes it.
+- **Several repos** at once, with workspace profiles and shared quotas.
+- **Live command approval**: if an agent asks for something outside the safe-command list, you decide (once, always in this repo, or deny).
+- **⌘K** command palette, quick task capture with a global shortcut, and actionable native notifications.
+- **Doctor**: checks CLIs, sessions, the status line, SQLite and worktrees, and repairs them in one click.
+- **Achievements** (*Logros*): XP rewards efficiency (finished workflows, tasks under budget, cross-reviews), never spending tokens. Unlock statues, parks and other decorations for the city.
 
-![Pantalla de Logros con el nivel, los objetivos de la semana y los logros por desbloquear](docs/images/logros.png)
+![Achievements screen (Logros) with the level, the weekly goals and achievements still to unlock](docs/images/logros.png)
 
-> Las capturas se hicieron con el propio código de Nexo como proyecto de ejemplo. Las marcadas como «orquestador simulado» usan los datos de demostración que trae la UI cuando no hay un orquestador conectado (proyecto ficticio `reservas-app`).
+> The screenshots were taken with Nexo's own code as the sample project. Those labeled "simulated orchestrator" use the demo data the UI ships with when no orchestrator is connected (a fictional project called `reservas-app`).
 
-## Requisitos
+## Requirements
 
-| Herramienta | Versión | Para qué |
+| Tool | Version | Used for |
 |---|---|---|
-| Node.js | 22.13 o más reciente | El orquestador (usa `node:sqlite`). También en la máquina donde se use la app empaquetada. |
+| Node.js | 22.13 or newer | The orchestrator (uses `node:sqlite`). Also needed on the machine where the packaged app runs. |
 | pnpm | 11 | Monorepo (`packageManager: pnpm@11.1.2`). |
-| Rust | estable, 1.92+ | La app de escritorio (Tauri 2). No hace falta para la UI en el navegador. |
-| git | cualquiera reciente | Worktrees, diff, fusión, churn. |
-| Dependencias de Tauri | según el sistema | Ver [docs/EMPAQUETAR.md](docs/EMPAQUETAR.md). |
+| Rust | stable, 1.92+ | The desktop app (Tauri 2). Not needed for the browser UI. |
+| git | any recent version | Worktrees, diff, merge, churn. |
+| Tauri dependencies | depends on the OS | See [docs/PACKAGING.md](docs/PACKAGING.md). |
 
-CLIs de IA compatibles (al menos uno, con su sesión iniciada):
+Supported AI CLIs (at least one, signed in):
 
-| CLI | Binario | Modelos |
+| CLI | Binary | Models |
 |---|---|---|
-| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `claude` | Claude Opus, Sonnet y Haiku |
-| Antigravity CLI | `agy` (modo ACP) | Gemini 4 (Neon, Carbon, Hydrogen) |
-| [OpenCode](https://opencode.ai) | `opencode` | Los modelos que tengas configurados en OpenCode |
+| [Claude Code](https://docs.claude.com/en/docs/claude-code) | `claude` | Claude Opus, Sonnet and Haiku |
+| Antigravity CLI | `agy` (ACP mode) | Gemini 4 (Neon, Carbon, Hydrogen) |
+| [OpenCode](https://opencode.ai) | `opencode` | Whichever models you have configured in OpenCode |
 
-Opcionales: [`gh`](https://cli.github.com/) para PRs, CI e importar issues; `jq` para la cuota real de Claude.
+Optional: [`gh`](https://cli.github.com/) for PRs, CI and importing issues; `jq` for Claude's real quota.
 
-## Cómo iniciarlo (desarrollo)
+## Getting started (development)
 
 ```bash
 pnpm install
-pnpm app                                  # app de escritorio: lanza ella misma el orquestador
+pnpm app                                  # desktop app: it launches the orchestrator itself
 ```
 
-**App de escritorio:** la primera vez pide la carpeta del proyecto (se guarda en `~/.hub-ia/config.json`). Desde ahí, al abrir la app arranca el orquestador sobre esa carpeta y lo detiene al salir; si la app muere de golpe, el orquestador se cierra solo en unos 2 s. Para cambiar de proyecto, pulsa su nombre en la barra superior. Si ya hay un orquestador en el puerto 4317 (por ejemplo, `pnpm core`), la app usa ese.
+**Desktop app:** the first time, it asks for the project folder (saved in `~/.hub-ia/config.json`). From then on, opening the app starts the orchestrator on that folder and stops it on exit; if the app dies abruptly, the orchestrator shuts itself down within about 2 s. To switch project, click its name in the top bar. If an orchestrator is already running on port 4317 (for example, `pnpm core`), the app uses that one.
 
-Otras formas de arrancarlo:
+Other ways to run it:
 
 ```bash
-pnpm --filter @hub/desktop dev            # solo la UI en el navegador: http://localhost:1420
-pnpm core --repo /ruta/a/tu/repo          # orquestador a mano en :4317 (para el navegador o depurar)
-pnpm fake-core                            # orquestador simulado por WebSocket en :4317
-pnpm test && pnpm typecheck               # tests y tipos de todo el monorepo
+pnpm --filter @hub/desktop dev            # UI only, in the browser: http://localhost:1420
+pnpm core --repo /path/to/your/repo       # orchestrator by hand on :4317 (for the browser, or debugging)
+pnpm fake-core                            # simulated orchestrator over WebSocket on :4317
+pnpm test && pnpm typecheck               # tests and types for the whole monorepo
 ```
 
-- **Solo navegador:** si no hay ningún orquestador corriendo, la UI usa uno simulado dentro de la página (aparece la etiqueta **Simulado**). Sirve para trabajar en la interfaz sin CLIs ni cuota.
-- **Con `pnpm core`:** escribe una tarea en la barra superior, ábrela (**Ver detalle**), pulsa **Iniciar** y usa **Pasar la posta**. En modo desarrollo, el botón **Simular: Claude al 95%** del mapa dispara el aviso de cambio de suscripción.
-- **Opciones del orquestador:** `--port` (o `HUB_PORT`), `--global-db <ruta>` (o `HUB_GLOBAL_DB`), `HUB_NO_EMBED=1` para memoria solo por palabras clave.
-- El orquestador exige un token para conectarse (ADR-0012); se guarda en `~/.hub-ia/core-token` y el servidor de Vite se lo pasa a la UI en desarrollo.
+- **Browser only:** if no orchestrator is running, the UI uses a simulated one inside the page (a **Simulado** (simulated) label appears). It lets you work on the interface without CLIs or quota.
+- **With `pnpm core`:** type a task in the top bar, open it (**Ver detalle**, view details), press **Iniciar** (start) and use **Pasar la posta**. In development mode, the **Simular: Claude al 95%** button on the map triggers the subscription switch notice.
+- **Orchestrator options:** `--port` (or `HUB_PORT`), `--global-db <path>` (or `HUB_GLOBAL_DB`), and `HUB_NO_EMBED=1` for keyword-only memory.
+- The orchestrator requires a token to connect (ADR-0012); it is stored in `~/.hub-ia/core-token` and the Vite dev server passes it to the UI in development.
 
-## Empaquetar
+## Packaging
 
 ```bash
 pnpm --filter @hub/desktop tauri build
 ```
 
-Compila la interfaz, empaqueta el orquestador con `scripts/package-core.mjs` (ADR-0013) y genera `Nexo.app` y el `.dmg` en `apps/desktop/src-tauri/target/release/bundle/`.
+This builds the interface, bundles the orchestrator with `scripts/package-core.mjs` (ADR-0013) and produces `Nexo.app` and the `.dmg` in `apps/desktop/src-tauri/target/release/bundle/`.
 
-- **macOS:** probado.
-- **Linux:** debería funcionar, pero **aún no se ha probado**: `tauri build --bundles deb,rpm,appimage` con las dependencias de WebKitGTK.
-- **Windows:** no soportado todavía (el shell usa grupos de procesos y un shell Unix para encontrar `node` y los CLIs).
-- Hay que empaquetar en cada sistema: `onnxruntime-node` y `sqlite-vec` son binarios nativos de cada plataforma. La app usa el `node` del sistema (22.13+).
+- **macOS:** tested.
+- **Linux:** should work, but it **has not been tested yet**: `tauri build --bundles deb,rpm,appimage` with the WebKitGTK dependencies.
+- **Windows:** not supported yet (the shell uses process groups and a Unix shell to locate `node` and the CLIs).
+- You have to package on each system: `onnxruntime-node` and `sqlite-vec` are native, per-platform binaries. The app uses the system `node` (22.13+).
 
-La guía completa, paso a paso para cada sistema y con solución de problemas, está en **[docs/EMPAQUETAR.md](docs/EMPAQUETAR.md)**.
+The full step-by-step guide for each system, with troubleshooting, is in **[docs/PACKAGING.md](docs/PACKAGING.md)**.
 
-## Para quién es
+## Who it is for
 
-- **Quien paga más de una suscripción de IA** (por ejemplo, Claude y Gemini) y quiere aprovechar las dos sin copiar el contexto a mano cada vez que una se agota.
-- **Quien quiere delegar tareas a agentes con control**: cada tarea aislada en su worktree, diff antes de fusionar, presupuestos, aprobación de comandos y revisión cruzada entre proveedores.
-- **Quien quiere entender un repositorio**: la ciudad, las capas y el plano de cada edificio ayudan a ver qué módulos pesan, cuáles cambian y cómo se conectan.
-- **Equipos pequeños** que quieren compartir reglas, prompts y flujos versionados en el repo (`.hub/flujos/`, `CONTEXT.md`).
+- **Anyone paying for more than one AI subscription** (for example, Claude and Gemini) who wants to make the most of both without copying context by hand every time one runs out.
+- **Anyone who wants to delegate tasks to agents with control**: each task isolated in its own worktree, a diff before merging, budgets, command approval and cross-review between providers.
+- **Anyone who wants to understand a repository**: the city, its layers and each building's plan help you see which modules carry weight, which ones change and how they connect.
+- **Small teams** that want to share rules, prompts and workflows versioned in the repo (`.hub/flujos/`, `CONTEXT.md`).
 
-Lo que no es: Nexo no es un servicio en la nube ni un modelo propio. No sustituye a los CLIs, los orquesta. Hoy es una herramienta personal y local: cada persona la ejecuta en su máquina con sus propias suscripciones.
+What it is not: Nexo is not a cloud service or a model of its own. It does not replace the CLIs; it orchestrates them. Today it is a personal, local tool: each person runs it on their own machine with their own subscriptions.
 
-## Arquitectura
+## Architecture
 
-Monorepo con pnpm y Turborepo. El shell de escritorio solo arranca y vigila el orquestador; toda la lógica vive en Node y la interfaz habla con él por WebSocket (ADR-0001, ADR-0002).
+A monorepo with pnpm and Turborepo. The desktop shell only starts and watches the orchestrator; all the logic lives in Node, and the interface talks to it over WebSocket (ADR-0001, ADR-0002).
 
 ```mermaid
 flowchart LR
-  subgraph App["App de escritorio (Tauri 2 · Rust)"]
-    UI["Interfaz<br/>React 19 · three.js · React Flow"]
-    Shell["Shell: ventana, bandeja,<br/>notificaciones, atajo global"]
+  subgraph App["Desktop app (Tauri 2 · Rust)"]
+    UI["Interface<br/>React 19 · three.js · React Flow"]
+    Shell["Shell: window, tray,<br/>notifications, global shortcut"]
   end
-  Core["Orquestador<br/>@hub/core (Node 22)"]
-  Hub["Context Hub<br/>servidor MCP"]
-  CLIs["CLIs oficiales<br/>claude · agy · opencode"]
-  Repo[("Tu repositorio<br/>worktrees · .hub/")]
+  Core["Orchestrator<br/>@hub/core (Node 22)"]
+  Hub["Context Hub<br/>MCP server"]
+  CLIs["Official CLIs<br/>claude · agy · opencode"]
+  Repo[("Your repository<br/>worktrees · .hub/")]
   DB[("SQLite<br/>.hub/hub.sqlite<br/>~/.hub-ia/global.sqlite")]
 
-  Shell -- "lanza y vigila" --> Core
+  Shell -- "launches and watches" --> Core
   UI <-- "WebSocket + token" --> Core
-  Core -- "lanza" --> CLIs
+  Core -- "launches" --> CLIs
   CLIs <-- "MCP" --> Hub
   Core --> Repo
   Core --> DB
   Hub --> DB
 ```
 
-| Paquete | Qué hace |
+| Package | What it does |
 |---|---|
-| `apps/desktop` | Interfaz (React + Vite) y shell de Tauri (`src-tauri/`). |
-| `packages/core` | Orquestador: tareas, ejecuciones, worktrees, router, flujos, Arena, PRs, servidor WebSocket. |
-| `packages/adapters` | Adaptadores de Claude Code, Antigravity (ACP) y OpenCode; comandos seguros. |
-| `packages/context-hub` | Servidor MCP: memoria híbrida, traspasos, índice de código, sincronización de `CONTEXT.md`. |
-| `packages/router` | Clasificador de tareas, tabla de asignación y selección por cuota. |
-| `packages/workflows` | Formato YAML de flujos, validación y plantillas. |
-| `packages/city` | Módulos, imports, layout de la ciudad y del plano. |
-| `packages/gamification` | XP, niveles, logros y objetivos semanales. |
-| `packages/db` | Esquema y migraciones de SQLite. |
-| `packages/shared` | Tipos y protocolo de eventos compartidos. |
-| `packages/ui` | Tokens de diseño, temas y comprobación de contraste. |
-| `packages/fake-core` | Orquestador simulado para la UI y los tests. |
+| `apps/desktop` | Interface (React + Vite) and Tauri shell (`src-tauri/`). |
+| `packages/core` | Orchestrator: tasks, runs, worktrees, router, workflows, Arena, PRs, WebSocket server. |
+| `packages/adapters` | Adapters for Claude Code, Antigravity (ACP) and OpenCode; safe commands. |
+| `packages/context-hub` | MCP server: hybrid memory, handoffs, code index, `CONTEXT.md` sync. |
+| `packages/router` | Task classifier, assignment table and quota-based selection. |
+| `packages/workflows` | YAML workflow format, validation and templates. |
+| `packages/city` | Modules, imports, and the city and building-plan layouts. |
+| `packages/gamification` | XP, levels, achievements and weekly goals. |
+| `packages/db` | SQLite schema and migrations. |
+| `packages/shared` | Shared types and event protocol. |
+| `packages/ui` | Design tokens, themes and contrast checking. |
+| `packages/fake-core` | Simulated orchestrator for the UI and tests. |
 
-Más contexto: [docs/SPEC.md](docs/SPEC.md), [docs/PLAN.md](docs/PLAN.md) y las decisiones en [docs/decisions/](docs/decisions/).
+More context: [docs/SPEC.md](docs/SPEC.md), [docs/PLAN.md](docs/PLAN.md) and the decisions in [docs/decisions/](docs/decisions/). Note that these internal design documents are still written in Spanish.
 
-## Datos y privacidad
+## Data and privacy
 
-Todo se guarda en tu máquina. Nexo no tiene servidor ni telemetría.
+Everything is stored on your machine. Nexo has no server and no telemetry.
 
-| Dónde | Qué |
+| Where | What |
 |---|---|
-| `~/.hub-ia/config.json` | Carpeta del proyecto elegida en la app de escritorio. |
-| `~/.hub-ia/global.sqlite` | Datos compartidos entre proyectos: uso y cuotas, perfiles, prompts y reglas. |
-| `~/.hub-ia/core-token` | Token del orquestador (solo legible por tu usuario). |
-| `~/.hub-ia/models/` | Modelo de embeddings local (~120 MB). |
-| `~/.hub-ia/logs/core.log` | Registro del orquestador. |
-| `<proyecto>/.hub/hub.sqlite` | Tareas, ejecuciones, memoria, ajustes, ciudad e índice de código del proyecto. |
-| `<proyecto>/.hub/worktrees/`, `.hub/runs/` | Worktrees de las tareas y salidas de las ejecuciones. |
-| `<proyecto>/.hub/flujos/*.yaml`, `.hub/city.json` | Flujos y organización de la ciudad: pensados para versionarse con git. |
+| `~/.hub-ia/config.json` | Project folder chosen in the desktop app. |
+| `~/.hub-ia/global.sqlite` | Data shared between projects: usage and quotas, profiles, prompts and rules. |
+| `~/.hub-ia/core-token` | Orchestrator token (readable only by your user). |
+| `~/.hub-ia/models/` | Local embeddings model (~120 MB). |
+| `~/.hub-ia/logs/core.log` | Orchestrator log. |
+| `<project>/.hub/hub.sqlite` | The project's tasks, runs, memory, settings, city and code index. |
+| `<project>/.hub/worktrees/`, `.hub/runs/` | Task worktrees and run outputs. |
+| `<project>/.hub/flujos/*.yaml`, `.hub/city.json` | Workflows and city layout: meant to be versioned with git. |
 
-Nexo añade `.hub/worktrees/`, `.hub/runs/`, `.hub/models/` y `.hub/*.sqlite*` a `.git/info/exclude` para no ensuciar tu repo.
+Nexo adds `.hub/worktrees/`, `.hub/runs/`, `.hub/models/` and `.hub/*.sqlite*` to `.git/info/exclude` so it doesn't clutter your repo.
 
-Las credenciales opcionales de Jira o Linear (Ajustes → Integraciones) se guardan solo en tu máquina, nunca en el repo.
+Optional Jira or Linear credentials (Settings → Integrations) are stored only on your machine, never in the repo.
 
-Conexiones a internet: la descarga del modelo de embeddings la primera vez (Hugging Face), `gh` si usas PRs/CI/issues, y Jira o Linear si los configuras. Ten en cuenta que **los CLIs de IA sí envían tu código a sus proveedores** (Anthropic, Google, el que uses en OpenCode), igual que si los usaras desde la terminal.
+Internet connections: the one-time download of the embeddings model (Hugging Face), `gh` if you use PRs/CI/issues, and Jira or Linear if you configure them. Keep in mind that **the AI CLIs do send your code to their providers** (Anthropic, Google, whichever you use in OpenCode), exactly as if you used them from the terminal.
 
-## Estado
+## Status
 
-Las fases 0 a 17b están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio.
+Phases 0 through 17b are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan.
 
-La lista completa, con lo que se verificó en cada fase, está en **[docs/ESTADO.md](docs/ESTADO.md)**.
+The full list, with what was verified in each phase, is in **[docs/STATUS.md](docs/STATUS.md)**.
 
-## Contribuir
+## Contributing
 
-Las contribuciones son bienvenidas. Lee **[CONTRIBUTING.md](CONTRIBUTING.md)** antes de abrir un pull request. En resumen:
+Contributions are welcome. Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** before opening a pull request. In short:
 
-- `main` está protegida: no se puede hacer `push` directo; todo entra por **pull request**.
-- Ramas `feat/…`, `fix/…`, `docs/…`; commits en inglés con *conventional commits*, firmados con `git commit -s`.
-- Interfaz y documentación en español.
-- `pnpm test && pnpm typecheck` en verde y el [checklist de rendimiento](docs/PERFORMANCE.md) revisado.
+- `main` is protected: direct `push` is not allowed; everything goes in through a **pull request**.
+- Branches named `feat/…`, `fix/…`, `docs/…`; commits in English using *conventional commits*, signed off with `git commit -s`.
+- Code, commits and public docs in English; the app UI is currently in Spanish (UI strings will move to i18n).
+- `pnpm test && pnpm typecheck` green and the [performance checklist](docs/PERFORMANCE.md) reviewed.
 
-## Licencia
+## License
 
-Nexo se publica con la **[PolyForm Noncommercial License 1.0.0](LICENSE)**.
+Nexo is released under the **[PolyForm Noncommercial License 1.0.0](LICENSE)**.
 
 Copyright (c) 2026 Roibert David Peñaloza Valencia ([@thanatosartcoder](https://github.com/thanatosartcoder)).
 
-En pocas palabras (el texto que vale es el de [LICENSE](LICENSE)):
+In short (the text in [LICENSE](LICENSE) is the one that governs):
 
-- **Puedes** usarlo, estudiarlo, modificarlo y compartirlo para fines **no comerciales**: uso personal, aprendizaje, investigación, proyectos por hobby, y uso dentro de organizaciones sin ánimo de lucro, instituciones educativas, organismos públicos de investigación o gobierno.
-- Si lo compartes o publicas una versión modificada, tiene que ir con esta misma licencia (o su URL) y la línea `Required Notice` del archivo LICENSE.
-- **No puedes** usarlo con fines comerciales: venderlo, ofrecerlo como servicio de pago, incluirlo en un producto comercial ni usarlo para el trabajo de una empresa con ánimo de lucro.
-- Para cualquier uso comercial necesitas **permiso por escrito del autor**. Escríbele a través de su [perfil de GitHub](https://github.com/thanatosartcoder).
+- **You may** use, study, modify and share it for **noncommercial** purposes: personal use, learning, research, hobby projects, and use inside nonprofits, educational institutions, public research organizations or government bodies.
+- If you share it or publish a modified version, it must carry this same license (or its URL) and the `Required Notice` line from the LICENSE file.
+- **You may not** use it commercially: selling it, offering it as a paid service, bundling it into a commercial product, or using it for the work of a for-profit company.
+- For any commercial use you need **written permission from the author**. Reach out through the author's [GitHub profile](https://github.com/thanatosartcoder).
 
-Nexo es **código disponible** (*source-available*), no código abierto según la definición de la OSI: puedes ver y modificar el código, pero la licencia restringe el uso comercial.
+Nexo is **source-available**, not open source under the OSI definition: you can read and modify the code, but the license restricts commercial use.

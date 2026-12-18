@@ -1,3 +1,5 @@
+[English](PACKAGING.md) · Español
+
 # Empaquetar Nexo en tu máquina
 
 Esta guía explica cómo generar el instalador de Nexo a partir del código. No hay binarios publicados: cada persona compila la app en su propio equipo.

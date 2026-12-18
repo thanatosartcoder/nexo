@@ -1,22 +1,22 @@
-## Qué cambia
+## What changes
 
-<!-- Resumen breve del cambio y por qué. Enlaza el issue si existe: «Closes #123». -->
+<!-- Brief summary of the change and why. Link the issue if there is one: "Closes #123". -->
 
-## Cómo probarlo
+## How to test it
 
-<!-- Pasos para comprobarlo a mano (repo de prueba, CLI simulado, pantalla concreta…). -->
+<!-- Steps to verify it by hand (test repo, simulated CLI, a specific screen…). -->
 
-## Capturas
+## Screenshots
 
-<!-- Obligatorio si cambia algo visible: capturas o un GIF de antes y después. -->
+<!-- Required if anything visible changes: before and after screenshots or a GIF. -->
 
 ## Checklist
 
-- [ ] La rama sale de `main` y usa un prefijo (`feat/`, `fix/`, `docs/`, `refactor/`, `perf/`, `test/`, `chore/`).
-- [ ] `pnpm test && pnpm typecheck` pasan.
-- [ ] `pnpm --filter @hub/desktop build` sin avisos; `index-*.js` dentro del presupuesto de [docs/PERFORMANCE.md](../docs/PERFORMANCE.md) (≤ 450 kB). Tamaño actual: ___ kB.
-- [ ] Revisé el checklist de rendimiento (popovers sin `pop`/`backdrop-blur` sobre el mapa, selectores `useHub` estables, `React.lazy` en pantallas nuevas, transacciones SQLite en lote).
-- [ ] Textos de interfaz y documentación en español; código, comentarios y commits en inglés.
-- [ ] Añadí o actualicé tests del comportamiento que cambia.
-- [ ] Actualicé la documentación (README, `docs/`, ADR si es una decisión de arquitectura).
-- [ ] Todos los commits están firmados (`git commit -s`) y acepto que mi contribución se publique bajo la licencia del proyecto (PolyForm Noncommercial 1.0.0).
+- [ ] The branch comes from `main` and uses a prefix (`feat/`, `fix/`, `docs/`, `refactor/`, `perf/`, `test/`, `chore/`).
+- [ ] `pnpm test && pnpm typecheck` pass.
+- [ ] `pnpm --filter @hub/desktop build` has no warnings; `index-*.js` is within the budget in [docs/PERFORMANCE.md](../docs/PERFORMANCE.md) (≤ 450 kB). Current size: ___ kB.
+- [ ] I reviewed the performance checklist (popovers without `pop`/`backdrop-blur` over the map, stable `useHub` selectors, `React.lazy` on new screens, batched SQLite transactions).
+- [ ] Code, comments, commits and public docs are in English; any new UI text follows the current UI language (Spanish) until i18n lands.
+- [ ] I added or updated tests for the behavior that changes.
+- [ ] I updated the documentation (README, `docs/`, ADR if it is an architecture decision).
+- [ ] All commits are signed off (`git commit -s`) and I agree that my contribution is published under the project license (PolyForm Noncommercial 1.0.0).

@@ -1,3 +1,5 @@
+[English](STATUS.md) · Español
+
 # Estado del proyecto
 
 Lista de fases de Nexo (antes «Hub IA») y lo que se verificó al cerrar cada una. El detalle de cada fase está en los planes de [`docs/`](.) y en las decisiones de [`docs/decisions/`](decisions/).
