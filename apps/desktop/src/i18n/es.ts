@@ -1023,6 +1023,7 @@ export const es = {
     colTokensPerStep: 'Tokens / paso',
     colUsdPerStep: 'USD / paso',
     ofRuns: 'de {runs}',
+    pct: '{pct} %',
     rolesNote: 'Se compara un modelo con otro en el mismo rol cuando tiene al menos 2 pasos. Las propuestas de Arena no cuentan.',
   },
   achievements: {

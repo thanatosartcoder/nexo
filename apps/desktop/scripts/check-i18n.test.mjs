@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { scan, scanTree } from './check-i18n.mjs';
 
 describe('check-i18n scan', () => {
@@ -44,8 +44,13 @@ describe('check-i18n scan, expressions and template literals', () => {
 });
 
 describe('check-i18n over the desktop source', () => {
+  const dirs = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
   it('reports a finding in any file of the tree, not only listed ones', () => {
     const dir = mkdtempSync(join(tmpdir(), 'i18n-'));
+    dirs.push(dir);
     mkdirSync(join(dir, 'screens'));
     writeFileSync(join(dir, 'screens', 'New.tsx'), '<p>Texto nuevo</p>\n');
     writeFileSync(join(dir, 'screens', 'New.test.tsx'), '<p>Texto de test</p>\n');

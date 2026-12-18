@@ -1022,6 +1022,7 @@ export const en: EnMessages = {
     colTokensPerStep: 'Tokens / step',
     colUsdPerStep: 'USD / step',
     ofRuns: 'of {runs}',
+    pct: '{pct}%',
     rolesNote: 'A model is compared with another in the same role when it has at least 2 steps. Arena proposals do not count.',
   },
   achievements: {

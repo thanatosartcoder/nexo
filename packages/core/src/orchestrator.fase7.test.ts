@@ -129,6 +129,12 @@ steps:
     const rep = (events.findLast((e) => e.t === 'report.ready') as Extract<HubEvent, { t: 'report.ready' }>).report;
     const testerStat = rep.roles.find((r) => r.role === 'tester');
     expect(testerStat).toMatchObject({ runs: 2, okPct: 50 });
+
+    // The red run's notice carries the duration as a number (one decimal), so the UI formats it per locale.
+    const red = events.find((e) => e.t === 'notice' && e.msg.code === 'tests.failed') as Extract<HubEvent, { t: 'notice' }>;
+    const seconds = red.msg.params?.seconds;
+    expect(typeof seconds).toBe('number');
+    expect(Number((seconds as number).toFixed(1))).toBe(seconds);
     orch.close();
   });
 });

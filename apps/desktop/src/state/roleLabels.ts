@@ -18,9 +18,6 @@ const ROLE_SET = {
   custom: true,
 } satisfies Record<FlowRole, true>;
 
-/** Roles a rule can be limited to; approval steps never run an agent. */
-export const RULE_ROLES = (Object.keys(ROLE_SET) as FlowRole[]).filter((r) => r !== 'approval');
-
 const isRole = (role: string): role is FlowRole => Object.hasOwn(ROLE_SET, role);
 
 /** Role name in the UI language (unknown roles show as written). */

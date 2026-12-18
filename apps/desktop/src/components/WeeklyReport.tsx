@@ -258,7 +258,7 @@ export function WeeklyReport() {
         />
         <Tile
           label={t('weekly.firstTry')}
-          value={report.firstTryPct !== undefined ? `${report.firstTryPct} %` : '—'}
+          value={report.firstTryPct !== undefined ? t('weekly.pct', { pct: report.firstTryPct }) : '—'}
           sub={t('weekly.firstTryHint')}
         />
         <Tile
@@ -356,10 +356,10 @@ export function WeeklyReport() {
                       </span>
                     </td>
                     <td className="py-1.5 text-right font-mono text-text-2">
-                      {s.okPct} % <span className="text-text-muted">{t('weekly.ofRuns', { runs: s.runs })}</span>
+                      {t('weekly.pct', { pct: s.okPct })} <span className="text-text-muted">{t('weekly.ofRuns', { runs: s.runs })}</span>
                     </td>
                     <td className="py-1.5 text-right font-mono text-text-2">
-                      {s.firstTryPct !== undefined ? `${s.firstTryPct} %` : '—'}
+                      {s.firstTryPct !== undefined ? t('weekly.pct', { pct: s.firstTryPct }) : '—'}
                     </td>
                     <td className="py-1.5 text-right font-mono text-text-2">{fmtK(s.avgTokens)}</td>
                     <td className="py-1.5 text-right font-mono text-text-2">{s.avgUsd !== undefined ? usd(s.avgUsd) : '—'}</td>

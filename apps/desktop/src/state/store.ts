@@ -6,7 +6,8 @@ import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
 import { emitShellEvent } from './shellBus';
-import { describeMsg, t } from '../i18n';
+import { describeMsg, intlLocale, t } from '../i18n';
+import { flowIssueList } from './flowIssues';
 import { achievementName } from './gameLabels';
 import { uiText, type UiText } from './uiText';
 import { applyTheme, loadSavedTheme } from './theme';
@@ -683,15 +684,26 @@ export const useHub = create<HubState>((set, get) => ({
           draft: { origin: 'generated', flow: parseYamlObject(e.yaml), dirty: true },
           suggestedCommands: e.suggestedCommands ?? [],
         });
-        pushToast({
-          kind: e.warnings.length ? 'warn' : 'info',
-          text: [
-            e.source
-              ? { key: 'toasts.flowGeneratedFrom', params: { source: e.source, model: e.model } }
-              : { key: 'toasts.flowGenerated', params: { model: e.model } },
-            e.warnings.length ? { key: 'toasts.warningsSuffix', params: { warnings: e.warnings.join('; ') } } : '',
-          ],
-        });
+        {
+          const toast = (warnings: string) =>
+            pushToast({
+              kind: warnings ? 'warn' : 'info',
+              text: [
+                e.source
+                  ? { key: 'toasts.flowGeneratedFrom', params: { source: e.source, model: e.model } }
+                  : { key: 'toasts.flowGenerated', params: { model: e.model } },
+                warnings ? { key: 'toasts.warningsSuffix', params: { warnings } } : '',
+              ],
+            });
+          const issues = e.issues;
+          if (issues?.length) {
+            // Loaded on demand: `@hub/workflows` brings zod, which must stay out of the entry chunk.
+            void import('@hub/workflows').then(
+              (w) => toast(flowIssueList(issues, w.issuePathLabel, intlLocale())),
+              () => toast(e.warnings.join('; ')),
+            );
+          } else toast(e.warnings.join('; '));
+        }
         break;
       case 'permission.requested':
         set((s) => ({

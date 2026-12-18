@@ -1357,7 +1357,7 @@ export class Orchestrator {
           reportedFailure = true;
           error = AGENT.projectTestsFailed;
           out(`\n\x1b[31m${RUN_LINES.testsFailed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
-          this.emit(noticeEvent('warn', msg('tests.failed', { seconds: (tr.durationMs / 1000).toFixed(1) })));
+          this.emit(noticeEvent('warn', msg('tests.failed', { seconds: Math.round(tr.durationMs / 100) / 10 })));
         } else {
           out(`\n\x1b[32m${RUN_LINES.testsPassed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n`);
         }

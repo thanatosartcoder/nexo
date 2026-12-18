@@ -7,7 +7,8 @@ import { Glass, Pill, ProviderBadge, cx } from '../components/primitives';
 import { StatusBadge } from '../components/TaskCard';
 import { fmt, useT, type MessageKey } from '../i18n';
 
-const fmtSize = (kb?: number) => (kb === undefined ? '—' : kb >= 1024 * 1024 ? `${(kb / 1024 / 1024).toFixed(1)} GB` : kb >= 1024 ? `${Math.round(kb / 1024)} MB` : `${kb} KB`);
+const fmtSize = (kb?: number) =>
+  kb === undefined ? '—' : kb >= 1024 * 1024 ? `${fmt.number(Math.round(kb / 1024 / 102.4) / 10)} GB` : kb >= 1024 ? `${fmt.number(Math.round(kb / 1024))} MB` : `${fmt.number(kb)} KB`;
 
 function ago(iso?: string): string {
   if (!iso) return '—';
