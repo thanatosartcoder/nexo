@@ -199,7 +199,7 @@ export class Workspace implements CoreTarget {
     if (e.t === 'quota.updated' || e.t === 'forecast.updated' || e.t === 'settings.updated') {
       this.emit(e);
     } else if (e.t === 'notice') {
-      this.emit({ ...e, repo: name, message: `[${name}] ${e.message}` });
+      this.emit({ ...e, repo: name });
     } else if (e.t === 'workflow.finished') {
       this.emit(noticeEvent('info', msg('workspace.flowFinished', { repo: name, flow: e.slug })));
     }

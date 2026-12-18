@@ -264,7 +264,7 @@ export function SettingsScreen() {
                 )}
               >
                 <span className="text-sm font-medium text-text">
-                  {l === 'es' ? 'Español' : 'English (beta)' /* i18n-ignore: endonyms */}
+                  {l === 'es' ? 'Español' : 'English' /* i18n-ignore: endonyms */}
                 </span>
               </button>
             ))}

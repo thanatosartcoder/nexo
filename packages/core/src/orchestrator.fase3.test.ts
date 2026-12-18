@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -39,7 +40,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter 
     adapters: [opts.claude ?? fakeAdapter('claude', CLAUDE, QUICK), opts.gemini ?? fakeAdapter('gemini', GEMINI, QUICK)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events, repoPath };
@@ -64,7 +65,7 @@ steps:
 `;
 
 const wf = (orch: Orchestrator, taskId: string) => orch.snapshot().workflows!.find((w) => w.taskId === taskId)!;
-const notices = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'notice' ? [e.message] : []));
+const notices = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'notice' ? [e.msg.message] : []));
 
 describe('Orchestrator (Fase 3) · flow library', () => {
   it('lists the 4 templates and saves, validates and reloads flows in .hub/flujos', async () => {
@@ -78,7 +79,7 @@ describe('Orchestrator (Fase 3) · flow library', () => {
     expect(orch.snapshot().flows!.find((f) => f.slug === 'implementar-y-revisar')).toMatchObject({ source: 'saved', steps: 2 });
 
     await orch.handle({ c: 'flow.save', yaml: TWO_STEPS.replace('role: reviewer', 'role: revisor') });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/line 6 · pasos\[2\]\.rol: unknown role/), msg: { code: 'flow.invalid' } });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: expect.stringMatching(/line 6 · pasos\[2\]\.rol: unknown role/), code: 'flow.invalid' } });
 
     // Edited outside the app: the watcher reloads it.
     writeFileSync(file, TWO_STEPS.replace('Implementar y revisar', 'Implementar y revisar v2'));
@@ -145,7 +146,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     await orch.idle();
     writeFileSync(join(repoPath, 'CONTEXT.md'), 'cambio local sin commit\n');
     await orch.handle({ c: 'task.merge', taskId: t.id });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/unsaved changes in main/), msg: { code: 'git.dirtyTarget', params: { target: 'main' } } });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: expect.stringMatching(/unsaved changes in main/), code: 'git.dirtyTarget', params: { target: 'main' } } });
     expect(readFileSync(join(repoPath, 'CONTEXT.md'), 'utf8')).toBe('cambio local sin commit\n');
 
     await orch.handle({ c: 'task.discard', taskId: t.id });

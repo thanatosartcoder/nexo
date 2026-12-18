@@ -1,8 +1,7 @@
 import type { Messages } from './es';
 
-export type DeepPartial<T> = { [K in keyof T]?: T[K] extends string ? string : DeepPartial<T[K]> };
 /** English never carries `core.*`: the core already sends English in `msg.message` (plan amendment 3). */
-export type EnMessages = DeepPartial<Omit<Messages, 'core'>>;
+export type EnMessages = Omit<Messages, 'core'>;
 
 /** Nested dictionary → flat `a.b.c` map, built once per locale. */
 export function flatten(tree: object, prefix = '', out = new Map<string, string>()): Map<string, string> {

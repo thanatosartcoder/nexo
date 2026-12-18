@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,7 +42,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter 
     adapters: [opts.claude ?? fakeAdapter('claude', CLAUDE, QUICK), opts.gemini ?? fakeAdapter('gemini', GEMINI, QUICK)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events, repoPath, db };
@@ -66,7 +67,7 @@ steps:
 `;
 
 const wf = (orch: Orchestrator, taskId: string) => orch.snapshot().workflows!.find((w) => w.taskId === taskId)!;
-const notices = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'notice' ? [e.message] : []));
+const notices = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'notice' ? [e.msg.message] : []));
 
 const xp = (orch: Orchestrator) => orch.snapshot().game!.player.xp;
 const rewards = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'game.reward' ? [e] : []));
@@ -213,7 +214,7 @@ describe('Orchestrator (Fase 4) · Arena', () => {
 
     // A normal run or merge waits for the pick.
     await orch.handle({ c: 'run.start', taskId: t.id });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/open Arena/), msg: { code: expect.stringMatching(/arenaOpen/) } });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: expect.stringMatching(/open Arena/), code: expect.stringMatching(/arenaOpen/) } });
 
     await orch.handle({ c: 'arena.diff', arenaId: arena.id, runId: arena.entries[1]!.runId });
     const d = events.findLast((e) => e.t === 'arena.diff') as Extract<HubEvent, { t: 'arena.diff' }>;
@@ -315,7 +316,7 @@ describe('OpenCode models (ADR-0014)', () => {
       adapters: [fakeAdapter('claude', CLAUDE, QUICK), opencode],
     });
     const events: HubEvent[] = [];
-    orch.subscribe((e) => events.push(e));
+    orch.subscribe((e) => events.push(coded(e)));
     await orch.init();
     const ids = () => orch.snapshot().models.map((m) => m.model);
     expect(ids().some((m) => m.includes('/'))).toBe(false);
@@ -372,8 +373,7 @@ describe('Adding a step from the canvas (live)', () => {
     await orch.handle({ c: 'workflow.addStep', workflowRunId: id, step: { role: 'nope', model: 'x' } });
     expect(events.at(-1)).toMatchObject({
       t: 'error',
-      message: expect.stringMatching(/^Invalid step: unknown role; use one of: planner/),
-      msg: { code: 'flow.invalidStep', params: { issueCode: 'flow.issue.unknownRole', roles: expect.stringMatching(/^planner, /) } },
+      msg: { message: expect.stringMatching(/^Invalid step: unknown role; use one of: planner/), code: 'flow.invalidStep', params: { issueCode: 'flow.issue.unknownRole', roles: expect.stringMatching(/^planner, /) } },
     });
     orch.close();
   });

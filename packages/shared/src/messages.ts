@@ -408,10 +408,9 @@ export function nestMsg(name: string, inner: Msg): MsgParams {
 }
 
 export function noticeEvent(tone: 'info' | 'warn', m: Msg): Extract<HubEvent, { t: 'notice' }> {
-  return { t: 'notice', tone, message: m.message, msg: m };
+  return { t: 'notice', tone, msg: m };
 }
 
 export function errorEvent(err: unknown): Extract<HubEvent, { t: 'error' }> {
-  const m = toErrorMsg(err);
-  return { t: 'error', message: m.message, msg: m };
+  return { t: 'error', msg: toErrorMsg(err) };
 }

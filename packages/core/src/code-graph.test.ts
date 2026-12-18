@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -37,7 +38,7 @@ async function setup() {
     adapters: [capturing('claude', captured), capturing('gemini', captured)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   await orch.idle();
   orch.routing.updateSettings({ llmClassifier: false });

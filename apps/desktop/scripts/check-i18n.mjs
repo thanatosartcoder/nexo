@@ -6,67 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 const SRC = fileURLToPath(new URL('../src', import.meta.url));
 
-/** Files already migrated: any finding here fails the check. Later batches append to this list. */
-export const MIGRATED = [
-  'state/store.ts',
-  'state/openWorktree.ts',
-  'components/TopBar.tsx',
-  'components/IconRail.tsx',
-  'components/fields.tsx',
-  'components/primitives.tsx',
-  'components/Toasts.tsx',
-  'components/SwitchNotice.tsx',
-  'components/CoreGate.tsx',
-  'state/core.ts',
-  'screens/MapScreen.tsx',
-  'screens/QuotasScreen.tsx',
-  'screens/PrsScreen.tsx',
-  'components/PrCiPipeline.tsx',
-  'components/QuotasPanel.tsx',
-  'state/quotaBlock.ts',
-  'city/City.tsx',
-  'city/Minimap.tsx',
-  'city/BuildingMesh.tsx',
-  'components/LanguageBar.tsx',
-  'plan/BuildingPlan.tsx',
-  'plan/Constellation.tsx',
-  'components/CommandPalette.tsx',
-  'screens/TasksScreen.tsx',
-  'components/TaskList.tsx',
-  'components/TaskCard.tsx',
-  'components/TaskDrawer.tsx',
-  'state/quotaBlock.ts',
-  'components/DiffView.tsx',
-  'components/PrCreateModal.tsx',
-  'components/ArenaView.tsx',
-  'components/WorktreeTerminal.tsx',
-  'components/Terminal.tsx',
-  'components/PermissionPrompt.tsx',
-  'components/MarkdownView.tsx',
-  'screens/WorktreesScreen.tsx',
-  'screens/WorkflowsScreen.tsx',
-  'screens/CanvasScreen.tsx',
-  'components/StepFields.tsx',
-  'components/FlowSettings.tsx',
-  'state/flowDraft.ts',
-  'state/flowNotes.ts',
-  'components/DoctorModal.tsx',
-  'components/WeeklyReport.tsx',
-  'screens/AchievementsScreen.tsx',
-  'state/gameLabels.ts',
-  'screens/ContextScreen.tsx',
-  'screens/SettingsScreen.tsx',
-  'components/PromptsTab.tsx',
-  'components/RulesTab.tsx',
-  'components/LibraryParts.tsx',
-  'components/PromptPicker.tsx',
-  'components/RuleChipsPicker.tsx',
-  'components/CodeGraphCard.tsx',
-  'TrayView.tsx',
-  'QuickCaptureView.tsx',
-  'App.tsx',
-];
-
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;
 const INLINE_TEXT = />\s*([^<>{}]*[A-Za-zÀ-ÿ]{2,}[^<>{}]*)\s*</;
 const LONE_TEXT = /^\s*[A-Za-zÀ-ÿ¿¡][^;{}()=<>]*$/;
@@ -113,22 +52,27 @@ function* files(dir) {
   }
 }
 
-function main() {
-  const strict = process.argv.includes('--strict');
-  let total = 0;
-  let failed = false;
-  for (const file of files(SRC)) {
-    const rel = relative(SRC, file);
+/** Every finding under `root` (all of apps/desktop/src by default), by file path relative to it. */
+export function scanTree(root = SRC) {
+  const out = [];
+  for (const file of files(root)) {
     const hits = scan(readFileSync(file, 'utf8'), file.endsWith('.tsx'));
-    if (!hits.length) continue;
-    total += hits.length;
-    const migrated = MIGRATED.includes(rel);
-    if (migrated || strict) failed = true;
-    console.log(`${migrated ? '✗' : '·'} ${rel}: ${hits.length}`);
-    if (migrated) for (const h of hits) console.log(`    ${h.line} [${h.rule}] ${h.text}`);
+    if (hits.length) out.push({ file: relative(root, file), hits });
   }
-  console.log(`check:i18n — ${total} untranslated text(s)${failed ? ' — FAILED' : ''}`);
-  process.exit(failed ? 1 : 0);
+  return out;
+}
+
+/** Strict over the whole tree: any finding fails (`--strict` is accepted and ignored, it is the only mode). */
+function main() {
+  const found = scanTree();
+  let total = 0;
+  for (const { file, hits } of found) {
+    total += hits.length;
+    console.log(`✗ ${file}: ${hits.length}`);
+    for (const h of hits) console.log(`    ${h.line} [${h.rule}] ${h.text}`);
+  }
+  console.log(`check:i18n — ${total} untranslated text(s)${total ? ' — FAILED' : ''}`);
+  process.exit(total ? 1 : 0);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

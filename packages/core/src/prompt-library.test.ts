@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { describe, expect, it } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb, openGlobalDb } from '@hub/db';
@@ -187,7 +188,7 @@ async function setupOrch(captured: RunInput[]) {
     adapters: [capturing('claude', captured), capturing('gemini', captured)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events, gdb, repoPath };
@@ -271,7 +272,7 @@ steps:
       expect(orch.snapshot().tasks[0]!.ruleSlugs).toEqual(['no-existe']);
       await orch.handle({ c: 'run.start', taskId: task.id, model: 'gemini-4-neon' });
       await orch.idle();
-      expect(events).toContainEqual(expect.objectContaining({ t: 'notice', tone: 'warn', message: expect.stringContaining('no-existe') }));
+      expect(events).toContainEqual(expect.objectContaining({ t: 'notice', tone: 'warn', msg: expect.objectContaining({ message: expect.stringContaining('no-existe') }) }));
 
       await orch.handle({ c: 'task.update', taskId: task.id, ruleSlugs: null });
       expect(orch.snapshot().tasks[0]!.ruleSlugs).toBeUndefined();
@@ -328,7 +329,7 @@ describe('Workspace library commands', () => {
       commitPollMs: 0,
     });
     const events: HubEvent[] = [];
-    ws.subscribe((e) => events.push(e));
+    ws.subscribe((e) => events.push(coded(e)));
     await ws.init();
     try {
       await ws.handle({ c: 'workspace.addRepo', path: repoB });

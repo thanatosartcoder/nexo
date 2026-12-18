@@ -1,6 +1,6 @@
 import type { EnMessages } from './dict';
 
-/** English dictionary. Partial until batch 6; missing keys fall back to Spanish. */
+/** English dictionary. Must be complete: a missing key is a typecheck error (only `core.*` is left out). */
 export const en: EnMessages = {
   common: {
     justNow: 'just now',

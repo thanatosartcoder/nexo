@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,7 +40,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter 
     adapters: [opts.claude ?? fakeAdapter('claude', CLAUDE, QUICK), opts.gemini ?? fakeAdapter('gemini', GEMINI, QUICK)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events, repoPath };
@@ -58,7 +59,7 @@ describe('Orchestrator (Fase 7) · worktree cleanup (7.1)', () => {
 
     // Reject removing the running task's worktree.
     await orch.handle({ c: 'worktrees.remove', keys: [running.id] });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/running task/), msg: { code: 'worktrees.taskRunning' } });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: expect.stringMatching(/running task/), code: 'worktrees.taskRunning' } });
     expect(existsSync(join(repoPath, '.hub', 'worktrees', running.id))).toBe(true);
 
     // Removing the orphan succeeds and updates the worktrees list.
@@ -234,7 +235,7 @@ describe('Orchestrator (Fase 7) · conflict resolution agent (7.4)', () => {
     expect(diffEvt.diff.conflicts).toEqual([FILE]);
     const mergeErr = events.findLast((e) => e.t === 'error') as Extract<HubEvent, { t: 'error' }>;
     expect(mergeErr.msg).toMatchObject({ code: 'git.mergeConflicts', params: { files: FILE } });
-    expect(mergeErr.message).not.toMatch(/conflictos/);
+    expect(mergeErr.msg.message).not.toMatch(/conflictos/);
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.status).not.toBe('done');
 
     // Now resolve with the agent: it sees real conflict markers, resolves them, and auto-merges into main!

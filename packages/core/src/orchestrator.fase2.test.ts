@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { describe, expect, it } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
@@ -33,7 +34,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter;
     adapters: [opts.claude ?? fakeAdapter('claude', CLAUDE, QUICK), opts.gemini ?? fakeAdapter('gemini', GEMINI, HANG)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events };

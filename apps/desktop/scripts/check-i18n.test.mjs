@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { scan } from './check-i18n.mjs';
+import { scan, scanTree } from './check-i18n.mjs';
 
 describe('check-i18n scan', () => {
   it('flags Spanish literals, JSX text and literal attributes', () => {
@@ -37,5 +40,18 @@ describe('check-i18n scan, expressions and template literals', () => {
     'const s = `${a}`;',
   ])('ignores %s', (line) => {
     expect(scan(line, true)).toEqual([]);
+  });
+});
+
+describe('check-i18n over the desktop source', () => {
+  it('reports a finding in any file of the tree, not only listed ones', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'i18n-'));
+    mkdirSync(join(dir, 'screens'));
+    writeFileSync(join(dir, 'screens', 'New.tsx'), '<p>Texto nuevo</p>\n');
+    writeFileSync(join(dir, 'screens', 'New.test.tsx'), '<p>Texto de test</p>\n');
+    expect(scanTree(dir)).toEqual([{ file: join('screens', 'New.tsx'), hits: [{ line: 1, rule: 'jsx-text', text: 'Texto nuevo' }] }]);
+  });
+  it('finds no untranslated text in any file (strict, no allow-list)', () => {
+    expect(scanTree()).toEqual([]);
   });
 });

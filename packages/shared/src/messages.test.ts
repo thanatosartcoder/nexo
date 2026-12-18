@@ -23,10 +23,10 @@ describe('messages', () => {
     });
     expect(toErrorMsg('boom').params).toEqual({ detail: 'boom' });
   });
-  it('builds notice and error events that carry both message and msg', () => {
+  it('builds notice and error events whose only text is the coded msg', () => {
     const m = msg('arena.ready');
-    expect(noticeEvent('info', m)).toEqual({ t: 'notice', tone: 'info', message: m.message, msg: m });
-    expect(errorEvent(new Error('x'))).toEqual({ t: 'error', message: 'x', msg: toErrorMsg(new Error('x')) });
+    expect(noticeEvent('info', m)).toEqual({ t: 'notice', tone: 'info', msg: m });
+    expect(errorEvent(new Error('x'))).toEqual({ t: 'error', msg: toErrorMsg(new Error('x')) });
   });
   it('nests a coded reason inside another message', () => {
     const reason = msg('quota.reason.autoBudget', { cap: 80 });

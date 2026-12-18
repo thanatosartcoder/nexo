@@ -144,10 +144,10 @@ export type HubEvent =
       error?: PrPanelError;
     }
   | { t: 'pr.detailed'; detail: PrDetail; updatedAt: string }
-  | { t: 'pr.detailError'; number: number; message: string; msg?: Msg }
+  | { t: 'pr.detailError'; number: number; msg: Msg }
   | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string; msg?: Msg }
   | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string; msg?: Msg }
-  | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; message: string; url?: string; msg?: Msg }
+  | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; url?: string; msg: Msg }
   | { t: 'library.updated'; rules: ReusableRule[]; prompts: ReusablePrompt[] }
   | { t: 'codeIndex.updated'; status: CodeIndexStatus }
   | { t: 'codeGraph.stats'; stats: CodeGraphStats }
@@ -156,13 +156,12 @@ export type HubEvent =
   /** Non-error information for a toast (budget alerts, automatic triggers). */
   | {
       t: 'notice';
-      message: string;
       tone: 'info' | 'warn';
-      msg?: Msg;
+      msg: Msg;
       /** Source repo name for notices forwarded from an inactive repo. */
       repo?: string;
     }
-  | { t: 'error'; message: string; msg?: Msg };
+  | { t: 'error'; msg: Msg };
 
 /** Commands from UI to core. */
 export type HubCommand =

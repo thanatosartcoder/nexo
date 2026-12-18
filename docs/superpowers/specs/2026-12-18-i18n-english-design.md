@@ -192,3 +192,15 @@ La bandeja, el menú, los títulos de ventana y los errores de comandos/estado v
 
 `index-*.js` 150,96 kB (42,75 kB gzip; presupuesto 450 kB), `index-*.css` 89,19 kB (presupuesto 90 kB, sin cambio) y
 bloque `en-*.js` 5,18 kB (2,30 kB gzip), cargado bajo demanda.
+
+### Tanda 6 (cierre)
+
+- `en.ts` es `Omit<Messages, 'core'>` completo: si falta una clave, falla el typecheck. Desaparece `DeepPartial`.
+- `check-i18n.mjs` revisa todo `apps/desktop/src` y falla con cualquier hallazgo. Ya no existe la lista `MIGRATED` y
+  `--strict` se acepta, pero no cambia nada. El test `scanTree()` (en `check-i18n.test.mjs`, que corre `pnpm test`)
+  exige 0 hallazgos.
+- Los eventos `notice`, `error`, `pr.actionResult` y `pr.detailError` ya no llevan `message` y `msg` es obligatorio.
+  El texto inglés viaja en `msg.message`. Los avisos reenviados de otro repo solo llevan `repo`: el prefijo `[repo] `
+  lo pone el escritorio. Los tests del core pasan los eventos por `coded()` (`test-coded-events.ts`). Un `afterEach`
+  falla si un evento con texto no trae `msg`, si su código no está en `MsgCode` o si aún lleva `message`.
+- Ajustes muestra «English» sin «(beta)».

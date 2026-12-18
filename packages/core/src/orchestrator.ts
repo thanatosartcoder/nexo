@@ -2271,7 +2271,7 @@ export class Orchestrator {
       await this.refreshPrDetail(number, force);
     } catch (err) {
       const m = toErrorMsg(err);
-      this.emit({ t: 'pr.detailError', number, message: m.message, msg: m });
+      this.emit({ t: 'pr.detailError', number, msg: m });
     }
   }
 
@@ -2393,7 +2393,7 @@ export class Orchestrator {
     try {
       await this.prPanel.comment(number, body);
       const m = msg('pr.commentPosted');
-      this.emit({ t: 'pr.actionResult', action: 'comment', number, ok: true, message: m.message, msg: m });
+      this.emit({ t: 'pr.actionResult', action: 'comment', number, ok: true, msg: m });
       await this.refreshPrDetail(number, true).catch(() => undefined);
     } catch (err) {
       const m = toErrorMsg(err);
@@ -2402,7 +2402,6 @@ export class Orchestrator {
         action: 'comment',
         number,
         ok: false,
-        message: m.message,
         msg: m,
       });
     }
@@ -2412,7 +2411,7 @@ export class Orchestrator {
     try {
       await this.prPanel.review(number, event, body);
       const m = msg(event === 'approve' ? 'pr.approved' : event === 'request_changes' ? 'pr.changesRequested' : 'pr.reviewPosted', { number });
-      this.emit({ t: 'pr.actionResult', action: 'review', number, ok: true, message: m.message, msg: m });
+      this.emit({ t: 'pr.actionResult', action: 'review', number, ok: true, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
@@ -2424,7 +2423,6 @@ export class Orchestrator {
         action: 'review',
         number,
         ok: false,
-        message: m.message,
         msg: m,
       });
     }
@@ -2434,7 +2432,7 @@ export class Orchestrator {
     try {
       await this.prPanel.merge(number, method, deleteBranch);
       const m = msg('pr.merged', { number, method });
-      this.emit({ t: 'pr.actionResult', action: 'merge', number, ok: true, message: m.message, msg: m });
+      this.emit({ t: 'pr.actionResult', action: 'merge', number, ok: true, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
@@ -2446,7 +2444,6 @@ export class Orchestrator {
         action: 'merge',
         number,
         ok: false,
-        message: m.message,
         msg: m,
       });
     }
@@ -2456,7 +2453,7 @@ export class Orchestrator {
     try {
       await this.prPanel.rerunCheck(runId, failedOnly);
       const m = msg(failedOnly ? 'pr.failedChecksRerun' : 'pr.ciRerun');
-      this.emit({ t: 'pr.actionResult', action: 'rerunCheck', number, ok: true, message: m.message, msg: m });
+      this.emit({ t: 'pr.actionResult', action: 'rerunCheck', number, ok: true, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
@@ -2469,7 +2466,6 @@ export class Orchestrator {
         action: 'rerunCheck',
         number,
         ok: false,
-        message: m.message,
         msg: m,
       });
     }
@@ -2490,7 +2486,6 @@ export class Orchestrator {
         action: 'create',
         ...(created.number !== undefined ? { number: created.number } : {}),
         ok: true,
-        message: m.message,
         msg: m,
         url: created.url,
       });
@@ -2503,7 +2498,6 @@ export class Orchestrator {
         t: 'pr.actionResult',
         action: 'create',
         ok: false,
-        message: m.message,
         msg: m,
       });
     }
@@ -2513,7 +2507,7 @@ export class Orchestrator {
     try {
       const { taskId, created } = await this.ensurePrTask(number);
       const m = created ? msg('pr.taskCreated', { number, taskId }) : msg('pr.alreadyLinked', { number, taskId });
-      this.emit({ t: 'pr.actionResult', action: 'checkoutTask', number, ok: true, message: m.message, msg: m });
+      this.emit({ t: 'pr.actionResult', action: 'checkoutTask', number, ok: true, msg: m });
       const refreshes: Promise<unknown>[] = [
         this.refreshPrDetail(number, false).catch(() => undefined),
         this.refreshPrList(this.prWatch.state, false).catch(() => undefined),
@@ -2529,7 +2523,6 @@ export class Orchestrator {
         action: 'checkoutTask',
         number,
         ok: false,
-        message: m.message,
         msg: m,
       });
     }
@@ -2566,7 +2559,7 @@ export class Orchestrator {
 
       await this.startRun(taskId, { prompt: fixPrompt });
       const m = msg('pr.fixCiStarted', { number: cmd.number, taskId });
-      this.emit({ t: 'pr.actionResult', action: 'fixCi', number: cmd.number, ok: true, message: m.message, msg: m });
+      this.emit({ t: 'pr.actionResult', action: 'fixCi', number: cmd.number, ok: true, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
     } catch (err) {
       const m = toErrorMsg(err);
@@ -2575,7 +2568,6 @@ export class Orchestrator {
         action: 'fixCi',
         number: cmd.number,
         ok: false,
-        message: m.message,
         msg: m,
       });
     }
@@ -2615,7 +2607,7 @@ export class Orchestrator {
 
       await this.startRun(taskId, { prompt: reviewPrompt });
       const m = msg('pr.addressReviewStarted', { number: cmd.number, taskId });
-      this.emit({ t: 'pr.actionResult', action: 'addressReview', number: cmd.number, ok: true, message: m.message, msg: m });
+      this.emit({ t: 'pr.actionResult', action: 'addressReview', number: cmd.number, ok: true, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
     } catch (err) {
       const m = toErrorMsg(err);
@@ -2624,7 +2616,6 @@ export class Orchestrator {
         action: 'addressReview',
         number: cmd.number,
         ok: false,
-        message: m.message,
         msg: m,
       });
     }

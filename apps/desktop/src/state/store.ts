@@ -659,14 +659,15 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'error':
         set({ generating: false, organizingCity: false, prLoading: false, prActionBusy: undefined });
-        pushToast({ kind: 'error', text: { msg: e.msg, fallback: e.message } });
+        pushToast({ kind: 'error', text: { msg: e.msg, fallback: e.msg.message } });
         break;
       case 'notice': {
-        // Forwarded notices: message is already `[repo] `-prefixed, msg is not.
-        const shown: UiText = e.repo && e.msg ? [`[${e.repo}] `, { msg: e.msg, fallback: e.message }] : { msg: e.msg, fallback: e.message };
+        // Forwarded notices name their source repo; the `[repo] ` prefix is added here, never translated.
+        const coded: UiText = { msg: e.msg, fallback: e.msg.message };
+        const shown: UiText = e.repo ? [`[${e.repo}] `, coded] : coded;
         pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text: shown });
         const text = uiText(shown);
-        const code = e.msg?.code;
+        const code = e.msg.code;
         if (code === 'tests.failed') notifySystem('testsFailed', t('toasts.testsFailedTitle'), text);
         else if (code === 'pr.flowApplied' || code === 'ci.flowApplied')
           notifySystem('prOrCi', t('toasts.githubActivityTitle'), text);
@@ -814,7 +815,7 @@ export const useHub = create<HubState>((set, get) => ({
       }
       case 'pr.detailError':
         set((s) => ({
-          prDetailErrors: { ...s.prDetailErrors, [e.number]: { msg: e.msg, fallback: e.message } },
+          prDetailErrors: { ...s.prDetailErrors, [e.number]: { msg: e.msg, fallback: e.msg.message } },
         }));
         break;
       case 'pr.diff':
@@ -838,7 +839,7 @@ export const useHub = create<HubState>((set, get) => ({
         });
         break;
       case 'pr.actionResult': {
-        const text: UiText = { msg: e.msg, fallback: e.message };
+        const text: UiText = { msg: e.msg, fallback: e.msg.message };
         set((s) => ({
           prActionBusy: undefined,
           prLastAction: {
