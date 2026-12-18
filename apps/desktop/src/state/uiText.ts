@@ -13,3 +13,14 @@ export function uiText(x: UiText): string {
   if ('key' in x) return t(x.key, x.params);
   return describeMsg(x.msg, x.fallback);
 }
+
+const SLOT = '\u0001';
+
+/**
+ * A whole translated sentence split around one placeholder, so the caller can render that value as markup
+ * (`<code>`) without gluing translated halves together: `[before, after]`.
+ */
+export function slotParts(t: (key: MessageKey, params?: MsgParams) => string, key: MessageKey, slot: string, params?: MsgParams): [string, string] {
+  const [before = '', ...rest] = t(key, { ...params, [slot]: SLOT }).split(SLOT);
+  return [before, rest.join('')];
+}

@@ -13,7 +13,7 @@ describe('prompt template helpers (@hub/shared)', () => {
   it('slugifies Spanish titles into clean lowercase slugs', () => {
     expect(slugifyLibraryName('Revisión de PR (Backend / PHP)')).toBe('revision-de-pr-backend-php');
     expect(slugifyLibraryName('   !!!   ')).toBe('item');
-    expect(slugifyLibraryName('   !!!   ', 'regla')).toBe('regla');
+    expect(slugifyLibraryName('   !!!   ', 'rule')).toBe('rule');
     expect(isValidLibrarySlug('estilo-php-12')).toBe(true);
     expect(isValidLibrarySlug('Estilo PHP')).toBe(false);
     expect(isValidLibrarySlug('-bad')).toBe(false);

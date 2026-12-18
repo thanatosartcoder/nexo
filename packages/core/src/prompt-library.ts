@@ -178,7 +178,7 @@ export class PromptLibrary {
   // ── Rules ──────────────────────────────────────────────────────────────────
 
   saveRule(input: RuleInput): ReusableRule {
-    const base = this.normalize('rules', input, 'regla');
+    const base = this.normalize('rules', input, 'rule');
     const roles = cleanList(input.roles);
     const tags = cleanList(input.tags);
     const at = now();
@@ -361,12 +361,12 @@ export class PromptLibrary {
   private normalize(
     table: 'rules' | 'prompts',
     input: { id?: string; slug?: string; title: string; description?: string; body: string; scope: LibraryScope; scopeId?: string },
-    noun: 'regla' | 'prompt',
+    noun: 'rule' | 'prompt',
   ) {
     const title = input.title?.trim();
-    if (!title) throw new HubError(msg(noun === 'regla' ? 'library.ruleNeedsTitle' : 'library.promptNeedsTitle'));
+    if (!title) throw new HubError(msg(noun === 'rule' ? 'library.ruleNeedsTitle' : 'library.promptNeedsTitle'));
     const body = input.body?.trim();
-    if (!body) throw new HubError(msg(noun === 'regla' ? 'library.ruleNeedsBody' : 'library.promptNeedsBody'));
+    if (!body) throw new HubError(msg(noun === 'rule' ? 'library.ruleNeedsBody' : 'library.promptNeedsBody'));
     if (!SCOPES.includes(input.scope)) throw new HubError(msg('library.unknownScope', { scope: String(input.scope) }));
     const rawScopeId = (input.scopeId ?? '').trim();
     const scopeId = input.scope === 'global' ? '' : input.scope === 'repo' ? (rawScopeId ? resolve(rawScopeId) : '') : rawScopeId;
@@ -379,7 +379,7 @@ export class PromptLibrary {
       .prepare(`SELECT id FROM ${table} WHERE scope = ? AND scope_id = ? AND slug = ? AND id != ?`)
       .get(input.scope, scopeId, slug, input.id ?? '');
     if (dup) {
-      throw new HubError(msg(noun === 'regla' ? 'library.ruleSlugTaken' : 'library.promptSlugTaken', { slug }));
+      throw new HubError(msg(noun === 'rule' ? 'library.ruleSlugTaken' : 'library.promptSlugTaken', { slug }));
     }
     return { slug, title, description: input.description?.trim() ?? '', body, scope: input.scope, scopeId };
   }

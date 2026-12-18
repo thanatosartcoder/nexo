@@ -45,7 +45,7 @@ import { PrCreateModal } from '../components/PrCreateModal';
 import { MarkdownView } from '../components/MarkdownView';
 import { Glass, Pill, cx } from '../components/primitives';
 import { useHub } from '../state/store';
-import { uiText, type UiText } from '../state/uiText';
+import { slotParts, uiText, type UiText } from '../state/uiText';
 import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
 
 type UiFilter = 'open' | 'mine' | 'review' | 'drafts' | 'closed';
@@ -1106,6 +1106,7 @@ export function PrsScreen() {
 
   // Simulated mode notice
   if (mode !== 'live') {
+    const unavailableBody = slotParts(t, 'prs.unavailableBody', 'cmd');
     return (
       <div className="grid flex-1 place-items-center p-6">
         <Glass className="max-w-lg p-6 text-center">
@@ -1114,10 +1115,10 @@ export function PrsScreen() {
           </div>
           <h2 className="mt-4 text-lg font-medium text-text">{t('prs.unavailableTitle')}</h2>
           <p className="mt-2 text-sm text-text-2">
-            {t('prs.unavailableBodyBefore')}
+            {unavailableBody[0]}
             {/* i18n-ignore CLI binary name */}
-            <span className="font-mono">gh</span>
-            {t('prs.unavailableBodyAfter')}
+            <code>gh</code>
+            {unavailableBody[1]}
           </p>
         </Glass>
       </div>

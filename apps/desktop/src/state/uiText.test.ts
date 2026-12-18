@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { msg } from '@hub/shared';
-import { setLocale } from '../i18n/locale';
-import { uiText } from './uiText';
+import { setLocale, t } from '../i18n/locale';
+import { slotParts, uiText } from './uiText';
 
 describe('uiText', () => {
   beforeEach(async () => setLocale('es', { persist: false }));
@@ -26,4 +26,14 @@ describe('uiText', () => {
   });
 
   it('joins parts', () => expect(uiText(['[repo] ', { fallback: 'body' }])).toBe('[repo] body'));
+
+  it('splits one translated sentence around a placeholder rendered as markup', async () => {
+    const es = slotParts(t, 'prs.unavailableBody', 'cmd');
+    expect(es[0]).toMatch(/GitHub CLI \($/);
+    expect(es[1]).toMatch(/^\) para inspeccionar/);
+    await setLocale('en', { persist: false });
+    const en = slotParts(t, 'prs.unavailableBody', 'cmd');
+    expect(en.join('gh')).toBe(t('prs.unavailableBody', { cmd: 'gh' }));
+    expect(en[1]).toMatch(/^\) to inspect/);
+  });
 });

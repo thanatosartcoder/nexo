@@ -1543,8 +1543,8 @@ export const es = {
     openDoctor: 'Abrir Nexo Doctor',
     title: 'PRs y CI',
     unavailableTitle: 'PRs y CI requiere el orquestador local',
-    unavailableBodyBefore: 'Conecta Nexo en modo en vivo con un repositorio git y GitHub CLI (',
-    unavailableBodyAfter: ') para inspeccionar Pull Requests, seguir checks de CI en tiempo real y delegar arreglos a los agentes.',
+    unavailableBody:
+      'Conecta Nexo en modo en vivo con un repositorio git y GitHub CLI ({cmd}) para inspeccionar Pull Requests, seguir checks de CI en tiempo real y delegar arreglos a los agentes.',
     setupTitle: 'Configuración de GitHub',
     filter: {
       open: 'Abiertos',

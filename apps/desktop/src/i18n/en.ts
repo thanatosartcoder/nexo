@@ -1542,8 +1542,8 @@ export const en: EnMessages = {
     openDoctor: 'Open Nexo Doctor',
     title: 'PRs & CI',
     unavailableTitle: 'PRs & CI needs the local orchestrator',
-    unavailableBodyBefore: 'Connect Nexo in live mode with a git repository and GitHub CLI (',
-    unavailableBodyAfter: ') to inspect pull requests, follow CI checks in real time and hand fixes off to the agents.',
+    unavailableBody:
+      'Connect Nexo in live mode with a git repository and GitHub CLI ({cmd}) to inspect pull requests, follow CI checks in real time and hand fixes off to the agents.',
     setupTitle: 'GitHub setup',
     filter: {
       open: 'Open',
