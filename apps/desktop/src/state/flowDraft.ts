@@ -10,6 +10,7 @@ export function draftFromEntry(entry: FlowEntry): FlowDraft {
     origin: entry.source,
     // A template saved under its own name becomes a saved flow; until then it's new.
     previousSlug: entry.source === 'saved' ? entry.slug : undefined,
+    ...(entry.source === 'template' ? { templateSlug: entry.slug } : {}),
     flow: (parse(entry.yaml) as Obj) ?? {},
     dirty: false,
   };

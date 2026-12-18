@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { parse } from 'yaml';
 import type { CoreStatus } from './core';
 import { emptyGame } from './game';
+import { isWaitingForQuota } from './flowNotes';
 import { notifySystem } from './notifications';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, t } from '../i18n';
@@ -261,6 +262,8 @@ export interface Celebration {
 export interface FlowDraft {
   /** Slug of the saved file it came from (renames replace it). */
   previousSlug?: string;
+  /** Library key of the built-in template it came from (its name may be localized). */
+  templateSlug?: string;
   origin: 'template' | 'saved' | 'new' | 'generated';
   flow: Record<string, any>;
   dirty: boolean;
@@ -931,7 +934,7 @@ export const useHub = create<HubState>((set, get) => ({
           if (q.usedPct >= 100 && (!prev || prev.usedPct < 100)) {
             notifySystem('quotaExhausted', t('toasts.quotaExhaustedTitle'), t('toasts.quotaExhaustedBody', { name, window: q.window }), { action: { type: 'quotas' } });
           } else if (prev && prev.usedPct >= 95 && q.usedPct < 90) {
-            const waiting = get().tasks.some((t) => t.queuedAt) || get().workflows.some((w) => w.status === 'paused' && w.noteMsg?.code === 'flow.waitingQuota');
+            const waiting = get().tasks.some((t) => t.queuedAt) || get().workflows.some(isWaitingForQuota);
             if (waiting) {
               notifySystem('quotaRecovered', t('toasts.quotaRecoveredTitle'), t('toasts.quotaRecoveredBody', { name }), {
                 action: { type: 'quotas' },

@@ -370,7 +370,11 @@ describe('Adding a step from the canvas (live)', () => {
     expect(readFileSync(join(repoPath, '.hub', 'flujos', 'uno.yaml'), 'utf8')).not.toMatch(/tester/);
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: id, step: { role: 'nope', model: 'x' } });
-    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'flow.issue.unknownRole' } });
+    expect(events.at(-1)).toMatchObject({
+      t: 'error',
+      message: expect.stringMatching(/^Invalid step: unknown role; use one of: planner/),
+      msg: { code: 'flow.invalidStep', params: { issueCode: 'flow.issue.unknownRole', roles: expect.stringMatching(/^planner, /) } },
+    });
     orch.close();
   });
 });

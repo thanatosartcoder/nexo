@@ -98,16 +98,20 @@ const SCHEDULED_TASK_DESCRIPTION: Record<'es' | 'en', (flow: string) => string> 
 
 /**
  * A step as message params: its English label (person's name or role name) and, when the step has no
- * name of its own, its role id under `<key>Role` so the UI can name the role in its language.
+ * name of its own, its role id under `<key>Role` (or, for an unnamed parallel group, its branches' role
+ * ids comma-joined under `<key>Roles`) so the UI can name the roles in its language.
  */
-function stepParams(step: FlowStepItem, key = 'step'): MsgParams {
+export function stepParams(step: FlowStepItem, key = 'step'): MsgParams {
   const p: MsgParams = { [key]: agentStepLabel(step) };
-  if (!isParallelStep(step) && !step.name) p[`${key}Role`] = step.role;
+  if (step.name) return p;
+  if (isParallelStep(step)) {
+    if (step.parallel.every((s) => !s.name)) p[`${key}Roles`] = step.parallel.map((s) => s.role).join(',');
+  } else p[`${key}Role`] = step.role;
   return p;
 }
 
 /** Coded note stored with a flow run; undefined for rows written before Fase 18. */
-function noteMsgOf(row: Record<string, any>): Msg | undefined {
+export function noteMsgOf(row: Record<string, any>): Msg | undefined {
   if (typeof row.note_msg !== 'string' || !row.note_msg) return undefined;
   try {
     const m = JSON.parse(row.note_msg) as Msg;
@@ -366,7 +370,7 @@ export class WorkflowEngine {
     const { flow } = loaded;
 
     const id = newId('wf');
-    this.h.repo.insertWorkflowRun({ id, taskId, slug, name: flow.name, def: flow, auto: opts.auto });
+    this.h.repo.insertWorkflowRun({ id, taskId, slug: loaded.slug, name: flow.name, def: flow, auto: opts.auto });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(taskId)! });
     try {
       await this.startStep(id, 0);
@@ -657,9 +661,15 @@ export class WorkflowEngine {
     const parsed = StepSchema.safeParse(raw);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
-      // A coded issue is translated by itself; a raw zod text goes inside "Invalid step: …".
+      // "Invalid step: <issue>": the issue's code and params travel too, so the UI can translate the inner part.
       const coded = issue && zodIssueMsg(issue);
-      throw new HubError(coded || msg('flow.invalidStep', { detail: issue?.message ?? 'check its fields' }));
+      throw new HubError(
+        msg('flow.invalidStep', {
+          ...(coded?.params ?? {}),
+          detail: coded?.message ?? issue?.message ?? 'check its fields',
+          ...(coded ? { issueCode: coded.code } : {}),
+        }),
+      );
     }
     const step = parsed.data;
     if (step.role === 'arena') throw new HubError(msg('flow.arenaFromEditor'));
@@ -1018,6 +1028,7 @@ export class WorkflowEngine {
       yaml: flowToYaml(value.flow),
       model: model.label,
       warnings: value.warnings.map((w) => `${w.path}: ${w.message}`),
+      ...(value.warnings.length ? { issues: value.warnings } : {}),
       ...(extra?.suggestedCommands?.length ? { suggestedCommands: extra.suggestedCommands } : {}),
       ...(extra?.source ? { source: extra.source } : {}),
     });

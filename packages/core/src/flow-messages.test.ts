@@ -5,7 +5,7 @@ import { MSG_EN, formatMessage, type HubEvent, type Msg, type ProviderAdapter } 
 import { Orchestrator } from './orchestrator';
 import type { CoreRepo } from './repo';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
-import { whenParams } from './workflow-engine';
+import { noteMsgOf, stepParams, whenParams } from './workflow-engine';
 
 const CLAUDE = [{ id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', provider: 'claude' as const }];
 const GEMINI = [{ id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'gemini' as const }];
@@ -147,8 +147,20 @@ describe('flow templates and generation in the active language', () => {
 
     // Saving a template keeps the text it was created with, whatever the language later.
     await orch.handle({ c: 'flow.save', yaml: en.find((f) => f.slug === 'bugfix-rapido')!.yaml });
+    const afterSave = orch.snapshot().flows!;
+    expect(afterSave.find((f) => f.slug === 'quick-bugfix')).toMatchObject({ source: 'saved', name: 'Quick bugfix' });
+    // The saved copy replaces its template in the list (no duplicate), in either language.
+    expect(afterSave.filter((f) => f.name === 'Quick bugfix')).toHaveLength(1);
+    expect(afterSave.some((f) => f.slug === 'bugfix-rapido')).toBe(false);
     await orch.handle({ c: 'settings.update', patch: { locale: 'es' } });
-    expect(orch.snapshot().flows!.find((f) => f.slug === 'quick-bugfix')).toMatchObject({ source: 'saved', name: 'Quick bugfix' });
+    const inSpanish = orch.snapshot().flows!;
+    expect(inSpanish.find((f) => f.slug === 'quick-bugfix')).toMatchObject({ source: 'saved', name: 'Quick bugfix' });
+    expect(inSpanish.some((f) => f.slug === 'bugfix-rapido' || f.name === 'Bugfix rápido')).toBe(false);
+    // Applying the template's key runs the person's saved file.
+    const t = orch.createTask('Arreglar el login');
+    await orch.workflows.apply(t.id, 'bugfix-rapido');
+    expect(wf(orch, t.id)).toMatchObject({ slug: 'quick-bugfix', name: 'Quick bugfix' });
+    await orch.workflows.cancel(t.id);
     orch.close();
   });
 
@@ -178,5 +190,26 @@ describe('whenParams', () => {
     const m = MSG_EN['flow.waitingQuota'];
     expect(formatMessage(m, { model: 'Claude', reason: 'is out', days: 1, time: '09:00' })).toBe('Waiting for quota: Claude is out; resumes on its own tomorrow at 09:00.');
     expect(formatMessage(m, { model: 'Claude', reason: 'is out', days: 3, time: '09:00' })).toMatch(/in 3 days at 09:00\.$/);
+  });
+});
+
+describe('engine helpers', () => {
+  it('noteMsgOf ignores malformed or foreign note_msg values', () => {
+    expect(noteMsgOf({ note_msg: null })).toBeUndefined();
+    expect(noteMsgOf({ note_msg: '' })).toBeUndefined();
+    expect(noteMsgOf({ note_msg: '{not json' })).toBeUndefined();
+    expect(noteMsgOf({ note_msg: '"just text"' })).toBeUndefined();
+    expect(noteMsgOf({ note_msg: 'null' })).toBeUndefined();
+    expect(noteMsgOf({ note_msg: JSON.stringify({ code: 'flow.pausedByUser' }) })).toBeUndefined();
+    const ok = { code: 'flow.pausedByUser', message: 'Paused by the user.' };
+    expect(noteMsgOf({ note_msg: JSON.stringify(ok) })).toEqual(ok);
+  });
+
+  it('stepParams names roles by id: one for a step, comma-joined for an unnamed parallel group', () => {
+    expect(stepParams({ role: 'tester', model: 'a' } as never)).toEqual({ step: 'Tester', stepRole: 'tester' });
+    expect(stepParams({ role: 'tester', name: 'Pruebas', model: 'a' } as never, 'target')).toEqual({ target: 'Pruebas' });
+    const group = { parallel: [{ role: 'tester', model: 'a' }, { role: 'docs', model: 'b' }] } as never;
+    expect(stepParams(group)).toEqual({ step: 'Tester + Docs', stepRoles: 'tester,docs' });
+    expect(stepParams({ name: 'Cierre', parallel: [{ role: 'tester', model: 'a' }, { role: 'docs', model: 'b' }] } as never)).toEqual({ step: 'Cierre' });
   });
 });

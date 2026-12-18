@@ -1,5 +1,6 @@
 import type { Msg } from './messages';
 import type {
+  FlowIssueView,
   WorktreeView,
   SimilarWork,
   WeeklyReport,
@@ -98,7 +99,16 @@ export type HubEvent =
   | { t: 'xp.gained'; amount: number; reason: string }
   | { t: 'achievement.unlocked'; id: string }
   | { t: 'flows.updated'; flows: FlowEntry[] }
-  | { t: 'flow.generated'; yaml: string; model: string; warnings: string[]; suggestedCommands?: string[]; source?: string }
+  | {
+      t: 'flow.generated';
+      yaml: string;
+      model: string;
+      /** English `path: message` lines; `issues` carries the same warnings coded for the UI. */
+      warnings: string[];
+      issues?: FlowIssueView[];
+      suggestedCommands?: string[];
+      source?: string;
+    }
   | { t: 'permission.requested'; request: PermissionRequest }
   | { t: 'permission.resolved'; requestId: string; decision: 'once' | 'always' | 'deny' }
   | { t: 'ticket.imported'; input: string; ticket?: ImportedTicket; error?: string }

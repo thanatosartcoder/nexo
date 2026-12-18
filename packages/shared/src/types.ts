@@ -269,6 +269,15 @@ export interface WorkflowView {
   startedAt?: string;
 }
 
+/** One flow validation issue (same shape as @hub/workflows FlowIssue): `msg` lets the UI translate it. */
+export interface FlowIssueView {
+  path: string;
+  /** English text, or the raw parser text when there is no code. */
+  message: string;
+  msg?: Msg;
+  line?: number;
+}
+
 /** A flow in the library: saved in .hub/flujos/ or built in (SPEC §9.4). */
 export interface FlowEntry {
   slug: string;
@@ -282,8 +291,9 @@ export interface FlowEntry {
   steps: number;
   /** Estimated tokens for a level-3 task. */
   estimate: number;
-  /** Invalid file on disk: shown, never run. */
+  /** Invalid file on disk: shown, never run. English, one issue per line; `issues` has them coded. */
   error?: string;
+  issues?: FlowIssueView[];
   nextRun?: string;
 }
 

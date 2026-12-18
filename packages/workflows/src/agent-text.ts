@@ -61,7 +61,7 @@ export const GENERATE_PROMPT_EN = {
     'Roles: planner (plan by file, no code), investigator (finds the cause), implementer (writes the code), reviewer (reviews the diff), tester (tests), docs (documentation), custom (needs instructions).',
   models: (list: string) => `Available models (use only these ids): ${list}.`,
   rules: (lang: ReplyLanguage) =>
-    `Rules: cheap steps (simple tests, docs) use light models; planning and reviewing, strong models. Make the reviewer a different provider from the implementer. Put a fallback from another provider on every step. Manual trigger unless the description asks for something else (schedule uses a 5-field cron and task = title of the task it creates). Short name in ${LANGUAGE_NAME[lang]}. Brief instructions, in ${LANGUAGE_NAME[lang]}.`,
+    `Rules: cheap steps (simple tests, docs) use light models; planning and reviewing, strong models. Make the reviewer a different provider from the implementer. Put a fallback from another provider on every step. Manual trigger unless the description asks for something else (schedule uses a 5-field cron and task = title of the task it creates). Short name in ${LANGUAGE_NAME[lang]}. Write the description, the schedule task title and the brief step instructions in ${LANGUAGE_NAME[lang]}.`,
   example: 'Example of a valid flow:',
   description: (text: string) => `User description: ${text}`,
 };

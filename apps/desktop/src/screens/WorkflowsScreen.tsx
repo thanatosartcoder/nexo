@@ -558,7 +558,7 @@ export function WorkflowsScreen() {
     setPending(undefined);
     setDraft(target === 'new' ? newDraft(defaultModel) : draftFromEntry(target));
   };
-  const activeSlug = draft?.previousSlug ?? (draft?.origin === 'template' ? slugify(String(draft.flow.name ?? '')) : undefined);
+  const activeSlug = draft?.previousSlug ?? (draft?.origin === 'template' ? (draft.templateSlug ?? slugify(String(draft.flow.name ?? ''))) : undefined);
 
   return (
     <div className="flex min-h-0 flex-1 gap-4">

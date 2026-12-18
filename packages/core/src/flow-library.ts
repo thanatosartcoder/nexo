@@ -30,7 +30,7 @@ export interface LoadedFlow {
  */
 export class FlowLibrary {
   readonly dir: string;
-  private saved = new Map<string, { flow?: Flow; yaml: string; error?: string }>();
+  private saved = new Map<string, { flow?: Flow; yaml: string; error?: string; issues?: FlowIssue[] }>();
   private watcher?: FSWatcher;
   private debounce?: ReturnType<typeof setTimeout>;
   private jobs: Cron[] = [];
@@ -76,7 +76,7 @@ export class FlowLibrary {
   }
 
   reload(): void {
-    const next = new Map<string, { flow?: Flow; yaml: string; error?: string }>();
+    const next = new Map<string, { flow?: Flow; yaml: string; error?: string; issues?: FlowIssue[] }>();
     if (existsSync(this.dir)) {
       for (const file of readdirSync(this.dir).filter((f) => /\.ya?ml$/.test(f)).sort()) {
         const yaml = readFileSync(join(this.dir, file), 'utf8');
@@ -86,7 +86,7 @@ export class FlowLibrary {
           slug,
           r.ok
             ? { flow: r.flow, yaml }
-            : { yaml, error: issueList(r.issues) },
+            : { yaml, error: issueList(r.issues), issues: r.issues },
         );
       }
     }
@@ -116,8 +116,26 @@ export class FlowLibrary {
     if (s?.error) throw new HubError(msg('flow.fileHasErrors', { slug, errors: s.error }));
     const t = this.templates()[slug];
     if (!t) return undefined;
+    // A built-in template the person saved (under its localized name) runs as their file.
+    const twin = this.savedTwin(slug);
+    if (twin) return this.get(twin);
     const r = validateFlow(t);
     return r.ok ? { slug, flow: r.flow, source: 'template' } : undefined;
+  }
+
+  /**
+   * Saved slug that stands for a built-in template: its own key, or its name slugified in either
+   * language (saving "Quick bugfix" writes quick-bugfix.yaml for the bugfix-rapido template).
+   */
+  private savedTwin(templateSlug: string): string | undefined {
+    for (const locale of ['es', 'en'] as const) {
+      const all = { ...templates(locale), ...exclusiveTemplates(locale) } as Record<string, { name?: unknown }>;
+      const name = all[templateSlug]?.name;
+      if (typeof name !== 'string') continue;
+      const slug = slugify(name);
+      if (slug !== templateSlug && this.saved.has(slug)) return slug;
+    }
+    return undefined;
   }
 
   private templates(): Record<string, Record<string, unknown>> {
@@ -130,7 +148,7 @@ export class FlowLibrary {
     for (const [slug, s] of this.saved) {
       const base = { slug, yaml: s.yaml, source: 'saved' as const };
       if (!s.flow) {
-        out.push({ ...base, name: slug, trigger: '—', steps: 0, estimate: 0, error: s.error });
+        out.push({ ...base, name: slug, trigger: '—', steps: 0, estimate: 0, error: s.error, ...(s.issues ? { issues: s.issues } : {}) });
         continue;
       }
       const next = nextScheduled(s.flow.trigger);
@@ -145,7 +163,7 @@ export class FlowLibrary {
       });
     }
     for (const [slug, t] of Object.entries(this.templates())) {
-      if (this.saved.has(slug)) continue;
+      if (this.saved.has(slug) || this.savedTwin(slug)) continue;
       const r = validateFlow(t);
       if (!r.ok) continue;
       out.push({
@@ -163,7 +181,7 @@ export class FlowLibrary {
   }
 
   /** Validates and writes the flow; the slug follows the name. Returns the slug. */
-  save(yaml: string, previousSlug?: string): { slug: string; warnings: string[] } {
+  save(yaml: string, previousSlug?: string): { slug: string; warnings: string[]; issues: FlowIssue[] } {
     const r = parseFlowYaml(yaml, this.opts.knownModels());
     if (!r.ok) {
       throw new HubError(msg('flow.invalid', { errors: issueList(r.issues) }));
@@ -177,7 +195,7 @@ export class FlowLibrary {
     renameSync(tmp, join(this.dir, `${slug}.yaml`));
     if (previousSlug && previousSlug !== slug && this.saved.has(previousSlug)) this.remove(previousSlug);
     this.reload();
-    return { slug, warnings: r.warnings.map((w) => `${w.path}: ${w.message}`) };
+    return { slug, warnings: r.warnings.map((w) => `${w.path}: ${w.message}`), issues: r.warnings };
   }
 
   remove(slug: string): void {

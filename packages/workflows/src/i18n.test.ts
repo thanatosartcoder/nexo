@@ -36,8 +36,8 @@ describe('flow generator prompt (agent text in English)', () => {
     const en = generatePrompt('Fix the login', models, 'en');
     // Only the person's description (and the Spanish example template) may carry Spanish.
     expect(es.replace('Arreglar el login', '').split('Example of a valid flow:')[0]).not.toMatch(SPANISH);
-    expect(es).toMatch(/Short name in Spanish\. Brief instructions, in Spanish\./);
-    expect(en).toMatch(/Short name in English\. Brief instructions, in English\./);
+    expect(es).toMatch(/Short name in Spanish\. Write the description, the schedule task title and the brief step instructions in Spanish\./);
+    expect(en).toMatch(/Short name in English\. Write the description, the schedule task title and the brief step instructions in English\./);
     expect(en).toMatch(/name: Full feature/);
     expect(en).not.toMatch(SPANISH);
     expect(es).toMatch(/User description: Arreglar el login$/);
