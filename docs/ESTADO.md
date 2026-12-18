@@ -53,3 +53,4 @@ Lista de fases de Nexo (antes «Hub IA») y lo que se verificó al cerrar cada u
 
 - Empaquetado probado en Linux y soporte de Windows (ver [EMPAQUETAR.md](EMPAQUETAR.md)).
 - «Modo piloto nocturno» y presupuesto por tarea (backlog de [PLAN-4](PLAN-4.md)).
+- Interfaz en inglés: tandas 2–6 (resto de textos de la interfaz, avisos del motor de flujos y proveedores, texto para agentes).

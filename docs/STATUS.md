@@ -52,5 +52,5 @@ A phase list for Nexo (formerly "Hub IA") and what was verified when each one wa
 ## Pending
 
 - Tested packaging on Linux and Windows support (see [PACKAGING.md](PACKAGING.md)).
-- English UI (i18n of the interface strings).
+- English UI (i18n): batch 1 done; batches 2–6 remain (rest of the interface strings, workflow engine and provider notices, agent-facing text).
 - "Night autopilot mode" and per-task budget (backlog in [PLAN-4](PLAN-4.md)).
