@@ -11,52 +11,57 @@ import { ProviderIcon, cx } from './primitives';
 import { LanguageBar } from './LanguageBar';
 import { QuotasPanel } from './QuotasPanel';
 import { chooseProject, inTauri, pickFolder } from '../state/core';
+import { useT, type MessageKey } from '../i18n';
 
+/** Labels are dictionary keys, except product names and data (flow names) which `FilterPill` shows as-is. */
 interface FilterDef<K extends keyof Filters> {
   key: K;
-  label: string;
+  label: MessageKey;
   options: { value: Filters[K]; label: string }[];
 }
 
 const FILTERS = [
   {
     key: 'provider',
-    label: 'Proveedor',
+    label: 'topbar.filters.provider',
     options: [
-      { value: undefined, label: 'Todos' },
+      { value: undefined, label: 'topbar.filters.all' },
       { value: 'claude', label: 'Claude' },
       { value: 'gemini', label: 'Gemini' },
     ],
   } satisfies FilterDef<'provider'>,
   {
     key: 'level',
-    label: 'Nivel',
+    label: 'topbar.filters.level',
     options: [
-      { value: undefined, label: 'Todos' },
-      { value: 'low', label: 'Bajo · 1–2' },
-      { value: 'mid', label: 'Medio · 3' },
-      { value: 'high', label: 'Alto · 4–5' },
+      { value: undefined, label: 'topbar.filters.all' },
+      { value: 'low', label: 'topbar.filters.levelLow' },
+      { value: 'mid', label: 'topbar.filters.levelMid' },
+      { value: 'high', label: 'topbar.filters.levelHigh' },
     ],
   } satisfies FilterDef<'level'>,
   {
     key: 'status',
-    label: 'Estado',
+    label: 'topbar.filters.status',
     options: [
-      { value: undefined, label: 'Todos' },
-      { value: 'todo', label: 'En cola' },
-      { value: 'running', label: 'En curso' },
-      { value: 'review', label: 'Revisión' },
-      { value: 'done', label: 'Hecha' },
+      { value: undefined, label: 'topbar.filters.all' },
+      { value: 'todo', label: 'topbar.filters.statusTodo' },
+      { value: 'running', label: 'topbar.filters.statusRunning' },
+      { value: 'review', label: 'topbar.filters.statusReview' },
+      { value: 'done', label: 'topbar.filters.statusDone' },
     ],
   } satisfies FilterDef<'status'>,
 ] as const;
 
 function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const value = useFilters((s) => s[def.key]);
   const setFilter = useFilters((s) => s.set);
   const current = def.options.find((o) => o.value === value);
+  const optionText = (label: string) => (label.startsWith('topbar.') ? t(label as MessageKey) : label);
+  const defLabel = t(def.label);
   const active = value !== undefined;
 
   useEffect(() => {
@@ -85,16 +90,17 @@ function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
         className={cx(
           'relative inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-sm transition-colors',
           'after:absolute after:-inset-y-1 after:inset-x-0 after:content-[""]',
+          // i18n-ignore: CSS class names, not text
           active ? 'border-cta/60 bg-cta/10 text-text' : 'border-line-strong text-text-2 hover:bg-glass-hover',
         )}
       >
-        {active ? current?.label : def.label}
+        {active ? optionText(current?.label ?? '') : defLabel}
         <ChevronDown size={14} className={cx('transition-transform', open && 'rotate-180')} />
       </button>
       {open && (
         <ul
           role="listbox"
-          aria-label={def.label}
+          aria-label={defLabel}
           className="absolute left-0 top-[calc(100%+8px)] z-40 min-w-44 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           {def.options.map((o) => (
@@ -112,7 +118,7 @@ function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
                   o.value === value ? 'bg-glass-hover text-text' : 'text-text-2 hover:bg-glass-hover',
                 )}
               >
-                {o.label}
+                {optionText(o.label)}
               </button>
             </li>
           ))}
@@ -125,15 +131,16 @@ function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
 function FlowFilterPill() {
   const flows = useHub((s) => s.flows);
   const options: { value: Filters['workflow']; label: string }[] = [
-    { value: undefined, label: 'Todos' },
-    { value: '__any__', label: 'Con flujo' },
-    { value: '__none__', label: 'Sin flujo' },
+    { value: undefined, label: 'topbar.filters.all' },
+    { value: '__any__', label: 'topbar.filters.withFlow' },
+    { value: '__none__', label: 'topbar.filters.withoutFlow' },
     ...flows.filter((f) => !f.error).map((f) => ({ value: f.slug, label: f.name })),
   ];
-  return <FilterPill def={{ key: 'workflow', label: 'Flujo', options }} />;
+  return <FilterPill def={{ key: 'workflow', label: 'topbar.filters.flow', options }} />;
 }
 
 function QuotaPill({ provider, onOpen, open }: { provider: Provider; onOpen: () => void; open: boolean }) {
+  const t = useT();
   const quotas = useHub((s) => s.quotas);
   // The fuller of the 5-hour and weekly windows; a window that reset since its last report is unknown, not zero.
   const windows = quotas.filter((q) => q.provider === provider && q.model === '*' && !q.stale);
@@ -142,28 +149,32 @@ function QuotaPill({ provider, onOpen, open }: { provider: Provider; onOpen: () 
   const pct = Math.round(worst?.usedPct ?? 0);
   const tone = pct >= 95 ? color.danger : pct >= 80 ? color.warning : color.text2;
   const name = provider === 'claude' ? 'Claude' : 'Gemini';
-  const span = worst?.window === '7d' ? 'semana' : 'sesión de 5 horas';
   return (
     <button
       type="button"
       onClick={onOpen}
       aria-expanded={open}
       aria-haspopup="dialog"
-      aria-label={known ? `${name}: ${pct}% de la ${span}` : `${name}: sin datos de cuota recientes`}
-      title={known ? undefined : 'La ventana se reinició: se actualiza en la próxima ejecución'}
+      aria-label={
+        known
+          ? t(worst?.window === '7d' ? 'topbar.quota.ariaWeek' : 'topbar.quota.ariaSession', { name, pct })
+          : t('topbar.quota.ariaUnknown', { name })
+      }
+      title={known ? undefined : t('topbar.quota.staleHint')}
       className="glass inline-flex h-9 items-center gap-2 rounded-full px-3.5 font-mono text-xs"
     >
       <ProviderIcon provider={provider} size={15} />
       <span className="text-text-2">{name}</span>
       <span style={{ color: known ? tone : color.textMuted }}>
         {known ? `${pct}%` : '—'}
-        {known && worst.window === '7d' && <span className="ml-1 text-text-muted">sem</span>}
+        {known && worst.window === '7d' && <span className="ml-1 text-text-muted">{t('topbar.quota.weekShort')}</span>}
       </span>
     </button>
   );
 }
 
 function NewTaskInput() {
+  const t = useT();
   const send = useHub((s) => s.send);
   const mode = useHub((s) => s.mode);
   const setSection = useHub((s) => s.setSection);
@@ -270,7 +281,7 @@ function NewTaskInput() {
         }}
       >
         <label htmlFor="new-task" className="sr-only">
-          Nueva tarea
+          {t('topbar.newTask.label')}
         </label>
         <input
           id="new-task"
@@ -284,7 +295,7 @@ function NewTaskInput() {
               importTicket(pasted, 'topbar');
             }
           }}
-          placeholder="Nueva tarea o pega link Jira / #42…"
+          placeholder={t('topbar.newTask.placeholder')}
           className="min-w-0 flex-1 bg-transparent font-mono text-[13px] text-text placeholder:text-text-muted focus:outline-none"
         />
         {looksLikeTicket && (
@@ -295,18 +306,18 @@ function NewTaskInput() {
               setExpanded(true);
               importTicket(value.trim(), 'topbar');
             }}
-            title="Importar título, descripción y rama desde Jira, GitHub Issues o Linear"
+            title={t('topbar.newTask.importTitle')}
             className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-cta px-2.5 text-[11px] font-medium text-cta-text transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {myTicketImport?.loading ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
-            Importar
+            {t('topbar.newTask.import')}
           </button>
         )}
         <button
           type="button"
           onClick={() => setExpanded((o) => !o)}
           aria-expanded={expanded}
-          title="Añadir descripción y modelo a la tarea"
+          title={t('topbar.newTask.expandTitle')}
           className={cx(
             'inline-flex h-6 w-6 items-center justify-center rounded-md border transition-colors',
             expanded || description.trim()
@@ -319,7 +330,7 @@ function NewTaskInput() {
         <button
           type="button"
           onClick={() => setPaletteOpen(true)}
-          title="Abrir paleta de comandos (⌘K)"
+          title={t('topbar.newTask.paletteTitle')}
           className="inline-flex items-center gap-0.5 rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-text-muted transition-colors hover:border-line-strong hover:text-text"
         >
           <Command size={11} />K
@@ -328,14 +339,14 @@ function NewTaskInput() {
       {expanded && (
         <div
           role="dialog"
-          aria-label="Detalles de la nueva tarea"
+          aria-label={t('topbar.newTask.detailsLabel')}
           className="absolute right-0 top-[calc(100%+8px)] z-50 flex w-[420px] flex-col gap-3 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-4 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           <div className="flex items-center justify-between">
-            <span className="label-mono">Nueva tarea · con descripción</span>
+            <span className="label-mono">{t('topbar.newTask.detailsHeader')}</span>
             <button
               type="button"
-              aria-label="Cerrar"
+              aria-label={t('common.close')}
               onClick={() => setExpanded(false)}
               className="rounded-full p-1 text-text-muted hover:bg-glass-hover hover:text-text"
             >
@@ -345,7 +356,7 @@ function NewTaskInput() {
           {myTicketImport?.loading && (
             <div className="flex items-center gap-2 rounded-[10px] border border-cta/30 bg-surface px-3 py-2 text-xs text-text-2">
               <Loader2 size={13} className="shrink-0 animate-spin text-cta" />
-              <span>Importando ticket…</span>
+              <span>{t('topbar.newTask.importing')}</span>
             </div>
           )}
           {myTicketImport?.error && !myTicketImport.loading && (
@@ -360,7 +371,7 @@ function NewTaskInput() {
                   }}
                   className="shrink-0 font-medium text-cta underline"
                 >
-                  Ir a Ajustes
+                  {t('topbar.newTask.goToSettings')}
                 </button>
               )}
             </div>
@@ -373,13 +384,13 @@ function NewTaskInput() {
               const pasted = e.clipboardData.getData('text').trim();
               if (isTicketUrl(pasted)) importTicket(pasted, 'topbar');
             }}
-            placeholder="Título corto (ej. APP-101: Soporte de auditoría)"
+            placeholder={t('topbar.newTask.titlePlaceholder')}
             className="h-10 rounded-[12px] border border-line bg-surface px-3 text-sm text-text placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-cta/60"
           />
           <div className="relative flex flex-col">
           <textarea
             ref={descRef}
-            aria-label="Descripción de la nueva tarea"
+            aria-label={t('topbar.newTask.descLabel')}
             autoFocus={Boolean(value.trim())}
             rows={4}
             value={description}
@@ -390,7 +401,7 @@ function NewTaskInput() {
                 submit();
               }
             }}
-            placeholder="Descripción, criterios de aceptación, ticket de Jira… (escribe / para usar un prompt)"
+            placeholder={t('topbar.newTask.descPlaceholder')}
             className="rounded-[12px] border border-line bg-surface p-3 text-[13px] leading-relaxed text-text placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-cta/60"
           />
           {mode === 'live' && (
@@ -418,7 +429,8 @@ function NewTaskInput() {
           )}
           <div className="flex flex-col gap-1.5">
             <span className="label-mono inline-flex items-center gap-1.5">
-              <CheckSquare size={11} /> Subtareas {checklist.length > 0 ? `(${checklist.length})` : ''}
+              <CheckSquare size={11} />{' '}
+              {checklist.length > 0 ? t('topbar.newTask.subtasksCount', { n: checklist.length }) : t('topbar.newTask.subtasks')}
             </span>
             {checklist.length > 0 && (
               <ul className="max-h-28 space-y-1 overflow-y-auto">
@@ -428,7 +440,7 @@ function NewTaskInput() {
                     <span className="min-w-0 flex-1 truncate">{item}</span>
                     <button
                       type="button"
-                      aria-label={`Quitar subtarea ${item}`}
+                      aria-label={t('topbar.newTask.removeSubtask', { item })}
                       onClick={() => setChecklist((prev) => prev.filter((_, i) => i !== idx))}
                       className="text-text-muted hover:text-danger"
                     >
@@ -448,14 +460,14 @@ function NewTaskInput() {
                     addChecklistItem();
                   }
                 }}
-                placeholder="+ Añadir subtarea (Enter)…"
+                placeholder={t('topbar.newTask.addSubtaskPlaceholder')}
                 className="h-8 min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-2.5 text-xs text-text placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-cta/60"
               />
               <button
                 type="button"
                 disabled={!newItem.trim()}
                 onClick={addChecklistItem}
-                aria-label="Añadir subtarea"
+                aria-label={t('topbar.newTask.addSubtask')}
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] border border-line-strong bg-surface-raised text-text hover:bg-glass-hover disabled:opacity-40"
               >
                 <Plus size={13} />
@@ -467,10 +479,10 @@ function NewTaskInput() {
               <GitBranch size={13} className="shrink-0 text-text-muted" />
               <input
                 list="topbar-branches"
-                aria-label="Rama base (opcional)"
+                aria-label={t('topbar.newTask.baseBranchLabel')}
                 value={baseBranch}
                 onChange={(e) => setBaseBranch(e.target.value)}
-                placeholder={`Rama base: actual (${currentBranch ?? 'HEAD'})`}
+                placeholder={t('topbar.newTask.baseBranchPlaceholder', { branch: currentBranch ?? 'HEAD' })}
                 className="h-9 min-w-0 flex-1 rounded-full border border-line bg-surface px-3 font-mono text-xs text-text placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-cta/60"
               />
               <datalist id="topbar-branches">
@@ -483,13 +495,13 @@ function NewTaskInput() {
           <div className="flex items-center gap-2">
             {models.length > 0 && (
               <select
-                aria-label="Modelo"
+                aria-label={t('topbar.newTask.modelLabel')}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 className="h-9 min-w-0 flex-1 rounded-full border border-line bg-surface px-3 text-xs text-text focus:outline-none"
               >
                 <option value="" className="bg-panel-solid">
-                  Modelo: router automático
+                  {t('topbar.newTask.modelAuto')}
                 </option>
                 {models.map((m) => (
                   <option key={m.model} value={m.model} className="bg-panel-solid">
@@ -504,7 +516,7 @@ function NewTaskInput() {
               onClick={submit}
               className="h-9 shrink-0 rounded-full bg-cta px-4 text-xs font-medium text-cta-text transition-opacity hover:opacity-90 disabled:opacity-40"
             >
-              Crear tarea
+              {t('topbar.newTask.create')}
             </button>
           </div>
         </div>
@@ -516,6 +528,7 @@ function NewTaskInput() {
 const QUICK_PROFILE_COLORS = ['#7DB38E', '#7B9BD1', '#D9895B', '#EBC77A', '#C38CEB', '#E0795A'];
 
 function RepoSwitcher() {
+  const t = useT();
   const projectName = useHub((s) => s.projectName);
   const repos = useHub((s) => s.repos);
   const profiles = useHub((s) => s.profiles);
@@ -582,7 +595,7 @@ function RepoSwitcher() {
       }
     }
     const groups = [...map.values()];
-    if (ungrouped.length) groups.push({ label: 'Sin perfil', color: undefined, items: ungrouped });
+    if (ungrouped.length) groups.push({ label: t('topbar.repo.noProfile'), color: undefined, items: ungrouped });
     return groups;
   })();
 
@@ -601,7 +614,7 @@ function RepoSwitcher() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Cambiar repositorio o gestionar perfiles de workspace"
+        title={t('topbar.repo.switchTitle')}
         onClick={() => {
           setOpen((o) => !o);
           setAddingPath(false);
@@ -629,12 +642,12 @@ function RepoSwitcher() {
       {open && (
         <div
           role="menu"
-          aria-label="Repositorios abiertos"
+          aria-label={t('topbar.repo.menuLabel')}
           className="absolute left-0 top-[calc(100%+6px)] z-50 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           <div className="flex items-center justify-between px-3 py-1.5">
             <span className="font-mono text-[10px] uppercase tracking-wider text-text-muted">
-              Espacio de trabajo · cuotas compartidas
+              {t('topbar.repo.workspaceHeader')}
             </span>
             {mode === 'live' && (
               <button
@@ -645,7 +658,7 @@ function RepoSwitcher() {
                 }}
                 className="font-mono text-[10px] text-text-muted hover:text-text"
               >
-                Perfiles
+                {t('topbar.repo.profiles')}
               </button>
             )}
           </div>
@@ -664,7 +677,7 @@ function RepoSwitcher() {
                   profileFilter === 'all' ? 'border-cta/60 bg-cta/15 text-text' : 'border-line text-text-muted hover:text-text',
                 )}
               >
-                Todos
+                {t('topbar.filters.all')}
               </button>
               {profiles.map((p) => (
                 <button
@@ -704,6 +717,7 @@ function RepoSwitcher() {
                           }}
                           className={cx(
                             'flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-3 py-2 text-left transition-colors',
+                            // i18n-ignore: CSS class names, not text
                             r.active ? 'bg-cta/12 text-text' : 'text-text-2 hover:bg-glass-hover hover:text-text',
                           )}
                         >
@@ -717,7 +731,7 @@ function RepoSwitcher() {
                           {!!r.runningCount && (
                             <span
                               className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300"
-                              title={`${r.runningCount} ejecución(es) activa(s)`}
+                              title={t('topbar.repo.runningTitle', { n: r.runningCount })}
                             >
                               {r.runningCount}
                             </span>
@@ -726,8 +740,8 @@ function RepoSwitcher() {
                         {repos.length > 1 && !r.runningCount && (
                           <button
                             type="button"
-                            title={`Quitar ${r.name} del espacio de trabajo`}
-                            aria-label={`Quitar ${r.name}`}
+                            title={t('topbar.repo.removeTitle', { name: r.name })}
+                            aria-label={t('topbar.repo.removeAria', { name: r.name })}
                             onClick={(e) => {
                               e.stopPropagation();
                               send({ c: 'workspace.removeRepo', path: r.path });
@@ -744,7 +758,7 @@ function RepoSwitcher() {
               ))}
             </div>
           ) : (
-            <div className="px-3 py-2 text-xs text-text-muted">{projectName || 'Sin repositorio abierto'}</div>
+            <div className="px-3 py-2 text-xs text-text-muted">{projectName || t('topbar.repo.noRepo')}</div>
           )}
 
           {mode === 'live' && (
@@ -753,7 +767,7 @@ function RepoSwitcher() {
               {creatingProfile ? (
                 <div className="space-y-2 rounded-[12px] border border-line bg-surface/80 p-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="label-mono">Nuevo perfil de workspace</span>
+                    <span className="label-mono">{t('topbar.repo.newProfile')}</span>
                     <button type="button" onClick={() => setCreatingProfile(false)} className="text-text-muted hover:text-text">
                       <X size={12} />
                     </button>
@@ -763,7 +777,7 @@ function RepoSwitcher() {
                     value={profName}
                     onChange={(e) => setProfName(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && saveQuickProfile()}
-                    placeholder="Ej. Trabajo · Personal"
+                    placeholder={t('topbar.repo.profilePlaceholder')}
                     className="h-8 w-full rounded-lg border border-line bg-bg-deep px-2.5 text-xs text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
                   />
                   <div className="flex items-center gap-1.5">
@@ -771,7 +785,7 @@ function RepoSwitcher() {
                       <button
                         key={c}
                         type="button"
-                        aria-label={`Color ${c}`}
+                        aria-label={t('topbar.repo.colorAria', { color: c })}
                         onClick={() => setProfColor(c)}
                         className={cx('h-4 w-4 rounded-full', profColor === c && 'ring-2 ring-cta')}
                         style={{ background: c }}
@@ -791,6 +805,7 @@ function RepoSwitcher() {
                             }
                             className={cx(
                               'h-6 rounded-full border px-2 font-mono text-[10px] transition-colors',
+                              // i18n-ignore: CSS class names, not text
                               sel ? 'border-cta/60 bg-cta/15 text-text' : 'border-line text-text-muted hover:text-text',
                             )}
                           >
@@ -809,7 +824,7 @@ function RepoSwitcher() {
                       }}
                       className="text-[11px] text-text-muted hover:text-text"
                     >
-                      Más opciones en Ajustes →
+                      {t('topbar.repo.moreOptions')}
                     </button>
                     <button
                       type="button"
@@ -817,7 +832,7 @@ function RepoSwitcher() {
                       onClick={saveQuickProfile}
                       className="h-7 rounded-full bg-cta px-3 text-[11px] font-medium text-cta-text hover:opacity-90 disabled:opacity-40"
                     >
-                      Guardar
+                      {t('common.save')}
                     </button>
                   </div>
                 </div>
@@ -838,14 +853,14 @@ function RepoSwitcher() {
                     autoFocus
                     value={manualPath}
                     onChange={(e) => setManualPath(e.target.value)}
-                    placeholder="/ruta/al/repositorio"
+                    placeholder={t('topbar.repo.pathPlaceholder')}
                     className="h-8 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-2.5 font-mono text-xs text-text placeholder:text-text-muted focus:border-cta focus:outline-none"
                   />
                   <button
                     type="submit"
                     className="h-8 shrink-0 rounded-lg bg-cta px-2.5 text-xs font-medium text-black hover:opacity-90"
                   >
-                    Abrir
+                    {t('topbar.repo.open')}
                   </button>
                 </form>
               ) : (
@@ -857,7 +872,7 @@ function RepoSwitcher() {
                     className="flex h-9 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm text-text-2 transition-colors hover:bg-glass-hover hover:text-text"
                   >
                     <FolderPlus size={14} className="text-cta" />
-                    Añadir repositorio…
+                    {t('topbar.repo.addRepo')}
                   </button>
                   <button
                     type="button"
@@ -870,7 +885,7 @@ function RepoSwitcher() {
                     className="flex h-9 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm text-text-2 transition-colors hover:bg-glass-hover hover:text-text"
                   >
                     <FolderKanban size={14} className="text-gold" />
-                    Crear perfil de workspace…
+                    {t('topbar.repo.createProfile')}
                   </button>
                 </div>
               )}
@@ -883,6 +898,7 @@ function RepoSwitcher() {
 }
 
 function QuotaMenu() {
+  const t = useT();
   const setSection = useHub((s) => s.setSection);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -913,11 +929,11 @@ function QuotaMenu() {
       {open && (
         <div
           role="dialog"
-          aria-label="Cuotas y uso"
+          aria-label={t('topbar.quotaMenu.title')}
           className="absolute right-0 top-12 z-40 w-[380px] rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-4 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-[15px] font-medium text-text">Cuotas y uso</h2>
+            <h2 className="text-[15px] font-medium text-text">{t('topbar.quotaMenu.title')}</h2>
             <button
               type="button"
               className="label-mono rounded-full px-2 py-1 hover:text-text"
@@ -926,7 +942,7 @@ function QuotaMenu() {
                 setSection('quotas');
               }}
             >
-              Ver todo
+              {t('topbar.quotaMenu.viewAll')}
             </button>
           </div>
           <QuotasPanel />
@@ -937,6 +953,7 @@ function QuotaMenu() {
 }
 
 export function TopBar() {
+  const t = useT();
   const mode = useHub((s) => s.mode);
   const connected = useHub((s) => s.connected);
   return (
@@ -951,8 +968,8 @@ export function TopBar() {
       </div>
       <div className="flex-1" data-tauri-drag-region />
       {mode === 'simulated' && connected === 'in-process' && (
-        <span className="label-mono rounded-full border border-warning/40 px-3 py-1.5 !text-warning" title="Sin orquestador: datos simulados">
-          Simulado
+        <span className="label-mono rounded-full border border-warning/40 px-3 py-1.5 !text-warning" title={t('topbar.simulatedTitle')}>
+          {t('topbar.simulated')}
         </span>
       )}
       <NewTaskInput />
