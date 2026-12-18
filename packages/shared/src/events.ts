@@ -131,7 +131,14 @@ export type HubEvent =
   | { t: 'codeGraph.plan'; plan: BuildingPlan }
   | { t: 'codeGraph.planError'; module: string; error: string }
   /** Non-error information for a toast (budget alerts, automatic triggers). */
-  | { t: 'notice'; message: string; tone: 'info' | 'warn'; msg?: Msg }
+  | {
+      t: 'notice';
+      message: string;
+      tone: 'info' | 'warn';
+      msg?: Msg;
+      /** Source repo name for notices forwarded from an inactive repo. */
+      repo?: string;
+    }
   | { t: 'error'; message: string; msg?: Msg };
 
 /** Commands from UI to core. */

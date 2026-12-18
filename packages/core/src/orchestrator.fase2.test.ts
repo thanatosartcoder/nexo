@@ -178,7 +178,7 @@ describe('Orchestrator (Fase 2) · switch with notice (SPEC §7.4)', () => {
     const t = orch.createTask('Exportar reportes a CSV', undefined, 'claude-sonnet-5-5');
     await orch.startRun(t.id);
     await orch.idle();
-    const warnings = events.filter((e) => e.t === 'error' && e.message.includes('uso adicional'));
+    const warnings = events.filter((e) => e.t === 'error' && e.msg?.code.startsWith('quota.overage'));
     expect(warnings).toHaveLength(1);
     expect(orch.snapshot().runs[0]!.status).toBe('done');
     expect(orch.routing.route(3)?.provider).toBe('gemini');

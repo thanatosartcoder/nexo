@@ -1095,7 +1095,7 @@ describe('Orchestrator PR panel integration', () => {
 
     const results = events.filter((e): e is Extract<HubEvent, { t: 'pr.actionResult' }> => e.t === 'pr.actionResult');
     expect(results).toEqual([
-      expect.objectContaining({ action: 'comment', number: 42, ok: true, message: 'Comentario publicado en GitHub.' }),
+      expect.objectContaining({ action: 'comment', number: 42, ok: true, message: 'Comment posted on GitHub.' }),
       expect.objectContaining({ action: 'comment', number: 42, ok: false }),
       expect.objectContaining({ action: 'review', number: 42, ok: true }),
       expect.objectContaining({ action: 'review', number: 42, ok: true }),

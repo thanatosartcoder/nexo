@@ -68,4 +68,37 @@ describe('core messages', () => {
       ws.close();
     }
   });
+
+  it('orchestrator notices carry code, params and the English message', async () => {
+    const { ws, events, repoA } = await openWorkspace();
+    try {
+      const orch = ws.orchestratorFor(repoA)!;
+      await orch.handle({ c: 'memory.createNote', title: 'Idea', body: 'Cache sessions in Redis.' });
+      const e = events.findLast((x) => x.t === 'notice' && x.msg?.code === 'memory.noteSaved');
+      expect(e).toBeDefined();
+      if (e?.t !== 'notice') return;
+      expect(e.message).toBe(e.msg!.message);
+      expect(e.message).toBe(MSG_EN['memory.noteSaved']);
+      expect(e.repo).toBeUndefined();
+    } finally {
+      ws.close();
+    }
+  });
+
+  it('notices from an inactive repo keep their code and gain the repo name', async () => {
+    const { ws, events, repoA, repoB } = await openWorkspace();
+    try {
+      await ws.handle({ c: 'workspace.addRepo', path: repoB }); // repoB becomes active
+      events.length = 0;
+      await ws.orchestratorFor(repoA)!.handle({ c: 'memory.createNote', title: 'Idea', body: 'Cache sessions in Redis.' });
+      const e = events.find((x) => x.t === 'notice' && x.msg?.code === 'memory.noteSaved');
+      expect(e).toBeDefined();
+      if (e?.t !== 'notice') return;
+      expect(e.repo).toBeTruthy();
+      expect(e.message).toBe(`[${e.repo}] ${MSG_EN['memory.noteSaved']}`);
+      expect(e.msg!.message).toBe(MSG_EN['memory.noteSaved']);
+    } finally {
+      ws.close();
+    }
+  });
 });

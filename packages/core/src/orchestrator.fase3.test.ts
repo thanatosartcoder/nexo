@@ -134,7 +134,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     expect(readFileSync(join(repoPath, FILE), 'utf8')).toMatch(/gemini-4-neon/);
     expect(existsSync(join(repoPath, '.hub', 'worktrees', t.id))).toBe(false);
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.status).toBe('done');
-    expect(notices(events).at(-1)).toMatch(/fusionada en main \(1 archivo\)/);
+    expect(notices(events).at(-1)).toMatch(/merged into main \(1 file\)/);
     orch.close();
   });
 

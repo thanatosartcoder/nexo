@@ -417,7 +417,7 @@ describe('Waiting for quota and the automatic budget (ADR-0017)', () => {
     await orch.startWaiting();
     await until(() => orch.snapshot().tasks.find((x) => x.id === t.id)!.status === 'review');
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.queuedAt).toBeUndefined();
-    expect(events.some((e) => e.t === 'notice' && /tiene cuota de nuevo/.test(e.message))).toBe(true);
+    expect(events.some((e) => e.t === 'notice' && e.msg?.code === 'task.quotaBack')).toBe(true);
     await orch.idle();
     orch.close();
   });

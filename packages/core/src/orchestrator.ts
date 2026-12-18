@@ -40,7 +40,7 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { noticeEvent, renderPromptTemplate } from '@hub/shared';
+import { HubError, errorEvent, msg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
@@ -411,7 +411,7 @@ export class Orchestrator {
   private track<T>(p: Promise<T>): Promise<T> {
     this.background.add(p);
     void p
-      .catch((err: unknown) => this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) }))
+      .catch((err: unknown) => this.emit(errorEvent(err)))
       .finally(() => this.background.delete(p));
     return p;
   }
@@ -467,9 +467,9 @@ export class Orchestrator {
       const model = this.queuedModel(row);
       if (!model) continue;
       this.repo.setQueued(row.id, false);
-      this.emit({ t: 'notice', tone: 'info', message: `«${row.title}»: ${this.modelRef(model).label} tiene cuota de nuevo; la tarea arranca.` });
+      this.emit(noticeEvent('info', msg('task.quotaBack', { title: row.title, model: this.modelRef(model).label })));
       await this.startRun(row.id, { model }).catch((err) => {
-        this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+        this.emit(errorEvent(err));
         this.emit({ t: 'task.updated', task: this.repo.task(row.id)! });
       });
     }
@@ -622,7 +622,7 @@ export class Orchestrator {
           const { warnings } = this.library.save(cmd.yaml, cmd.previousSlug);
           this.emit({ t: 'flows.updated', flows: this.library.entries() });
           this.game.check();
-          if (warnings.length) this.emit({ t: 'notice', tone: 'warn', message: `Flujo guardado con avisos: ${warnings.join('; ')}` });
+          if (warnings.length) this.emit(noticeEvent('warn', msg('flow.savedWithWarnings', { warnings: warnings.join('; ') })));
           break;
         }
         case 'flow.delete':
@@ -733,14 +733,14 @@ export class Orchestrator {
         case 'memory.update': {
           if (cmd.source === 'context') {
             await this.store.writeMasterContext(cmd.body);
-            this.emit({ t: 'notice', tone: 'info', message: 'CONTEXT.md guardado y reindexado.' });
+            this.emit(noticeEvent('info', msg('memory.contextSaved')));
           } else if (cmd.source === 'decision') {
             const ok = await this.store.updateDecision(cmd.ref, cmd.title ?? '', cmd.body);
             if (!ok) throw new Error('Esa decisión ya no existe.');
-            this.emit({ t: 'notice', tone: 'info', message: 'Decisión actualizada y reindexada.' });
+            this.emit(noticeEvent('info', msg('memory.decisionUpdated')));
           } else if (cmd.source === 'note') {
             await this.store.saveNote(cmd.ref, cmd.title ?? '', cmd.body);
-            this.emit({ t: 'notice', tone: 'info', message: 'Nota actualizada y reindexada.' });
+            this.emit(noticeEvent('info', msg('memory.noteUpdated')));
           }
           this.emit({
             t: 'memory.listed',
@@ -751,7 +751,7 @@ export class Orchestrator {
         }
         case 'memory.createNote':
           await this.store.saveNote(undefined, cmd.title, cmd.body, cmd.module);
-          this.emit({ t: 'notice', tone: 'info', message: 'Nota guardada en el Context Hub.' });
+          this.emit(noticeEvent('info', msg('memory.noteSaved')));
           this.emit({
             t: 'memory.listed',
             entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
@@ -764,7 +764,7 @@ export class Orchestrator {
           else if (cmd.source === 'note') this.store.deleteNote(cmd.ref);
           else if (cmd.source === 'doc') this.store.deleteDoc(cmd.ref);
           else throw new Error('CONTEXT.md se edita, no se borra desde aquí.');
-          this.emit({ t: 'notice', tone: 'info', message: 'Entrada eliminada de la memoria.' });
+          this.emit(noticeEvent('info', msg('memory.entryDeleted')));
           this.emit({
             t: 'memory.listed',
             entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
@@ -785,11 +785,7 @@ export class Orchestrator {
             entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
             contextMd: this.store.readMasterContext(),
           });
-          this.emit({
-            t: 'notice',
-            tone: 'info',
-            message: `${res.files} documento${res.files === 1 ? '' : 's'} importado${res.files === 1 ? '' : 's'} (${res.chunks} secciones indexadas localmente).`,
-          });
+          this.emit(noticeEvent('info', msg('memory.imported', { files: res.files, chunks: res.chunks })));
           break;
         }
         case 'arena.start':
@@ -876,7 +872,7 @@ export class Orchestrator {
           break;
       }
     } catch (err) {
-      this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+      this.emit(errorEvent(err));
     }
   }
 
@@ -1140,18 +1136,10 @@ export class Orchestrator {
     if (step?.promptSlug) explicit.push(...(lib.resolvePrompt(step.promptSlug, ctx)?.ruleSlugs ?? []));
     const res = lib.resolveEffectiveRules({ ...ctx, role: step?.role ?? role, explicitSlugs: explicit });
     if (res.missingSlugs.length) {
-      this.emit({
-        t: 'notice',
-        tone: 'warn',
-        message: `Reglas no encontradas en la librería: ${res.missingSlugs.map((s) => `«${s}»`).join(', ')}.`,
-      });
+      this.emit(noticeEvent('warn', msg('rules.missing', { slugs: res.missingSlugs.join(', ') })));
     }
     if (res.truncated) {
-      this.emit({
-        t: 'notice',
-        tone: 'warn',
-        message: `Las reglas activas superan ${MAX_RULES_BLOCK_CHARS.toLocaleString('es')} caracteres: se aplicaron solo las ${res.rules.length} primeras.`,
-      });
+      this.emit(noticeEvent('warn', msg('rules.truncated', { max: MAX_RULES_BLOCK_CHARS, count: res.rules.length })));
     }
     return res.formattedBlock;
   }
@@ -1358,7 +1346,7 @@ export class Orchestrator {
           reportedFailure = true;
           error = 'Los tests del proyecto fallaron.';
           out(`\n\x1b[31m✖ Tests en rojo (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
-          this.emit({ t: 'notice', tone: 'warn', message: `Tests del proyecto en rojo (${(tr.durationMs / 1000).toFixed(1)} s).` });
+          this.emit(noticeEvent('warn', msg('tests.failed', { seconds: (tr.durationMs / 1000).toFixed(1) })));
         } else {
           out(`\n\x1b[32m✔ Tests en verde (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n`);
         }
@@ -1384,24 +1372,20 @@ export class Orchestrator {
           await finalizeConflictWorktree(this.cfg.repoPath, conflict.taskId, conflict.target);
           await this.merge(conflict.taskId).catch((err: unknown) => {
             this.repo.updateTask(conflict.taskId, { status: 'review' });
-            this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+            this.emit(errorEvent(err));
           });
         } else {
           this.repo.updateTask(conflict.taskId, { status: 'review' });
           const d = await this.diff(conflict.taskId);
           this.emit({ t: 'task.diff', diff: { ...d, conflicts: leftover } });
-          this.emit({
-            t: 'notice',
-            tone: 'warn',
-            message: `Aún quedan marcadores de conflicto en ${leftover.join(', ')}. Revisa el diff antes de fusionar.`,
-          });
+          this.emit(noticeEvent('warn', msg('merge.conflictsLeft', { files: leftover.join(', ') })));
         }
       } else if (!cancelled) {
         this.repo.updateTask(conflict.taskId, { status: 'review' });
       }
     } else if (run.arenaId) {
       // The Arena decides the task's status once every contender is done.
-      await this.arenas.onRunFinished(this.repo.run(run.id)!).catch((err: unknown) => this.emit({ t: 'error', message: String(err instanceof Error ? err.message : err) }));
+      await this.arenas.onRunFinished(this.repo.run(run.id)!).catch((err: unknown) => this.emit(errorEvent(err)));
     } else {
       const continues = this.workflows.onRunFinished(run, { ok, cancelled, quotaExhausted, error, reportedFailure });
       if (!cancelled) this.repo.updateTask(run.taskId, { status: continues ? 'running' : ok ? 'review' : 'todo' });
@@ -1478,10 +1462,10 @@ export class Orchestrator {
     this.runAlerts.add(key);
     const k = (n: number) => `${Math.round(n / 1000)}k`;
     if (level === 'warn') {
-      this.emit({ t: 'notice', tone: 'warn', message: `${run.model.label} va por el ${Math.round((used / limit) * 100)} % del presupuesto de la ejecución (${k(used)} de ${k(limit)}).` });
+      this.emit(noticeEvent('warn', msg('run.budgetWarning', { model: run.model.label, pct: Math.round((used / limit) * 100), used: k(used), limit: k(limit) })));
       return;
     }
-    this.emit({ t: 'notice', tone: 'warn', message: `Ejecución detenida: llegó a su presupuesto de ${k(limit)} tokens. Puedes continuarla con Pasar la posta.` });
+    this.emit(noticeEvent('warn', msg('run.budgetStopped', { limit: k(limit) })));
     this.track(this.userStop(run.id));
   }
 
@@ -1522,11 +1506,11 @@ export class Orchestrator {
     if (this.overageWarned.has(key)) return;
     this.overageWarned.add(key);
     const name = provider === 'claude' ? 'Claude' : provider === 'gemini' ? 'Gemini' : provider;
-    const when = resetsAt ? ` hasta las ${new Date(resetsAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}` : '';
-    this.emit({
-      t: 'error',
-      message: `${name} superó el límite de la sesión y está usando uso adicional, que se cobra aparte de la suscripción. Hub IA no le asignará trabajo nuevo${when}.`,
-    });
+    // 24 h clock: valid in both languages.
+    const time = resetsAt ? new Date(resetsAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+    this.emit(
+      errorEvent(new HubError(resetsAt ? msg('quota.overageUntil', { provider: name, time }) : msg('quota.overage', { provider: name }))),
+    );
   }
 
   /** Dev: pretend a provider's 5 h window is at pct (SPEC §15 Fase 2 acceptance). */
@@ -1643,7 +1627,7 @@ export class Orchestrator {
     this.onTaskDone(taskId);
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
     this.emit({ t: 'task.diff', diff: { taskId, available: false, reason: `Fusionada en ${target}.`, files: [] } });
-    this.emit({ t: 'notice', tone: 'info', message: `«${row.title}» fusionada en ${target} (${files} ${files === 1 ? 'archivo' : 'archivos'}).` });
+    this.emit(noticeEvent('info', msg('task.merged', { title: row.title, target, files })));
     await this.refreshCity();
     this.emitCity();
   }
@@ -1676,11 +1660,7 @@ export class Orchestrator {
     const chosenModel = modelId || row.assigned_model || this.defaultModel().model;
     const run = await this.startRun(taskId, { model: chosenModel, prompt, handoff, role: 'implementer' });
     this.conflictRuns.set(run.id, { taskId, target, files: conflicts });
-    this.emit({
-      t: 'notice',
-      tone: 'info',
-      message: `Resolviendo conflictos en ${conflicts.join(', ')} con ${run.model.label}…`,
-    });
+    this.emit(noticeEvent('info', msg('merge.resolving', { files: conflicts.join(', '), model: run.model.label })));
   }
 
   private async discard(taskId: string): Promise<void> {
@@ -1765,11 +1745,12 @@ export class Orchestrator {
     }
     this.emit({ t: 'worktrees.listed', worktrees: await this.worktrees() });
     const size = freedKb >= 1024 ? `${Math.round(freedKb / 1024)} MB` : `${freedKb} KB`;
-    this.emit({
-      t: 'notice',
-      tone: 'info',
-      message: `${targets.length} worktree${targets.length === 1 ? '' : 's'} eliminado${targets.length === 1 ? '' : 's'}${freedKb > 0 ? ` (${size} liberados)` : ''}.`,
-    });
+    this.emit(
+      noticeEvent(
+        'info',
+        freedKb > 0 ? msg('worktrees.removedFreed', { count: targets.length, size }) : msg('worktrees.removed', { count: targets.length }),
+      ),
+    );
   }
 
   /** Hub IA's worktrees and the task each one belongs to (ADR-0016). */
@@ -1850,11 +1831,7 @@ export class Orchestrator {
     await this.city.refresh();
     await this.city.relayout(scope);
     await this.enterCityScope(scope);
-    this.emit({
-      t: 'notice',
-      tone: 'info',
-      message: `Interior de «${scope.at(-1)}» restablecido a subcarpetas automáticas.`,
-    });
+    this.emit(noticeEvent('info', msg('city.interiorReset', { module: scope.at(-1)! })));
   }
 
   /** Uses a cheap model on the folder tree (no source code) to build `.hub/city.json` (root or inside `scope`). */
@@ -1889,11 +1866,7 @@ export class Orchestrator {
       await this.city.refresh();
       await this.city.relayout(resolved.scope);
       await this.enterCityScope(resolved.scope);
-      this.emit({
-        t: 'notice',
-        tone: 'info',
-        message: `Interior de «${node.name}» organizado con ${model.label}: ${value.length} sub-módulos guardados en .hub/city.json.`,
-      });
+      this.emit(noticeEvent('info', msg('city.interiorOrganized', { module: node.name, model: model.label, count: value.length })));
       return;
     }
 
@@ -1914,11 +1887,7 @@ export class Orchestrator {
     this.currentCityView = undefined;
     await this.city.relayout();
     this.emitCity();
-    this.emit({
-      t: 'notice',
-      tone: 'info',
-      message: `Ciudad organizada con ${model.label}: ${this.city.buildings.length} módulos guardados en .hub/city.json.`,
-    });
+    this.emit(noticeEvent('info', msg('city.organized', { model: model.label, count: this.city.buildings.length })));
   }
 
   // ── Game (SPEC §11): facts in, XP out. Nothing here looks at token counts. ──
@@ -2108,11 +2077,9 @@ export class Orchestrator {
   private async applyDoctorFix(action: 'install-statusline' | 'clean-orphans' | 'refresh-cli'): Promise<void> {
     if (action === 'install-statusline') {
       const res = installClaudeStatusLine();
-      this.emit({
-        t: 'notice',
-        tone: 'info',
-        message: `statusLine de Claude instalado en ${res.scriptPath}${res.backedUp ? ' (respaldo guardado en settings.json.bak)' : ''}.`,
-      });
+      this.emit(
+        noticeEvent('info', msg(res.backedUp ? 'doctor.statusLineInstalledBackup' : 'doctor.statusLineInstalled', { path: res.scriptPath })),
+      );
       await this.runDoctorDiagnostics(false);
       return;
     }
@@ -2121,11 +2088,7 @@ export class Orchestrator {
       const orphanKeys = wts.filter((w) => w.kind === 'orphan').map((w) => w.key);
       if (orphanKeys.length > 0) {
         await this.removeWorktrees(orphanKeys);
-        this.emit({
-          t: 'notice',
-          tone: 'info',
-          message: `${orphanKeys.length} worktree${orphanKeys.length === 1 ? '' : 's'} huérfano${orphanKeys.length === 1 ? '' : 's'} eliminado${orphanKeys.length === 1 ? '' : 's'}.`,
-        });
+        this.emit(noticeEvent('info', msg('worktrees.orphansRemoved', { count: orphanKeys.length })));
       }
       await this.runDoctorDiagnostics(false);
       return;
@@ -2301,8 +2264,8 @@ export class Orchestrator {
     try {
       await this.refreshPrDetail(number, force);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.emit({ t: 'pr.detailError', number, message });
+      const m = toErrorMsg(err);
+      this.emit({ t: 'pr.detailError', number, message: m.message, msg: m });
     }
   }
 
@@ -2422,15 +2385,18 @@ export class Orchestrator {
   private async handlePrComment(number: number, body: string): Promise<void> {
     try {
       await this.prPanel.comment(number, body);
-      this.emit({ t: 'pr.actionResult', action: 'comment', number, ok: true, message: 'Comentario publicado en GitHub.' });
+      const m = msg('pr.commentPosted');
+      this.emit({ t: 'pr.actionResult', action: 'comment', number, ok: true, message: m.message, msg: m });
       await this.refreshPrDetail(number, true).catch(() => undefined);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'comment',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: m.message,
+        msg: m,
       });
     }
   }
@@ -2438,24 +2404,21 @@ export class Orchestrator {
   private async handlePrReview(number: number, event: 'approve' | 'request_changes' | 'comment', body?: string): Promise<void> {
     try {
       await this.prPanel.review(number, event, body);
-      const message =
-        event === 'approve'
-          ? `PR #${number} aprobado en GitHub.`
-          : event === 'request_changes'
-            ? `Cambios solicitados en el PR #${number} publicados en GitHub.`
-            : `Revisión del PR #${number} publicada en GitHub.`;
-      this.emit({ t: 'pr.actionResult', action: 'review', number, ok: true, message });
+      const m = msg(event === 'approve' ? 'pr.approved' : event === 'request_changes' ? 'pr.changesRequested' : 'pr.reviewPosted', { number });
+      this.emit({ t: 'pr.actionResult', action: 'review', number, ok: true, message: m.message, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
       ]);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'review',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: m.message,
+        msg: m,
       });
     }
   }
@@ -2463,24 +2426,21 @@ export class Orchestrator {
   private async handlePrMerge(number: number, method: 'squash' | 'merge' | 'rebase', deleteBranch?: boolean): Promise<void> {
     try {
       await this.prPanel.merge(number, method, deleteBranch);
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'merge',
-        number,
-        ok: true,
-        message: `PR #${number} fusionado en GitHub (${method}).`,
-      });
+      const m = msg('pr.merged', { number, method });
+      this.emit({ t: 'pr.actionResult', action: 'merge', number, ok: true, message: m.message, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
       ]);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'merge',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: m.message,
+        msg: m,
       });
     }
   }
@@ -2488,25 +2448,22 @@ export class Orchestrator {
   private async handlePrRerunCheck(number: number, runId: string, failedOnly: boolean): Promise<void> {
     try {
       await this.prPanel.rerunCheck(runId, failedOnly);
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'rerunCheck',
-        number,
-        ok: true,
-        message: failedOnly ? 'Checks fallidos relanzados en GitHub Actions.' : 'Ejecución de CI relanzada en GitHub Actions.',
-      });
+      const m = msg(failedOnly ? 'pr.failedChecksRerun' : 'pr.ciRerun');
+      this.emit({ t: 'pr.actionResult', action: 'rerunCheck', number, ok: true, message: m.message, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
       ]);
       if (this.prWatch.active) this.schedulePrPoll();
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'rerunCheck',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: m.message,
+        msg: m,
       });
     }
   }
@@ -2520,23 +2477,27 @@ export class Orchestrator {
         base: cmd.base,
         draft: cmd.draft,
       });
+      const m = created.number !== undefined ? msg('pr.created', { number: created.number }) : msg('pr.createdNoNumber');
       this.emit({
         t: 'pr.actionResult',
         action: 'create',
         ...(created.number !== undefined ? { number: created.number } : {}),
         ok: true,
-        message: created.number !== undefined ? `PR #${created.number} creado en GitHub.` : 'PR creado en GitHub.',
+        message: m.message,
+        msg: m,
         url: created.url,
       });
       const refreshes: Promise<unknown>[] = [this.refreshPrList('open', true).catch(() => undefined)];
       if (created.number !== undefined) refreshes.push(this.refreshPrDetail(created.number, true).catch(() => undefined));
       await Promise.all(refreshes);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'create',
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: m.message,
+        msg: m,
       });
     }
   }
@@ -2544,15 +2505,8 @@ export class Orchestrator {
   private async handlePrCheckoutTask(number: number): Promise<void> {
     try {
       const { taskId, created } = await this.ensurePrTask(number);
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'checkoutTask',
-        number,
-        ok: true,
-        message: created
-          ? `Tarea creada en el worktree del PR #${number} (${taskId}).`
-          : `PR #${number} ya está vinculado a la tarea ${taskId}.`,
-      });
+      const m = created ? msg('pr.taskCreated', { number, taskId }) : msg('pr.alreadyLinked', { number, taskId });
+      this.emit({ t: 'pr.actionResult', action: 'checkoutTask', number, ok: true, message: m.message, msg: m });
       const refreshes: Promise<unknown>[] = [
         this.refreshPrDetail(number, false).catch(() => undefined),
         this.refreshPrList(this.prWatch.state, false).catch(() => undefined),
@@ -2562,12 +2516,14 @@ export class Orchestrator {
       }
       await Promise.all(refreshes);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'checkoutTask',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: m.message,
+        msg: m,
       });
     }
   }
@@ -2609,21 +2565,18 @@ export class Orchestrator {
       );
 
       await this.startRun(taskId, { prompt: promptParts.join('\n') });
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'fixCi',
-        number: cmd.number,
-        ok: true,
-        message: `Agente iniciado en el worktree del PR #${cmd.number} para corregir el CI (tarea ${taskId}).`,
-      });
+      const m = msg('pr.fixCiStarted', { number: cmd.number, taskId });
+      this.emit({ t: 'pr.actionResult', action: 'fixCi', number: cmd.number, ok: true, message: m.message, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'fixCi',
         number: cmd.number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: m.message,
+        msg: m,
       });
     }
   }
@@ -2666,21 +2619,18 @@ export class Orchestrator {
       ];
 
       await this.startRun(taskId, { prompt: promptParts.join('\n') });
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'addressReview',
-        number: cmd.number,
-        ok: true,
-        message: `Agente iniciado en el worktree del PR #${cmd.number} para atender la revisión (tarea ${taskId}).`,
-      });
+      const m = msg('pr.addressReviewStarted', { number: cmd.number, taskId });
+      this.emit({ t: 'pr.actionResult', action: 'addressReview', number: cmd.number, ok: true, message: m.message, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'addressReview',
         number: cmd.number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        message: m.message,
+        msg: m,
       });
     }
   }

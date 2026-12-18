@@ -269,7 +269,7 @@ steps:
       expect(orch.snapshot().tasks[0]!.ruleSlugs).toEqual(['no-existe']);
       await orch.handle({ c: 'run.start', taskId: task.id, model: 'gemini-4-neon' });
       await orch.idle();
-      expect(events).toContainEqual(expect.objectContaining({ t: 'notice', tone: 'warn', message: expect.stringContaining('«no-existe»') }));
+      expect(events).toContainEqual(expect.objectContaining({ t: 'notice', tone: 'warn', message: expect.stringContaining('no-existe') }));
 
       await orch.handle({ c: 'task.update', taskId: task.id, ruleSlugs: null });
       expect(orch.snapshot().tasks[0]!.ruleSlugs).toBeUndefined();

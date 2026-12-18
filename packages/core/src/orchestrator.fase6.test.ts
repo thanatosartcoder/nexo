@@ -322,7 +322,7 @@ steps:
       generatedBy: 'Gemini 4 Hydrogen',
       modules: [{ name: 'Reportes CSV', paths: ['src/reportes'] }],
     });
-    expect(events.some((e) => e.t === 'notice' && /Ciudad organizada con Gemini 4 Hydrogen/.test(e.message))).toBe(true);
+    expect(events.some((e) => e.t === 'notice' && /City organized with Gemini 4 Hydrogen/.test(e.message))).toBe(true);
     orch.close();
   });
 });
