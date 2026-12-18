@@ -5,6 +5,7 @@ import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import './index.css';
 import { App } from './App';
+import { initLocale } from './i18n';
 import { connectHub } from './state/hub';
 import { useHub } from './state/store';
 
@@ -17,18 +18,20 @@ if (import.meta.env.DEV) (window as unknown as { __hub: typeof useHub }).__hub =
 
 const view = new URLSearchParams(location.search).get('view');
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    {view === 'cuotas' ? (
-      <Suspense fallback={null}>
-        <TrayView />
-      </Suspense>
-    ) : view === 'quick-capture' ? (
-      <Suspense fallback={null}>
-        <QuickCaptureView />
-      </Suspense>
-    ) : (
-      <App />
-    )}
-  </StrictMode>,
-);
+void initLocale().then(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      {view === 'cuotas' ? (
+        <Suspense fallback={null}>
+          <TrayView />
+        </Suspense>
+      ) : view === 'quick-capture' ? (
+        <Suspense fallback={null}>
+          <QuickCaptureView />
+        </Suspense>
+      ) : (
+        <App />
+      )}
+    </StrictMode>,
+  );
+});

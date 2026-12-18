@@ -1,0 +1,46 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { msg } from '@hub/shared';
+import { describeMsg, detectLocale, getLocale, setLocale, t } from './locale';
+
+describe('detectLocale', () => {
+  it('prefers the stored value', () => expect(detectLocale('en', 'es-ES', false)).toBe('en'));
+  it('maps es* to es and anything else to en', () => {
+    expect(detectLocale(null, 'es-MX', false)).toBe('es');
+    expect(detectLocale(null, 'fr-FR', false)).toBe('en');
+    expect(detectLocale(null, undefined, false)).toBe('en');
+  });
+  it('accepts the pseudo-locale only when allowed', () => {
+    expect(detectLocale('xx', 'es', false)).toBe('es');
+    expect(detectLocale('xx', 'es', true)).toBe('xx');
+  });
+  it('ignores garbage in storage', () => expect(detectLocale('de', 'es', false)).toBe('es'));
+});
+
+describe('t and describeMsg', () => {
+  beforeEach(async () => setLocale('es', { persist: false }));
+
+  it('translates and interpolates in Spanish', () => {
+    expect(t('core.task.merged', { title: 'A', target: 'main', files: 1 })).toBe('«A» fusionada en main (1 archivo).');
+  });
+  it('loads English and falls back to Spanish when English lacks a key', async () => {
+    await setLocale('en', { persist: false });
+    expect(getLocale()).toBe('en');
+    expect(t('common.justNow')).toBe('just now');
+    // en.ts never carries core.* (amendment 3), so t() falls back to the Spanish entry.
+    expect(t('core.memory.noteSaved')).toBe('Nota guardada en el Context Hub.');
+  });
+  it('uses msg.message in English and the dictionary in Spanish', async () => {
+    const m = msg('pr.merged', { number: 7, method: 'squash' });
+    expect(describeMsg(m, 'x')).toBe('PR #7 fusionado en GitHub (squash).');
+    await setLocale('en', { persist: false });
+    expect(describeMsg(m, 'x')).toBe('PR #7 merged on GitHub (squash).');
+  });
+  it('shows error.raw untranslated and uses the fallback without msg', () => {
+    expect(describeMsg(msg('error.raw', { detail: 'fatal: bad ref' }), 'x')).toBe('fatal: bad ref');
+    expect(describeMsg(undefined, 'texto antiguo')).toBe('texto antiguo');
+  });
+  it('wraps text in the pseudo-locale', async () => {
+    await setLocale('xx', { persist: false });
+    expect(t('common.close')).toBe('⟦Cérrár⟧');
+  });
+});
