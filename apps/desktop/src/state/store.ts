@@ -843,8 +843,9 @@ export const useHub = create<HubState>((set, get) => ({
             ? t('toasts.workflowFinishedInModule', { slug: e.slug, module: e.module })
             : t('toasts.workflowFinishedInRepo', { slug: e.slug }),
           {
-          action: { type: 'diff', taskId: e.taskId },
-        });
+            action: { type: 'diff', taskId: e.taskId },
+          },
+        );
         break;
       case 'task.updated':
         set({ tasks: get().tasks.map((t) => (t.id === e.task.id ? e.task : t)) });
