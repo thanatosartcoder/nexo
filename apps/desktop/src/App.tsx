@@ -13,7 +13,7 @@ import { Glass, Pill } from './components/primitives';
 import { CommandPalette } from './components/CommandPalette';
 import { MapScreen } from './screens/MapScreen';
 import { useHub } from './state/store';
-import { useLocale } from './i18n';
+import { t, useLocale, useT } from './i18n';
 import { shouldSendLocale } from './i18n/localeSync';
 
 // Secondary screens and heavy overlays load on demand to keep initial startup & parse time small.
@@ -53,15 +53,15 @@ class ScreenErrorBoundary extends Component<{ resetKey: string; onExit?: () => v
       return (
         <div className="grid flex-1 place-items-center p-6">
           <Glass className="max-w-lg p-6 text-center">
-            <p className="label-mono text-danger">Error al renderizar esta vista</p>
+            <p className="label-mono text-danger">{t('app.renderError')}</p>
             <p className="mt-2 font-mono text-xs text-text-2">{this.state.error.message}</p>
             <div className="mt-4 flex justify-center">
               <Pill variant="cta" onClick={() => this.setState({ error: undefined })}>
-                Reintentar
+                {t('common.retry')}
               </Pill>
               {this.props.onExit && (
                 <Pill onClick={this.props.onExit} className="ml-2">
-                  Volver a la ciudad
+                  {t('app.backToCity')}
                 </Pill>
               )}
             </div>
@@ -82,6 +82,7 @@ function TrayBridge() {
   const quickShortcut = useHub((s) => s.settings?.quickCaptureShortcut);
   const send = useHub((s) => s.send);
   const locale = useLocale((s) => s.locale);
+  const tr = useT();
   const coreLang = locale === 'es' || locale === 'xx' ? 'es' : 'en';
   const lastPayloadRef = useRef('');
   const lastLocaleSentRef = useRef('');
@@ -147,7 +148,7 @@ function TrayBridge() {
       if ((w5 && w5.usedPct > 90) || (w7 && w7.usedPct > 90)) alert = true;
       const p5 = w5 ? `${Math.round(w5.usedPct)}%` : '—';
       const p7 = w7 ? `${Math.round(w7.usedPct)}%` : '—';
-      providerLines.push(`${label} · 5h ${p5} · sem ${p7}`);
+      providerLines.push(tr('tray.quotaLine', { label, p5, p7 }));
     }
     const activeTasks: string[] = [];
     for (const t of tasks) {
@@ -155,7 +156,14 @@ function TrayBridge() {
       const wf = workflows.find((w) => w.taskId === t.id && (w.status === 'running' || w.status === 'waiting_approval'));
       if (wf) {
         const cur = wf.steps[wf.step ?? 0];
-        activeTasks.push(`${t.title} (${(wf.step ?? 0) + 1}/${wf.steps.length} · ${cur?.label ?? cur?.role ?? 'paso'})`);
+        activeTasks.push(
+          tr('tray.flowTask', {
+            title: t.title,
+            n: (wf.step ?? 0) + 1,
+            total: wf.steps.length,
+            step: cur?.label ?? cur?.role ?? tr('tray.stepFallback'),
+          }),
+        );
       } else {
         activeTasks.push(`${t.title} (${t.model.label})`);
       }
@@ -164,7 +172,7 @@ function TrayBridge() {
     if (payload === lastPayloadRef.current) return;
     lastPayloadRef.current = payload;
     void invoke('tray_update', { quotas: providerLines, activeTasks, alert }).catch(() => undefined);
-  }, [quotas, tasks, workflows, locale]);
+  }, [quotas, tasks, workflows, locale, tr]);
 
   useEffect(() => {
     if (!inTauri()) return;
@@ -191,6 +199,7 @@ export function App() {
   const diffOpen = useHub((s) => Boolean(s.diffTaskId));
   const arenaOpen = useHub((s) => Boolean(s.arenaTaskId));
   const doctorOpen = useHub((s) => s.doctorOpen);
+  const tr = useT();
   return (
     <div className="flex h-full">
       <IconRail />
@@ -198,11 +207,11 @@ export function App() {
         <TopBar />
         <main className="flex min-h-0 flex-1 pb-5 pr-5">
           <ScreenErrorBoundary resetKey={`${section}:${mapView}`} onExit={section === 'map' && mapView === 'plan' ? closePlan : undefined}>
-            <Suspense fallback={<p className="label-mono m-auto">Cargando vista…</p>}>
+            <Suspense fallback={<p className="label-mono m-auto">{tr('app.loadingView')}</p>}>
               {inTauri() && connected !== 'ws' ? (
                 <CoreGate />
               ) : connected === 'connecting' ? (
-                <p className="label-mono m-auto">Conectando con el orquestador…</p>
+                <p className="label-mono m-auto">{tr('app.connectingCore')}</p>
               ) : section === 'map' ? (
                 <MapScreen />
               ) : section === 'tasks' ? (

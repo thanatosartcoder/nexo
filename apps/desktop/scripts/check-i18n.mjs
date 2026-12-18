@@ -62,6 +62,9 @@ export const MIGRATED = [
   'components/PromptPicker.tsx',
   'components/RuleChipsPicker.tsx',
   'components/CodeGraphCard.tsx',
+  'TrayView.tsx',
+  'QuickCaptureView.tsx',
+  'App.tsx',
 ];
 
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;
