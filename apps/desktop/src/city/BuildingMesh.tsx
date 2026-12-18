@@ -10,6 +10,7 @@ import { StageProps } from './StageProps';
 import { Crown } from './Cosmetics';
 import { Robot } from './Robot';
 import type { CityLayer } from './Minimap';
+import { xpLabel } from '../state/gameLabels';
 import { t, useT } from '../i18n';
 import type { MessageKey } from '../i18n';
 
@@ -335,20 +336,6 @@ export const BuildingMesh = memo(function BuildingMesh({
     </group>
   );
 });
-
-const XP_KEY: Record<string, MessageKey> = {
-  flow_done: 'xp.flow_done',
-  task_under_budget: 'xp.task_under_budget',
-  handoff_ok: 'xp.handoff_ok',
-  cross_review: 'xp.cross_review',
-  goal_claimed: 'xp.goal_claimed',
-};
-
-/** Label of an XP kind in the UI language; the core's fallback when the kind is unknown or missing. */
-export function xpLabel(kind: string | undefined, fallback: string): string {
-  const key = kind ? XP_KEY[kind] : undefined;
-  return key ? t(key) : fallback;
-}
 
 export function roleLabel(role: string): string {
   const map: Record<string, MessageKey> = {

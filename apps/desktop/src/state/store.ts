@@ -6,6 +6,7 @@ import { isWaitingForQuota } from './flowNotes';
 import { notifySystem } from './notifications';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, t } from '../i18n';
+import { achievementName } from './gameLabels';
 import { applyTheme, loadSavedTheme } from './theme';
 import { isThemeId } from '@hub/ui';
 import type {
@@ -900,7 +901,7 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'game.reward': {
         if (e.achievement) {
-          pushToast({ kind: 'info', text: t('toasts.achievementUnlocked', { name: e.achievement.name }) });
+          pushToast({ kind: 'info', text: t('toasts.achievementUnlocked', { name: achievementName(e.achievement.id, e.achievement.name) }) });
           break;
         }
         pushToast({ kind: 'xp', text: `+${e.amount} XP` });

@@ -1,29 +1,50 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Lightbulb, RefreshCw } from 'lucide-react';
-import type { DailyUsagePoint, Provider, RoleStat } from '@hub/shared';
+import type { DailyUsagePoint, Provider, ReportTip, RoleStat } from '@hub/shared';
 import { color } from '@hub/ui';
 import { useHub } from '../state/store';
+import { t as tNow, useT, type MessageKey } from '../i18n';
 import { Glass, Pill, ProviderBadge, cx } from './primitives';
 
 const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode' };
-const ROLE: Record<string, string> = {
-  planner: 'Planner',
-  researcher: 'Investigador',
-  implementer: 'Implementer',
-  reviewer: 'Reviewer',
-  tester: 'Tester',
-  docs: 'Docs',
-  custom: 'Personalizado',
+const ROLE: Record<string, MessageKey> = {
+  planner: 'roles.planner',
+  investigator: 'roles.investigator',
+  implementer: 'roles.implementer',
+  reviewer: 'roles.reviewer',
+  tester: 'roles.tester',
+  docs: 'roles.docs',
+  arena: 'roles.arena',
+  approval: 'roles.approval',
+  custom: 'roles.custom',
 };
+
+/** Role name in the UI language; an id this build does not know is shown as is. */
+const roleName = (t: typeof tNow, id: string) => (ROLE[id] ? t(ROLE[id]) : id);
+
+const tipKey = (tip: ReportTip) => (tip.kind === 'cheaperModel' ? `cheaper:${tip.role}:${tip.model.model}` : `waste:${tip.days}`);
+
+function tipText(t: typeof tNow, tip: ReportTip): string {
+  if (tip.kind === 'waste') return t(tip.days === 30 ? 'weekly.tipWastePeriod' : 'weekly.tipWasteWeek', { pct: tip.pct });
+  const params = {
+    role: roleName(t, tip.role),
+    model: tip.model.label,
+    okPct: tip.okPct,
+    costPct: tip.costPct,
+    baseModel: tip.baseModel.label,
+    baseOkPct: tip.baseOkPct,
+  };
+  return t(tip.costPct < 20 ? 'weekly.tipCheaperLow' : 'weekly.tipCheaper', params);
+}
 
 const fmtK = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`);
 const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n)}`;
 
-function delta(now: number, before: number, days: 7 | 30): string | undefined {
+function delta(t: typeof tNow, now: number, before: number, days: 7 | 30): string | undefined {
   if (!before) return undefined;
   const pct = Math.round(((now - before) / before) * 100);
-  const span = days === 30 ? 'los 30 d previos' : 'la semana anterior';
-  return pct === 0 ? `igual que ${span}` : `${pct > 0 ? '+' : ''}${pct} % vs. ${span}`;
+  if (pct === 0) return t(days === 30 ? 'weekly.deltaSame30' : 'weekly.deltaSameWeek');
+  return t(days === 30 ? 'weekly.deltaChange30' : 'weekly.deltaChangeWeek', { pct: `${pct > 0 ? '+' : ''}${pct}` });
 }
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -38,10 +59,11 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
 
 /** Pure-SVG stacked daily token chart by provider (Plan 4, Fase 13.1 — zero chart library overhead). */
 function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
+  const t = useT();
   const [hovered, setHovered] = useState<number>();
   const totals = useMemo(() => daily.map((d) => d.claude + d.gemini + d.opencode), [daily]);
   const max = Math.max(1, ...totals);
-  const hasAny = totals.some((t) => t > 0);
+  const hasAny = totals.some((n) => n > 0);
   const active = hovered !== undefined ? daily[hovered] : undefined;
 
   const W = 620;
@@ -56,11 +78,11 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
   return (
     <div className="rounded-[16px] border border-line bg-[rgb(255_255_255/0.025)] p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <span className="label-mono">Consumo diario por proveedor</span>
+        <span className="label-mono">{t('weekly.dailyTitle')}</span>
         <div className="flex items-center gap-3 font-mono text-[11px] text-text-muted">
           {active ? (
             <span className="text-text">
-              {active.date} · {fmtK(active.claude + active.gemini + active.opencode)} tok · {usd(active.equivUsd)}
+              {t('weekly.dailyActive', { date: active.date, tokens: fmtK(active.claude + active.gemini + active.opencode), usd: usd(active.equivUsd) })}
             </span>
           ) : (
             <>
@@ -79,7 +101,7 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
       </div>
 
       {!hasAny ? (
-        <p className="py-6 text-center text-xs text-text-muted">Sin consumo registrado en este periodo.</p>
+        <p className="py-6 text-center text-xs text-text-muted">{t('weekly.dailyEmpty')}</p>
       ) : (
         <svg viewBox={`0 0 ${W} ${H}`} className="block h-[118px] w-full">
           {[0.5, 1].map((frac) => (
@@ -173,6 +195,7 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
 
 /** Savings, 7d/30d charts and quality-vs-cost report (Plan 2 Fase 5.4–5.5 + Plan 4 Fase 13.1). */
 export function WeeklyReport() {
+  const t = useT();
   const report = useHub((s) => s.report);
   const send = useHub((s) => s.send);
   const [days, setDays] = useState<7 | 30>(7);
@@ -188,6 +211,10 @@ export function WeeklyReport() {
   }, [report]);
 
   if (!report) return null;
+  // Tips are data (`tipItems`); the Spanish `tips` only reach the screen from a core that predates them.
+  const tips = report.tipItems
+    ? report.tipItems.map((tip) => ({ key: tipKey(tip), text: tipText(t, tip) }))
+    : report.tips.map((text) => ({ key: text, text }));
   const activeDays = report.days ?? days;
   const tokens = report.providers.reduce((s, p) => s + p.tokens, 0);
   const prevTokens = report.providers.reduce((s, p) => s + p.prevTokens, 0);
@@ -197,11 +224,11 @@ export function WeeklyReport() {
     <Glass className="space-y-5 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="label-mono">Calidad real vs. Costo</p>
-          <h2 className="mt-1 text-xl font-light text-text">Últimos {activeDays} días</h2>
+          <p className="label-mono">{t('weekly.eyebrow')}</p>
+          <h2 className="mt-1 text-xl font-light text-text">{t('weekly.lastDays', { n: activeDays })}</h2>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex rounded-full border border-line bg-surface/60 p-0.5 text-xs" role="group" aria-label="Periodo del informe">
+          <div className="flex rounded-full border border-line bg-surface/60 p-0.5 text-xs" role="group" aria-label={t('weekly.periodAria')}>
             {([7, 30] as const).map((d) => (
               <button
                 key={d}
@@ -213,11 +240,11 @@ export function WeeklyReport() {
                   days === d ? 'bg-cta font-medium text-cta-text' : 'text-text-2 hover:text-text',
                 )}
               >
-                {d} d
+                {t('weekly.days', { n: d })}
               </button>
             ))}
           </div>
-          <Pill aria-label="Actualizar informe" onClick={() => send({ c: 'report.get', days })}>
+          <Pill aria-label={t('weekly.refreshAria')} onClick={() => send({ c: 'report.get', days })}>
             <RefreshCw size={14} />
           </Pill>
         </div>
@@ -225,24 +252,28 @@ export function WeeklyReport() {
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Tile
-          label="Valor API equivalente"
+          label={t('weekly.apiValue')}
           value={usd(report.equivUsd)}
-          sub={delta(report.equivUsd, report.prevEquivUsd, activeDays) ?? 'lo que habrías pagado por API'}
+          sub={delta(t, report.equivUsd, report.prevEquivUsd, activeDays) ?? t('weekly.apiValueHint')}
         />
         <Tile
-          label="Éxito al 1.º intento"
+          label={t('weekly.firstTry')}
           value={report.firstTryPct !== undefined ? `${report.firstTryPct} %` : '—'}
-          sub="tareas resueltas sin reintentos"
+          sub={t('weekly.firstTryHint')}
         />
         <Tile
-          label="Tareas fusionadas"
+          label={t('weekly.merged')}
           value={String(report.merged)}
-          sub={report.tokensPerMerged ? `${fmtK(report.tokensPerMerged)} tok / tarea` : undefined}
+          sub={report.tokensPerMerged ? t('weekly.tokensPerTask', { tokens: fmtK(report.tokensPerMerged) }) : undefined}
         />
         <Tile
-          label="Desperdicio"
+          label={t('weekly.waste')}
           value={fmtK(report.waste.tokens)}
-          sub={`${report.waste.failed} fallidas · ${report.waste.cancelled} detenidas${tokens ? ` · ${Math.round((100 * report.waste.tokens) / tokens)} %` : ''}`}
+          sub={
+            tokens
+              ? t('weekly.wasteDetailPct', { failed: report.waste.failed, cancelled: report.waste.cancelled, pct: Math.round((100 * report.waste.tokens) / tokens) })
+              : t('weekly.wasteDetail', { failed: report.waste.failed, cancelled: report.waste.cancelled })
+          }
         />
       </div>
 
@@ -250,16 +281,16 @@ export function WeeklyReport() {
 
       {report.projects && report.projects.length > 1 && totalProjTokens > 0 && (
         <div className="space-y-2 rounded-[16px] border border-line bg-[rgb(255_255_255/0.025)] p-4">
-          <p className="label-mono">Consumo por proyecto ({activeDays} d)</p>
+          <p className="label-mono">{t('weekly.byProject', { days: activeDays })}</p>
           <div className="space-y-2">
-            {report.projects.map((p) => {
+            {report.projects.map((p, projectIndex) => {
               const pct = Math.max(2, Math.round((p.tokens / totalProjTokens) * 100));
               return (
-                <div key={p.name} className="space-y-1">
+                <div key={p.name ?? `project-${projectIndex}`} className="space-y-1">
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="truncate font-medium text-text">{p.name}</span>
+                    <span className="truncate font-medium text-text">{p.name ?? t('weekly.projectN', { n: p.projectIndex ?? projectIndex + 1 })}</span>
                     <span className="shrink-0 font-mono text-[11px] text-text-muted">
-                      {fmtK(p.tokens)} tok · {p.runs} ejec. · {usd(p.equivUsd)} ({pct}%)
+                      {t('weekly.projectRow', { tokens: fmtK(p.tokens), runs: p.runs, usd: usd(p.equivUsd), pct })}
                     </span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-raised">
@@ -278,23 +309,23 @@ export function WeeklyReport() {
             <ProviderBadge provider={p.provider} size={22} />
             <span className="w-24 text-text">{NAMES[p.provider]}</span>
             <span className="flex-1 font-mono text-text-2">
-              {fmtK(p.tokens)} tokens · {p.runs} {p.runs === 1 ? 'ejecución' : 'ejecuciones'} · {usd(p.equivUsd)}
+              {t('weekly.providerRow', { tokens: fmtK(p.tokens), runs: p.runs, usd: usd(p.equivUsd) })}
             </span>
-            <span className="text-[12px] text-text-muted">{delta(p.tokens, p.prevTokens, activeDays) ?? (p.tokens ? 'sin datos previos' : '')}</span>
+            <span className="text-[12px] text-text-muted">{delta(t, p.tokens, p.prevTokens, activeDays) ?? (p.tokens ? t('weekly.noPrevious') : '')}</span>
           </div>
         ))}
-        {!report.providers.length && <p className="text-sm text-text-muted">Sin uso en las dos últimas ventanas.</p>}
-        {prevTokens > 0 && <p className="text-[12px] text-text-muted">Total: {fmtK(tokens)} tokens ({delta(tokens, prevTokens, activeDays)}).</p>}
+        {!report.providers.length && <p className="text-sm text-text-muted">{t('weekly.noUsage')}</p>}
+        {prevTokens > 0 && <p className="text-[12px] text-text-muted">{t('weekly.total', { tokens: fmtK(tokens), delta: delta(t, tokens, prevTokens, activeDays) ?? '' })}</p>}
       </div>
 
-      {report.tips.length > 0 && (
+      {tips.length > 0 && (
         <div className="space-y-2 rounded-[16px] border border-[rgb(214_180_120/0.35)] bg-[rgb(214_180_120/0.07)] p-4">
           <p className="label-mono flex items-center gap-1.5 text-gold">
-            <Lightbulb size={13} /> Sugerencias
+            <Lightbulb size={13} /> {t('weekly.tips')}
           </p>
-          {report.tips.map((t) => (
-            <p key={t} className="text-[13px] leading-relaxed text-text">
-              {t}
+          {tips.map((tip) => (
+            <p key={tip.key} className="text-[13px] leading-relaxed text-text">
+              {tip.text}
             </p>
           ))}
         </div>
@@ -302,30 +333,30 @@ export function WeeklyReport() {
 
       {roles.length > 0 && (
         <div>
-          <p className="label-mono mb-2">Modelos por rol · últimos 30 días</p>
+          <p className="label-mono mb-2">{t('weekly.rolesTitle')}</p>
           <table className="w-full text-[12.5px]">
             <thead>
               <tr className="label-mono text-left">
-                <th className="py-1.5 font-normal">Rol</th>
-                <th className="py-1.5 font-normal">Modelo</th>
-                <th className="py-1.5 text-right font-normal">Terminados</th>
-                <th className="py-1.5 text-right font-normal">1.º intento</th>
-                <th className="py-1.5 text-right font-normal">Tokens / paso</th>
-                <th className="py-1.5 text-right font-normal">USD / paso</th>
+                <th className="py-1.5 font-normal">{t('weekly.colRole')}</th>
+                <th className="py-1.5 font-normal">{t('weekly.colModel')}</th>
+                <th className="py-1.5 text-right font-normal">{t('weekly.colFinished')}</th>
+                <th className="py-1.5 text-right font-normal">{t('weekly.colFirstTry')}</th>
+                <th className="py-1.5 text-right font-normal">{t('weekly.colTokensPerStep')}</th>
+                <th className="py-1.5 text-right font-normal">{t('weekly.colUsdPerStep')}</th>
               </tr>
             </thead>
             <tbody>
               {roles.flatMap(([role, stats]) =>
                 stats.map((s, i) => (
                   <tr key={`${role}-${s.model.model}`} className={i === 0 ? 'border-t border-line' : ''}>
-                    <td className="py-1.5 text-text-2">{i === 0 ? (ROLE[role] ?? role) : ''}</td>
+                    <td className="py-1.5 text-text-2">{i === 0 ? roleName(t, role) : ''}</td>
                     <td className="py-1.5">
                       <span className="flex items-center gap-2 text-text">
                         <ProviderBadge provider={s.model.provider} size={16} /> {s.model.label}
                       </span>
                     </td>
                     <td className="py-1.5 text-right font-mono text-text-2">
-                      {s.okPct} % <span className="text-text-muted">de {s.runs}</span>
+                      {s.okPct} % <span className="text-text-muted">{t('weekly.ofRuns', { runs: s.runs })}</span>
                     </td>
                     <td className="py-1.5 text-right font-mono text-text-2">
                       {s.firstTryPct !== undefined ? `${s.firstTryPct} %` : '—'}
@@ -337,7 +368,7 @@ export function WeeklyReport() {
               )}
             </tbody>
           </table>
-          <p className="mt-2 text-[11.5px] text-text-muted">Se compara un modelo con otro en el mismo rol cuando tiene al menos 2 pasos. Las propuestas de Arena no cuentan.</p>
+          <p className="mt-2 text-[11.5px] text-text-muted">{t('weekly.rolesNote')}</p>
         </div>
       )}
     </Glass>

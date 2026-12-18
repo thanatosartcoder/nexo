@@ -857,7 +857,7 @@ export interface WeeklyReport {
 }
 
 /**
- * A savings tip as data. `role` is a role id (`researcher`, never `'Investigador'`).
+ * A savings tip as data. `role` is a role id (`investigator`, never `'Investigador'`).
  * `costPct` is the cheaper model's cost as a % of the base model's (under 20: "less than 1/5").
  */
 export type ReportTip =

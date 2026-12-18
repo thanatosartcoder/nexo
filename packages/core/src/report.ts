@@ -8,11 +8,13 @@ export const MIN_RUNS = 2;
 /** Spanish role labels, only for the deprecated `tips` fallback; the report itself sends role ids. */
 const ROLE_ES: Record<string, string> = {
   planner: 'Planner',
-  researcher: 'Investigador',
+  investigator: 'Investigador',
   implementer: 'Implementer',
   reviewer: 'Reviewer',
   tester: 'Tester',
   docs: 'Docs',
+  arena: 'Arena',
+  approval: 'Aprobación',
   custom: 'Personalizado',
 };
 

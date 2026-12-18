@@ -45,6 +45,10 @@ export const MIGRATED = [
   'components/FlowSettings.tsx',
   'state/flowDraft.ts',
   'state/flowNotes.ts',
+  'components/DoctorModal.tsx',
+  'components/WeeklyReport.tsx',
+  'screens/AchievementsScreen.tsx',
+  'state/gameLabels.ts',
 ];
 
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;

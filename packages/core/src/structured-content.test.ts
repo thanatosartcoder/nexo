@@ -99,17 +99,17 @@ describe('Fase 18 · structured content (Task 7)', () => {
       db.prepare(`INSERT INTO runs (id, task_id, role, provider, model, status, started_at) VALUES (?, 't1', ?, ?, ?, ?, ?)`).run(id, role, ref(model).provider, model, status, when);
       db.prepare(`INSERT INTO usage_events (run_id, task_id, provider, model, input_tokens, output_tokens, equiv_cost_usd, at) VALUES (?, 't1', ?, ?, ?, 0, ?, ?)`).run(id, ref(model).provider, model, tokens, usd, when);
     };
-    for (let i = 0; i < 3; i++) run('claude-opus-5-5', 'researcher', 'done', 40_000, 0.5);
-    run('gemini-4-hydrogen', 'researcher', 'done', 30_000, 0.2);
-    run('gemini-4-hydrogen', 'researcher', 'done', 30_000, 0.2);
+    for (let i = 0; i < 3; i++) run('claude-opus-5-5', 'investigator', 'done', 40_000, 0.5);
+    run('gemini-4-hydrogen', 'investigator', 'done', 30_000, 0.2);
+    run('gemini-4-hydrogen', 'investigator', 'done', 30_000, 0.2);
     run('gemini-4-hydrogen', 'custom', 'failed', 60_000, 0.1);
 
     const r = weeklyReport(db, ref, at);
     expect(r.projects).toEqual([expect.objectContaining({ projectIndex: 1 })]);
     expect(r.projects![0]!.name).toBeUndefined();
-    expect(r.roles.map((s) => s.role).sort()).toEqual(['custom', 'researcher', 'researcher']);
+    expect(r.roles.map((s) => s.role).sort()).toEqual(['custom', 'investigator', 'investigator']);
     expect(r.tipItems).toEqual([
-      { kind: 'cheaperModel', role: 'researcher', model: ref('gemini-4-hydrogen'), okPct: 100, costPct: 40, baseModel: ref('claude-opus-5-5'), baseOkPct: 100 },
+      { kind: 'cheaperModel', role: 'investigator', model: ref('gemini-4-hydrogen'), okPct: 100, costPct: 40, baseModel: ref('claude-opus-5-5'), baseOkPct: 100 },
       { kind: 'waste', pct: 25, days: 7 },
     ]);
     // Everything except the deprecated Spanish `tips` fallback is language-neutral data.
