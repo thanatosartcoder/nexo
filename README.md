@@ -12,11 +12,11 @@ English · [Español](README.es.md)
 ![pnpm 11](https://img.shields.io/badge/pnpm-11-f69220)
 ![Tauri 2](https://img.shields.io/badge/tauri-2-24c8db)
 
-![Nexo's code city: each building is a module of the repository, with the task list on the left](docs/images/ciudad.png)
+![Nexo's code city: each building is a module of the repository, with the task list on the left](docs/images/city.png)
 
 </div>
 
-> **Note on the UI language:** the app's interface, and therefore every screenshot below, is currently in Spanish. English UI support is planned. Where this README names a button or screen, it uses the label you will see in the app, with an English gloss the first time.
+> **Language:** the app is available in English and Spanish. It follows your system language, and you can change it at any time in Settings → Language.
 
 ## What is Nexo?
 
@@ -51,54 +51,54 @@ Nexo does not use API keys and never touches the OAuth tokens of your CLIs: it l
 Nexo analyzes your repository and draws each module as a 3D building: height comes from lines of code, streets are the imports between modules, and agents appear as workers at the building where they are working. As you finish workflows you earn extra floors for your buildings.
 
 - Map layers: activity over the last 30 days, modules without tests, complexity and agent failures.
-- **X-ray** (*Rayos X*): highlights the buildings and streets a task or branch touches.
-- Language breakdown for the repo and for each building, minimap, search and "Follow agent" (*Seguir agente*).
-- **Enter a building** to see a large one as a sub-city, and "Organize with AI" (*Organizar con IA*) to group modules.
+- **X-Ray**: highlights the buildings and streets a task or branch touches.
+- Language breakdown for the repo and for each building, minimap, search and **Follow agent**.
+- **Enter** a large building to see it as a sub-city, and **Organize with AI** to group modules.
 
-![The city with agents at work: scaffolding on buildings with running tasks and the workflow progress at the top left (simulated orchestrator)](docs/images/ciudad-agentes.png)
+![The city with agents at work: scaffolding on buildings with running tasks and the workflow progress at the top left (simulated orchestrator)](docs/images/city-agents.png)
 
 ### Building plan: Constellation and Floor plan
 
-From a building's card, **Plano** (building plan) shows its files and how they import each other (the code graph from phase 17). Rooms are files (bigger when more important), corridors are imports, and doors lead to other buildings.
+From a building's card, **Plan** shows its files and how they import each other (the code graph from phase 17). Rooms are files (bigger when more important), corridors are imports, and doors lead to other buildings.
 
-- **Constelación** (Constellation, the default): a force-directed graph where each folder has its own color and the doors to other modules sit around the edge.
-- **Planta** (Floor plan): the same graph drawn as an architectural plan, with a wing per folder.
-- From a task, the plan marks which files the agent was given ("plano entregado", plan delivered) and which it edited ("obras", works in progress).
+- **Constellation** (the default): a force-directed graph where each folder has its own color and the doors to other modules sit around the edge.
+- **Floor plan**: the same graph drawn as an architectural plan, with a wing per folder.
+- From a task, the plan marks which files the agent was given (the delivered plan) and which it edited (shown as edits).
 
 | Constellation | Floor plan |
 |---|---|
-| ![Constellation-style plan of the desktop module: files as stars grouped by folder and doors to shared, ui, workflows and other modules](docs/images/plano-constelacion.png) | ![Floor-plan-style plan of the desktop module: files as rooms inside the src and src-tauri wings, with doors to other modules on the edges](docs/images/plano-planta.png) |
+| ![Constellation-style plan of the desktop module: files as stars grouped by folder and doors to shared, ui, workflows and other modules](docs/images/plan-constellation.png) | ![Floor-plan-style plan of the desktop module: files as rooms inside the src and src-tauri wings, with doors to other modules on the edges](docs/images/plan-floor.png) |
 
-The same index gives agents a building's **key files** when they start a task, plus three MCP tools (`key_files`, `find_files`, `related_files`) so they don't explore the repo blindly. In Settings → Code graph (*Ajustes → Grafo de código*) you can measure whether this reduces exploration.
+The same index gives agents a building's **key files** when they start a task, plus three MCP tools (`key_files`, `find_files`, `related_files`) so they don't explore the repo blindly. In Settings → Code graph you can measure whether this reduces exploration.
 
 ### Tasks, Kanban and worktrees
 
 - Type a task in the top bar, or paste a **Jira, GitHub Issues or Linear** link to import it.
-- Drag-and-drop Kanban: To do → In progress → Review → Done (*Por hacer → En curso → Revisión → Hecho*).
+- Drag-and-drop Kanban: To do → Running → In review → Done.
 - Checklists in the description (`- [ ]`) with progress shown on the card.
 - A detail view with live agent output, tokens, equivalent cost, a **terminal in the worktree** and an IDE-style diff (side by side or unified, with comments that are sent to the agent).
 - Merge or discard the worktree; an agent can resolve merge conflicts.
 - A **Worktrees** screen to open them, clean up orphans and check their status.
 
-![Task Kanban with columns Por hacer, En curso, Revisión and Hecho](docs/images/kanban.png)
+![Task Kanban with the columns To do, Running, In review and Done](docs/images/kanban.png)
 
-### Quota-aware router and "Pasar la posta" (pass the baton)
+### Quota-aware router and Hand off
 
 - A cheap classifier gives each task a level from 1 to 5, and an **editable table** decides which model from each provider handles it.
 - The router checks how much quota is left in each window (5 h and 7 d) and chooses accordingly; it can wait for the quota to reset instead of burning the fallback.
 - When a provider reaches the threshold (95% by default), a 6-second notice appears and the task moves to another provider **with its context**. You can stay or undo the switch.
-- **Pasar la posta** by hand: switch models mid-task, leaving a note for the next agent.
+- **Hand off** by hand: switch models mid-task, leaving a note for the next agent.
 - Weekly budget for anything that launches on its own (scheduled, per-commit or per-PR workflows).
 
 | Subscription switch notice | Assignment table |
 |---|---|
-| ![Switch notice: Claude Sonnet at 95% of the session, the task will move to Gemini 4 Neon and the context travels through the Context Hub (simulated orchestrator)](docs/images/cambio-de-suscripcion.png) | ![Router assignment table: a Claude model and a Gemini model for each task level](docs/images/router.png) |
+| ![Switch notice: Claude Sonnet at 95% of the session, the task will move to Gemini 4 Neon and the context travels through the Context Hub (simulated orchestrator)](docs/images/subscription-switch.png) | ![Model routing table: a Claude model and a Gemini model for each task level](docs/images/router.png) |
 
 ### Quotas and usage
 
 Percentage used in each window, when it resets and whether you will make it at the current pace; a weekly report with what it would have cost through the API, first-attempt success and waste; and a quality and cost comparison by model and role. The **menu bar** icon shows your quotas without opening the window.
 
-![Quotas and usage screen (Cuotas y uso) with the 5-hour and 7-day windows for Gemini and Claude (simulated orchestrator)](docs/images/cuotas.png)
+![Quotas and usage screen with the 5-hour and 7-day windows for Gemini and Claude (simulated orchestrator)](docs/images/quotas.png)
 
 Claude's quota is read from Claude Code's status line, without spending tokens (ADR-0011). Doctor installs it in one click; by hand it needs `jq`:
 
@@ -114,7 +114,7 @@ and in `~/.claude/settings.json`:
 
 ### Workflows and the agent canvas
 
-Workflows chain agents with roles (Planner, Implementer, Reviewer, Tester, Docs…), each with its own model, fallback and token cap. They are stored as YAML in `.hub/flujos/` (*flujos* = workflows) and versioned with git.
+Workflows chain agents with roles (Planner, Implementer, Reviewer, Tester, Docs…), each with its own model, fallback and token cap. They are stored as YAML in `.hub/flujos/` (*flujos* is Spanish for workflows; the folder name is the same in both languages) and versioned with git.
 
 - Four templates (Full feature, Quick bugfix, Safe refactor, Cross-review of a PR), plus generating a workflow from a description or **from your `CLAUDE.md`**.
 - Human approval steps, conditions and retries, parallel steps, and the project's tests as a traffic light.
@@ -123,7 +123,7 @@ Workflows chain agents with roles (Planner, Implementer, Reviewer, Tester, Docs�
 
 | Workflow editor | Agent canvas |
 |---|---|
-| ![Editor for the "Feature completa" (full feature) workflow: steps with role, model, fallback and MCP tools, and the trigger and budget on the right](docs/images/flujos.png) | ![Canvas with the Planner, Implementer, Reviewer and Tester nodes connected to the Context Hub, and the token timeline](docs/images/canvas.png) |
+| ![Editor for the "Full feature" workflow: steps with role, model, fallback and MCP tools, and the trigger and budget on the right](docs/images/workflows.png) | ![Canvas with the Planner, Implementer, Reviewer and Tester nodes connected to the Context Hub, and the token timeline](docs/images/canvas.png) |
 
 ### Context Hub: memory, prompts and rules
 
@@ -131,10 +131,10 @@ A local MCP server that Nexo connects to every agent, with 11 tools (`get_projec
 
 - **Memory** with hybrid search (keywords + local embeddings): decisions, handoffs, notes, imported documents and `CONTEXT.md`, filterable by module.
 - `CONTEXT.md` is the single source of truth: Nexo generates `CLAUDE.md`, `GEMINI.md` and `AGENTS.md` from it without overwriting your manual edits.
-- Reusable **prompts** with variables (`{{tarea}}`, `{{rama}}`, `{{archivos}}`… i.e. task, branch, files) that you invoke with `/` when writing a task or from a workflow step.
+- Reusable **prompts** with variables (`{{tarea}}`, `{{rama}}`, `{{archivos}}`… i.e. task, branch, files; the variable names are the same in both languages) that you invoke with `/` when writing a task or from a workflow step.
 - **Rules** (style, security, verification) that apply automatically by scope and role, or can be linked to prompts, workflows and tasks.
 
-![Context Hub on the Prompts tab: the "Corregir bug" (fix bug) prompt with its linked rules and detected variables](docs/images/context-hub-prompts.png)
+![Context Hub on the Prompts tab: the "Fix bug" prompt with its linked rules and detected variables](docs/images/context-hub-prompts.png)
 
 ### And more
 
@@ -144,11 +144,11 @@ A local MCP server that Nexo connects to every agent, with 11 tools (`get_projec
 - **Live command approval**: if an agent asks for something outside the safe-command list, you decide (once, always in this repo, or deny).
 - **⌘K** command palette, quick task capture with a global shortcut, and actionable native notifications.
 - **Doctor**: checks CLIs, sessions, the status line, SQLite and worktrees, and repairs them in one click.
-- **Achievements** (*Logros*): XP rewards efficiency (finished workflows, tasks under budget, cross-reviews), never spending tokens. Unlock statues, parks and other decorations for the city.
+- **Achievements**: XP rewards efficiency (finished workflows, tasks under budget, cross-reviews), never spending tokens. Unlock statues, parks and other decorations for the city.
 
-![Achievements screen (Logros) with the level, the weekly goals and achievements still to unlock](docs/images/logros.png)
+![Achievements screen with the level, the weekly goals and achievements still to unlock](docs/images/achievements.png)
 
-> The screenshots were taken with Nexo's own code as the sample project. Those labeled "simulated orchestrator" use the demo data the UI ships with when no orchestrator is connected (a fictional project called `reservas-app`).
+> The screenshots were taken with Nexo's own code as the sample project. Those labeled "simulated orchestrator" use the demo data the UI ships with when no orchestrator is connected (a fictional project called `reservas-app`, whose task and module names are in Spanish). Screenshots of the Spanish UI are in [README.es.md](README.es.md).
 
 ## Requirements
 
@@ -188,8 +188,8 @@ pnpm fake-core                            # simulated orchestrator over WebSocke
 pnpm test && pnpm typecheck               # tests and types for the whole monorepo
 ```
 
-- **Browser only:** if no orchestrator is running, the UI uses a simulated one inside the page (a **Simulado** (simulated) label appears). It lets you work on the interface without CLIs or quota.
-- **With `pnpm core`:** type a task in the top bar, open it (**Ver detalle**, view details), press **Iniciar** (start) and use **Pasar la posta**. In development mode, the **Simular: Claude al 95%** button on the map triggers the subscription switch notice.
+- **Browser only:** if no orchestrator is running, the UI uses a simulated one inside the page (a **Simulated** label appears). It lets you work on the interface without CLIs or quota.
+- **With `pnpm core`:** type a task in the top bar, open it (**View details**), press **Start** and use **Hand off**. In development mode, the **Simulate: Claude at 95%** button on the map triggers the subscription switch notice.
 - **Orchestrator options:** `--port` (or `HUB_PORT`), `--global-db <path>` (or `HUB_GLOBAL_DB`), and `HUB_NO_EMBED=1` for keyword-only memory.
 - The orchestrator requires a token to connect (ADR-0012); it is stored in `~/.hub-ia/core-token` and the Vite dev server passes it to the UI in development.
 
@@ -282,7 +282,7 @@ Internet connections: the one-time download of the embeddings model (Hugging Fac
 
 ## Status
 
-Phases 0 through 17b are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan.
+Phases 0 through 18 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, and the English UI.
 
 The full list, with what was verified in each phase, is in **[docs/STATUS.md](docs/STATUS.md)**.
 
@@ -292,7 +292,7 @@ Contributions are welcome. Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** be
 
 - `main` is protected: direct `push` is not allowed; everything goes in through a **pull request**.
 - Branches named `feat/…`, `fix/…`, `docs/…`; commits in English using *conventional commits*, signed off with `git commit -s`.
-- Code, commits and public docs in English; the app UI is currently in Spanish (UI strings will move to i18n).
+- Code, commits and public docs in English; UI text lives in the dictionaries in `apps/desktop/src/i18n/` (Spanish and English), and `pnpm check:i18n` must report no untranslated text.
 - `pnpm test && pnpm typecheck` green and the [performance checklist](docs/PERFORMANCE.md) reviewed.
 
 ## License

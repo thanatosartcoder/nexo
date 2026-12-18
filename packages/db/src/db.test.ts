@@ -13,7 +13,13 @@ describe('openDb', () => {
     db.close();
     const again = openDb(file);
     expect(again.prepare('SELECT value FROM settings WHERE key = ?').get('k')).toEqual({ value: 'v' });
-    expect(again.prepare('SELECT COUNT(*) AS n FROM _migrations').get()).toEqual({ n: 16 });
+    expect(again.prepare('SELECT COUNT(*) AS n FROM _migrations').get()).toEqual({ n: 17 });
+  });
+
+  it('v17 adds workflow_runs.note_msg', () => {
+    const db = openDb(':memory:');
+    const cols = (db.prepare("SELECT name FROM pragma_table_info('workflow_runs')").all() as { name: string }[]).map((c) => c.name);
+    expect(cols).toContain('note_msg');
   });
 
   it('v16 adds run_metrics.graph_paths', () => {

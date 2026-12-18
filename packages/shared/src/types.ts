@@ -1,3 +1,5 @@
+import type { Msg } from './messages';
+
 export type Provider = 'claude' | 'gemini' | 'opencode';
 
 export type Role =
@@ -36,6 +38,18 @@ export interface MemoryEntry {
   files?: string[];
   score?: number;
   editable: boolean;
+  /** Handoffs only: the parts of `body`, so the UI can word the headings (`body` is the English fallback). */
+  sections?: MemorySection[];
+  /** Handoffs with no task title or goal: the task id the UI names them by (`title` is the English fallback). */
+  untitledId?: string;
+}
+
+export type MemorySectionKind = 'goal' | 'done' | 'pending' | 'decisions' | 'risks';
+
+export interface MemorySection {
+  kind: MemorySectionKind;
+  /** Data text; list sections come as Markdown bullets. */
+  text: string;
 }
 
 export interface DocCandidate {
@@ -79,8 +93,10 @@ export interface Task {
   ruleSlugs?: string[];
   /** true = model chosen by hand; the router never changes it (SPEC §7.3). */
   manual?: boolean;
-  /** Why the classifier picked this level (SPEC §7.1). */
+  /** Why the classifier picked this level (SPEC §7.1): LLM labels in the UI language, or the heuristic's in English. */
   reasons?: string[];
+  /** Heuristic reasons as codes (`router.reason.*`, Fase 18); absent for LLM labels and older rows. */
+  reasonMsgs?: Msg[];
   estimatedTokens?: number;
   /** Waiting for quota: starts by itself when its model's provider has quota again (ADR-0017). */
   queuedAt?: string;
@@ -224,6 +240,8 @@ export interface WorkflowStepView {
   role: Role;
   /** Display name (step name or role label). */
   label?: string;
+  /** The step's own name, when the flow gives it one; otherwise the UI names it by `role`. */
+  name?: string;
   model?: ModelRef;
   fallback?: ModelRef;
   /** Approval step message shown to the user. */
@@ -258,9 +276,22 @@ export interface WorkflowView {
   step?: number;
   tokens?: number;
   budget?: number;
-  /** Why it stopped (budget, failure, user). */
+  /** Why it stopped (budget, failure, user). English for coded notes; old rows keep their stored text. */
   note?: string;
+  /** Coded note (Fase 18): the desktop renders it with describeMsg; absent on rows written before it. */
+  noteMsg?: Msg;
   startedAt?: string;
+}
+
+/** One flow validation issue (same shape as @hub/workflows FlowIssue): `msg` lets the UI translate it. */
+export interface FlowIssueView {
+  path: string;
+  /** YAML path keys, to label `path` in the UI language (issuePathLabel in @hub/workflows). */
+  pathKeys?: (string | number)[];
+  /** English text, or the raw parser text when there is no code. */
+  message: string;
+  msg?: Msg;
+  line?: number;
 }
 
 /** A flow in the library: saved in .hub/flujos/ or built in (SPEC §9.4). */
@@ -270,12 +301,15 @@ export interface FlowEntry {
   description?: string;
   yaml: string;
   source: 'template' | 'saved';
+  /** Trigger summary in English; `triggerMsg` carries the code for the UI. */
   trigger: string;
+  triggerMsg?: Msg;
   steps: number;
   /** Estimated tokens for a level-3 task. */
   estimate: number;
-  /** Invalid file on disk: shown, never run. */
+  /** Invalid file on disk: shown, never run. English, one issue per line; `issues` has them coded. */
   error?: string;
+  issues?: FlowIssueView[];
   nextRun?: string;
 }
 
@@ -293,8 +327,10 @@ export interface FileDiff {
 export interface TaskDiff {
   taskId: string;
   available: boolean;
-  /** Why there is no diff (no worktree, not git…). */
+  /** Why there is no diff (no worktree, not git…), in English. */
   reason?: string;
+  /** Coded `reason` (`diff.*`, `arena.finished`) for the UI language (Fase 18). */
+  reasonMsg?: Msg;
   branch?: string;
   /** Branch the merge goes into. */
   target?: string;
@@ -310,6 +346,7 @@ export interface PlayerState {
   level: number;
   streakDays: number;
   rank?: RankId;
+  /** @deprecated Spanish fallback; the desktop names the rank with `ranks.<rank>.*`. */
   rankName?: string;
   /** XP inside the current level and XP a level needs (SPEC §11.2: 500). */
   levelXp?: number;
@@ -318,20 +355,22 @@ export interface PlayerState {
 
 export type CosmeticId = 'statue' | 'park' | 'drone' | 'watchtower' | 'golden_helmet' | 'night_mode' | 'exclusive_template' | 'crown';
 
+/** The desktop names achievements with `achievements.<id>.*`; `name`/`description` are Spanish fallbacks. */
 export interface AchievementView {
   id: string;
-  name: string;
-  description: string;
+  name?: string;
+  description?: string;
   progress: number;
   target: number;
   unlockedAt?: string;
   cosmetic: CosmeticId;
 }
 
+/** The desktop names cosmetics with `cosmetics.<id>.*`; `name`/`description` are Spanish fallbacks. */
 export interface CosmeticView {
   id: CosmeticId;
-  name: string;
-  description: string;
+  name?: string;
+  description?: string;
   achievementId: string;
   unlocked: boolean;
   equipped: boolean;
@@ -341,8 +380,9 @@ export interface WeeklyGoalView {
   id: string;
   /** ISO week, e.g. 2026-W51. */
   week: string;
-  name: string;
-  description: string;
+  /** Spanish fallbacks; the desktop names goals with `goals.<id>.*`. */
+  name?: string;
+  description?: string;
   progress: number;
   target: number;
   unit?: '%';
@@ -354,9 +394,11 @@ export interface WeeklyGoalView {
 }
 
 export interface XpEventView {
+  /** XP kind (`flow_done`, `task_under_budget`, `handoff_ok`, `cross_review`, `goal_claimed`): the desktop labels it with `xp.<kind>`. */
   kind: string;
   amount: number;
-  label: string;
+  /** @deprecated Spanish fallback; use `kind`. */
+  label?: string;
   at: string;
   module?: string;
 }
@@ -432,7 +474,10 @@ export interface PermissionRequest {
   taskId: string;
   taskTitle: string;
   command: string;
+  /** English text (`reasonMsg.message` when coded). */
   reason: string;
+  /** `permission.*` (Fase 18). */
+  reasonMsg?: Msg;
   suggestedPrefix?: string;
   canAlwaysAllow: boolean;
   expiresAt: string;
@@ -487,6 +532,8 @@ export interface HubSettings {
   minimizeToTray?: boolean;
   /** Dark atmospheric background gradient theme (espresso, ocean, forest, amethyst, sunset, obsidian). */
   theme?: ThemeId;
+  /** UI language, mirrored from the desktop (Fase 18 §4.4). Used only for content the core writes for the person. */
+  locale?: 'es' | 'en';
   /** Reduce 3D GPU load: disables N8AO postprocessing and renders the code city on demand when idle. */
   lowGpu?: boolean;
   /** Optional local credentials for importing tickets from Jira or Linear (Plan 4, Fase 11.4). */
@@ -500,16 +547,35 @@ export type DoctorStatus = 'ok' | 'warn' | 'error';
 
 export type DoctorFixAction = 'install-statusline' | 'clean-orphans' | 'refresh-cli';
 
+/**
+ * Stable codes of the Doctor checks (Fase 18 §4.2). CLI checks use `cli.<toolId>` (e.g. `cli.claude-code`);
+ * the desktop titles them with `name` (a proper name), the rest with `doctor.<code>.title`.
+ */
+export type DoctorCheckCode = 'git' | 'claudeQuotaMonitor' | 'folderPermissions' | 'sqlite' | 'repoWorktrees' | `cli.${string}`;
+
 export interface DoctorCheck {
   id: string;
   category: 'cli' | 'quota' | 'storage' | 'git';
-  title: string;
+  /** Stable check code (Fase 18): the desktop picks the title by it. */
+  code: DoctorCheckCode;
+  /** Proper name for checks titled by data (CLI tools: "Claude Code", "GitHub CLI"). */
+  name?: string;
+  /** Tool version, shown as-is (e.g. "v2.1.0 · <detail>"). */
+  version?: string;
   status: DoctorStatus;
-  detail: string;
+  /** Coded status/advice; raw paths, versions and errors travel in its params. */
+  detailMsg: Msg;
   /** Optional terminal command the user can run to resolve manually. */
   command?: string;
-  /** Built-in 1-click repair action supported by the core. */
+  /** Built-in 1-click repair action supported by the core; the desktop labels it with `doctor.fix.<fixAction>`. */
   fixAction?: DoctorFixAction;
+  /** Values for the fix label (`clean-orphans`: `{ count }`). */
+  fixParams?: Record<string, string | number>;
+  /** @deprecated Spanish fallback for older desktops; use `code`/`name`. */
+  title?: string;
+  /** @deprecated Spanish fallback for older desktops; use `detailMsg`. */
+  detail?: string;
+  /** @deprecated Spanish fallback for older desktops; use `fixAction` + `fixParams`. */
   fixLabel?: string;
 }
 
@@ -528,6 +594,9 @@ export interface CliToolStatus {
   installed: boolean;
   version?: string;
   authenticated?: boolean;
+  /** Coded status note (Fase 18): `cli.*` codes. */
+  noteMsg?: Msg;
+  /** @deprecated Spanish fallback for older desktops; use `noteMsg`. */
   note?: string;
 }
 
@@ -541,8 +610,11 @@ export interface ModelPrice {
 export interface QuotaForecast {
   provider: Provider;
   window: '5h' | '7d';
+  /** English text (`msg.message`). */
   text: string;
   tone: 'ok' | 'warn' | 'danger';
+  /** `quota.forecast.*` (Fase 18). */
+  msg?: Msg;
 }
 
 export interface RepoRef {
@@ -773,7 +845,10 @@ export interface DailyUsagePoint {
 }
 
 export interface ProjectUsageRow {
-  name: string;
+  /** Repository name; absent for an unnamed source, which carries `projectIndex` instead. */
+  name?: string;
+  /** 1-based position of an unnamed source ("Project N" is the desktop's wording). */
+  projectIndex?: number;
   tokens: number;
   equivUsd: number;
   runs: number;
@@ -799,8 +874,19 @@ export interface WeeklyReport {
   projects?: ProjectUsageRow[];
   /** Last 30 days, by role then cheapest first. */
   roles: RoleStat[];
+  /** Structured savings tips (Fase 18): the desktop words them. */
+  tipItems: ReportTip[];
+  /** @deprecated Spanish fallback for older desktops; use `tipItems`. */
   tips: string[];
 }
+
+/**
+ * A savings tip as data. `role` is a role id (`investigator`, never `'Investigador'`).
+ * `costPct` is the cheaper model's cost as a % of the base model's (under 20: "less than 1/5").
+ */
+export type ReportTip =
+  | { kind: 'cheaperModel'; role: string; model: ModelRef; okPct: number; costPct: number; baseModel: ModelRef; baseOkPct: number }
+  | { kind: 'waste'; pct: number; days: 7 | 30 };
 
 export type PrStateFilter = 'open' | 'closed' | 'all';
 export type PrCheckStatus = 'queued' | 'in_progress' | 'completed';
@@ -894,5 +980,8 @@ export interface PrDetail extends PrSummary {
 
 export interface PrPanelError {
   code: 'no-gh' | 'no-auth' | 'no-remote' | 'error';
+  /** English text (`msg.message`), or gh's own output. */
   message: string;
+  /** `pr.noGh`, `pr.noAuth`, `pr.noRemote`, `pr.ghFailed`, … or `error.raw` with gh's output (Fase 18). */
+  msg?: Msg;
 }

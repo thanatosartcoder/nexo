@@ -1,23 +1,7 @@
+import { msg, type Msg } from '@hub/shared';
 import { Cron } from 'croner';
-import { ROLE_LABEL, isParallelStep, type Flow, type FlowRole, type FlowStep, type FlowStepItem, type FlowTrigger } from './schema';
-
-/** What each role does; prepended to the step's own instructions. */
-export const ROLE_GUIDE: Record<FlowRole, string> = {
-  planner:
-    'Eres el planner. No escribas código de producción. Lee el contexto del proyecto y entrega un plan concreto por archivos: qué cambia, en qué orden y cómo se verifica. Guarda las decisiones importantes con save_decision.',
-  investigator:
-    'Eres el investigador. No cambies código todavía. Reproduce el problema, localiza la causa raíz y explica la evidencia (archivos, líneas, comandos).',
-  implementer:
-    'Eres el implementer. Implementa el plan o la corrección con cambios mínimos y coherentes con el estilo del proyecto. No dejes trabajo a medias.',
-  reviewer:
-    'Eres el reviewer. Revisa los cambios del worktree (git diff) buscando errores, casos borde y problemas de seguridad. Corrige lo que esté claramente mal y explica el resto.',
-  tester:
-    'Eres el tester. Escribe o ajusta los tests que cubren el cambio, ejecútalos y corrige lo necesario hasta que pasen. Informa qué quedó cubierto.',
-  docs: 'Eres el documentador. Actualiza la documentación afectada (README, comentarios, CONTEXT.md) de forma breve y precisa.',
-  arena: 'Varios modelos resuelven el mismo paso en paralelo; el usuario elige el mejor resultado.',
-  approval: 'Pausa el flujo hasta que el usuario apruebe o pida cambios. No consume tokens.',
-  custom: 'Sigue las instrucciones de este paso.',
-};
+import { agentStepLabel, ROLE_GUIDE_EN, STEP_PROMPT_EN } from './agent-text';
+import { isParallelStep, type Flow, type FlowRole, type FlowStep, type FlowStepItem, type FlowTrigger } from './schema';
 
 /** Typical tokens a role spends on a level-3 task; scaled by the task level. */
 const ROLE_TOKENS: Record<FlowRole, number> = {
@@ -48,36 +32,28 @@ export function estimateFlow(flow: Pick<Flow, 'steps'>, level = 3): { steps: num
   return { steps, total: steps.reduce((a, b) => a + b, 0) };
 }
 
-export function stepLabel(step: Pick<FlowStep, 'role' | 'name'> | FlowStepItem): string {
-  if (isParallelStep(step)) return step.name ?? step.parallel.map((s) => stepLabel(s)).join(' + ');
-  return step.name ?? ROLE_LABEL[step.role];
-}
+/**
+ * Step label in the engine's view rows: the person's name, else the English role name. The desktop does not
+ * paint it for unnamed steps; it names the role in the UI language from `role` (state/roleLabels.ts).
+ */
+export const stepLabel = agentStepLabel;
 
 /** System instructions for one step (or one branch of a parallel step) of a flow. */
 export function stepSystemPrompt(flow: Pick<Flow, 'name' | 'steps'>, index: number, branchIndex?: number): string {
   const item = flow.steps[index]!;
   const step = isParallelStep(item) ? item.parallel[branchIndex ?? 0]! : item;
-  const lines = [
-    `Flujo «${flow.name}» · paso ${index + 1}/${flow.steps.length} · ${stepLabel(step)}.`,
-    ROLE_GUIDE[step.role],
-  ];
+  const lines = [STEP_PROMPT_EN.header(flow.name, index + 1, flow.steps.length, agentStepLabel(step)), ROLE_GUIDE_EN[step.role]];
   if (isParallelStep(item)) {
     const others = item.parallel
       .filter((_, j) => j !== (branchIndex ?? 0))
-      .map((s) => stepLabel(s))
+      .map((s) => agentStepLabel(s))
       .join(', ');
-    lines.push(`Trabajas en paralelo con ${others} en un worktree aparte. Evita tocar archivos que no correspondan a tu rol para que la fusión sea limpia.`);
+    lines.push(STEP_PROMPT_EN.parallel(others));
   }
-  if (step.instructions?.trim()) lines.push(`Instrucciones del paso: ${step.instructions.trim()}`);
-  if (item.onFail) {
-    lines.push('Si este paso falla o no cumple los criterios, llama a report_step_result con { ok: false, reason } y guarda el detalle con write_handoff para que el flujo reintente.');
-  }
+  if (step.instructions?.trim()) lines.push(STEP_PROMPT_EN.instructions(step.instructions.trim()));
+  if (item.onFail) lines.push(STEP_PROMPT_EN.onFail);
   const next = flow.steps[index + 1];
-  lines.push(
-    next
-      ? `Después sigue ${stepLabel(next)}: antes de terminar llama a write_handoff para que continúe sin perder contexto.`
-      : 'Es el último paso: antes de terminar llama a write_handoff con el resumen final.',
-  );
+  lines.push(next ? STEP_PROMPT_EN.next(agentStepLabel(next)) : STEP_PROMPT_EN.last);
   return lines.join('\n');
 }
 
@@ -91,20 +67,25 @@ export function budgetLevel(used: number, limit?: number): BudgetLevel {
   return 'ok';
 }
 
-export function triggerLabel(t: FlowTrigger): string {
+/** Trigger summary for the UI as a coded message (Fase 18): the desktop translates it, `message` is English. */
+export function triggerMsg(t: FlowTrigger): Msg {
   switch (t.type) {
     case 'manual':
-      return 'Manual';
+      return msg('flow.trigger.manual');
     case 'task_level_gte':
-      return `Tareas de nivel ${t.level}+`;
+      return msg('flow.trigger.level', { level: t.level });
     case 'schedule':
-      return `Programado · ${t.cron}`;
+      return msg('flow.trigger.schedule', { cron: t.cron });
     case 'pull_request':
-      return `Pull request${t.base ? ` hacia ${t.base}` : ''}`;
+      return t.base ? msg('flow.trigger.pullRequestBase', { base: t.base }) : msg('flow.trigger.pullRequest');
     case 'commit':
-      return `Commit${t.branch ? ` en ${t.branch}` : ''}`;
+      return t.branch ? msg('flow.trigger.commitBranch', { branch: t.branch }) : msg('flow.trigger.commit');
     case 'ci_failed':
-      return `CI falló${t.workflow ? ` · ${t.workflow}` : t.branch ? ` en ${t.branch}` : ''}`;
+      return t.workflow
+        ? msg('flow.trigger.ciFailedWorkflow', { workflow: t.workflow })
+        : t.branch
+          ? msg('flow.trigger.ciFailedBranch', { branch: t.branch })
+          : msg('flow.trigger.ciFailed');
   }
 }
 

@@ -1,16 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BrainCircuit,
   Clock,
   Command,
   Compass,
   FileDiff,
-  FolderGit2,
   GitBranch,
   GitPullRequest,
   LayoutGrid,
   ListTodo,
-  Map as MapIcon,
+  Map as MapIcon, // i18n-ignore icon import alias
   MessageSquareText,
   ScrollText,
   Pause,
@@ -18,27 +16,16 @@ import {
   Plus,
   Route,
   Search,
-  Settings,
   Sparkles,
   Stethoscope,
-  Trophy,
-  Gauge,
-  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { draftFromEntry } from '../state/flowDraft';
-import { useHub, type Section } from '../state/store';
+import { useHub } from '../state/store';
 import { cx } from './primitives';
-
-interface PaletteItem {
-  id: string;
-  group: 'Recientes' | 'Acciones' | 'Secciones' | 'Tareas' | 'Flujos' | 'Prompts' | 'Reglas' | 'Worktrees' | 'Pull Requests';
-  title: string;
-  subtitle?: string;
-  keywords?: string;
-  icon: LucideIcon;
-  run: () => void;
-}
+import { moduleLabel } from '../city/moduleLabel';
+import { bothLanguages, describeMsg, preloadEnglish, useLocale, useT } from '../i18n';
+import { GROUP_LABEL, matchItems, sectionItems, type PaletteItem } from './paletteSearch';
 
 const RECENT_KEY = 'hub-ia:recent-commands';
 const MAX_RECENT = 6;
@@ -63,21 +50,10 @@ function pushRecent(id: string): string[] {
   return next;
 }
 
-const SECTIONS: { id: Section; label: string; keywords: string; icon: LucideIcon }[] = [
-  { id: 'map', label: 'Mapa del código', keywords: 'ciudad edificios modulos', icon: MapIcon },
-  { id: 'tasks', label: 'Tareas (Kanban)', keywords: 'kanban tablero cola', icon: ListTodo },
-  { id: 'canvas', label: 'Canvas de agentes', keywords: 'pipeline nodos flujo vivo', icon: Workflow },
-  { id: 'workflows', label: 'Flujos de trabajo', keywords: 'yaml plantillas disparadores', icon: Route },
-  { id: 'context', label: 'Context Hub', keywords: 'memoria decisiones traspasos notas documentos prompts reglas', icon: BrainCircuit },
-  { id: 'worktrees', label: 'Worktrees', keywords: 'git ramas limpiar', icon: FolderGit2 },
-  { id: 'prs', label: 'PRs y CI (GitHub)', keywords: 'pull request pr github ci checks review merge', icon: GitPullRequest },
-  { id: 'quotas', label: 'Cuotas y ahorro', keywords: 'uso informe semanal', icon: Gauge },
-  { id: 'achievements', label: 'Logros y premios', keywords: 'xp nivel cosmeticos', icon: Trophy },
-  { id: 'settings', label: 'Ajustes', keywords: 'modelos editor tests notificaciones', icon: Settings },
-];
-
 /** Full ⌘K command palette (Plan 2, Fase 9.2): actions, sections, tasks, flows and worktrees. */
 export function CommandPalette() {
+  const t = useT();
+  const locale = useLocale((s) => s.locale);
   const open = useHub((s) => s.paletteOpen);
   const setOpen = useHub((s) => s.setPaletteOpen);
   const setSection = useHub((s) => s.setSection);
@@ -105,6 +81,8 @@ export function CommandPalette() {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const [recent, setRecent] = useState<string[]>(() => readRecent());
+  // Search matches both languages: English is loaded on first open, then the items are rebuilt with it.
+  const [bothLoaded, setBothLoaded] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -130,7 +108,11 @@ export function CommandPalette() {
     setTimeout(() => inputRef.current?.focus(), 10);
   }, [open, live, worktrees, send]);
 
-  const openTaskObj = useMemo(() => tasks.find((t) => t.id === openTaskId), [tasks, openTaskId]);
+  useEffect(() => {
+    if (open && !bothLoaded) void preloadEnglish().then(() => setBothLoaded(true), () => undefined);
+  }, [open, bothLoaded]);
+
+  const openTaskObj = useMemo(() => tasks.find((x) => x.id === openTaskId), [tasks, openTaskId]);
   const openWf = useMemo(
     () => workflows.find((w) => w.taskId === openTaskId && (w.status === 'running' || w.status === 'paused' || w.status === 'waiting_approval')),
     [workflows, openTaskId],
@@ -143,10 +125,10 @@ export function CommandPalette() {
 
     items.push({
       id: 'action:new-task',
-      group: 'Acciones',
-      title: 'Crear tarea nueva',
-      subtitle: 'Enfoca el campo de nueva tarea en la barra superior',
-      keywords: 'nueva crear task',
+      group: 'actions',
+      title: t('palette.newTask'),
+      subtitle: t('palette.newTaskHint'),
+      keywords: bothLanguages('palette.keywords.newTask'),
       icon: Plus,
       run: () => setTimeout(() => document.getElementById('new-task')?.focus(), 20),
     });
@@ -155,39 +137,39 @@ export function CommandPalette() {
       if (openWf?.status === 'running') {
         items.push({
           id: `action:pause-wf`,
-          group: 'Acciones',
-          title: `Pausar flujo «${openWf.name}»`,
+          group: 'actions',
+          title: t('palette.pauseFlow', { name: openWf.name }),
           subtitle: openTaskObj.title,
-          keywords: 'pausar detener flujo',
+          keywords: bothLanguages('palette.keywords.pauseFlow'),
           icon: Pause,
           run: () => send({ c: 'workflow.pause', taskId: openTaskObj.id }),
         });
       } else if (openWf?.status === 'paused') {
         items.push({
           id: `action:resume-wf`,
-          group: 'Acciones',
-          title: `Reanudar flujo «${openWf.name}»`,
+          group: 'actions',
+          title: t('palette.resumeFlow', { name: openWf.name }),
           subtitle: openTaskObj.title,
-          keywords: 'reanudar seguir flujo',
+          keywords: bothLanguages('palette.keywords.resumeFlow'),
           icon: Play,
           run: () => send({ c: 'workflow.resume', taskId: openTaskObj.id }),
         });
       }
       items.push({
         id: 'action:queue-quota',
-        group: 'Acciones',
-        title: openTaskObj.queuedAt ? 'Dejar de esperar cuota' : 'Esperar cuota en la tarea abierta',
+        group: 'actions',
+        title: openTaskObj.queuedAt ? t('palette.queueStop') : t('palette.queueWait'),
         subtitle: openTaskObj.title,
-        keywords: 'cuota cola esperar',
+        keywords: bothLanguages('palette.keywords.queue'),
         icon: Clock,
         run: () => send({ c: 'run.queue', taskId: openTaskObj.id, queued: !openTaskObj.queuedAt }),
       });
       items.push({
         id: 'action:open-diff',
-        group: 'Acciones',
-        title: 'Ver diff de la tarea abierta',
+        group: 'actions',
+        title: t('palette.viewDiff'),
         subtitle: openTaskObj.title,
-        keywords: 'diff cambios fusionar merge',
+        keywords: bothLanguages('palette.keywords.diff'),
         icon: FileDiff,
         run: () => openDiff(openTaskObj.id),
       });
@@ -195,10 +177,10 @@ export function CommandPalette() {
         for (const f of flows.filter((x) => !x.error)) {
           items.push({
             id: `apply:${f.slug}`,
-            group: 'Acciones',
-            title: `Aplicar flujo «${f.name}»`,
-            subtitle: `a «${openTaskObj.title}»`,
-            keywords: `aplicar flujo ${f.slug}`,
+            group: 'actions',
+            title: t('palette.applyFlow', { name: f.name }),
+            subtitle: t('palette.applyTo', { title: openTaskObj.title }),
+            keywords: `${bothLanguages('palette.keywords.applyFlow')} ${f.slug}`,
             icon: Route,
             run: () => send({ c: 'flow.apply', taskId: openTaskObj.id, slug: f.slug }),
           });
@@ -209,10 +191,10 @@ export function CommandPalette() {
     if (live && (activeWorkflows.length > 0 || activeRuns.length > 0)) {
       items.push({
         id: 'action:pause-all',
-        group: 'Acciones',
-        title: 'Pausar todo el trabajo en curso',
-        subtitle: `${activeWorkflows.length} flujos · ${activeRuns.length} ejecuciones`,
-        keywords: 'pausar detener todo',
+        group: 'actions',
+        title: t('palette.pauseAll'),
+        subtitle: t('palette.pauseAllHint', { flows: activeWorkflows.length, runs: activeRuns.length }),
+        keywords: bothLanguages('palette.keywords.pauseAll'),
         icon: Pause,
         run: () => {
           for (const w of activeWorkflows) send({ c: 'workflow.pause', taskId: w.taskId });
@@ -224,28 +206,28 @@ export function CommandPalette() {
     if (live) {
       items.push({
         id: 'action:doctor',
-        group: 'Acciones',
-        title: 'Ejecutar Nexo Doctor (diagnóstico y reparación)',
-        subtitle: 'Comprueba CLIs, statusLine de Claude, SQLite y worktrees huérfanos',
-        keywords: 'doctor diagnostico reparar statusline salud cli',
+        group: 'actions',
+        title: t('palette.doctor'),
+        subtitle: t('palette.doctorHint'),
+        keywords: bothLanguages('palette.keywords.doctor'),
         icon: Stethoscope,
         run: () => openDoctor('doctor'),
       });
       items.push({
         id: 'action:onboarding',
-        group: 'Acciones',
-        title: 'Abrir guía de inicio (Onboarding)',
-        subtitle: 'Checklist rápido de configuración inicial',
-        keywords: 'onboarding guia inicio configuracion',
+        group: 'actions',
+        title: t('palette.onboarding'),
+        subtitle: t('palette.onboardingHint'),
+        keywords: bothLanguages('palette.keywords.onboarding'),
         icon: Compass,
         run: () => openDoctor('onboarding'),
       });
       items.push({
         id: 'action:city-organize',
-        group: 'Acciones',
-        title: 'Organizar ciudad del código con IA',
-        subtitle: 'Agrupa carpetas en módulos limpios (.hub/city.json)',
-        keywords: 'ciudad mapa ia modulos',
+        group: 'actions',
+        title: t('palette.cityOrganize'),
+        subtitle: t('palette.cityOrganizeHint'),
+        keywords: bothLanguages('palette.keywords.cityOrganize'),
         icon: Sparkles,
         run: () => {
           setSection('map');
@@ -255,10 +237,10 @@ export function CommandPalette() {
       });
       items.push({
         id: 'action:city-relayout',
-        group: 'Acciones',
-        title: 'Reorganizar posiciones del mapa',
-        subtitle: 'Recalcula el layout según los imports',
-        keywords: 'ciudad mapa relayout',
+        group: 'actions',
+        title: t('palette.cityRelayout'),
+        subtitle: t('palette.cityRelayoutHint'),
+        keywords: bothLanguages('palette.keywords.cityRelayout'),
         icon: LayoutGrid,
         run: () => {
           setSection('map');
@@ -267,35 +249,26 @@ export function CommandPalette() {
       });
     }
 
-    for (const s of SECTIONS) {
-      items.push({
-        id: `section:${s.id}`,
-        group: 'Secciones',
-        title: `Ir a ${s.label}`,
-        keywords: s.keywords,
-        icon: s.icon,
-        run: () => setSection(s.id),
-      });
-    }
+    items.push(...sectionItems(setSection));
 
-    for (const t of [...tasks].reverse()) {
+    for (const task of [...tasks].reverse()) {
       items.push({
-        id: `task:${t.id}`,
-        group: 'Tareas',
-        title: t.title,
-        subtitle: `${t.module} · ${t.model.label}`,
-        keywords: `${t.module} ${t.status}`,
+        id: `task:${task.id}`,
+        group: 'tasks',
+        title: task.title,
+        subtitle: `${task.module} · ${task.model.label}`,
+        keywords: `${task.module} ${task.status}`,
         icon: ListTodo,
-        run: () => openTask(t.id),
+        run: () => openTask(task.id),
       });
     }
 
     for (const f of flows) {
       items.push({
         id: `flow:${f.slug}`,
-        group: 'Flujos',
+        group: 'flows',
         title: f.name,
-        subtitle: `${f.steps} pasos · ${f.trigger}`,
+        subtitle: t('palette.flowSubtitle', { steps: f.steps, trigger: describeMsg(f.triggerMsg, f.trigger) }),
         keywords: `${f.slug} ${f.description ?? ''}`,
         icon: Route,
         run: () => {
@@ -308,10 +281,10 @@ export function CommandPalette() {
     for (const p of prompts) {
       items.push({
         id: `prompt:${p.id}`,
-        group: 'Prompts',
+        group: 'prompts',
         title: p.title,
         subtitle: `/${p.slug}${p.description ? ` · ${p.description}` : ''}`,
-        keywords: `prompt plantilla ${p.slug} ${p.tags.join(' ')}`,
+        keywords: `${bothLanguages('palette.keywords.prompt')} ${p.slug} ${p.tags.join(' ')}`,
         icon: MessageSquareText,
         run: () => {
           setContextTab('prompts', p.id);
@@ -323,10 +296,10 @@ export function CommandPalette() {
     for (const r of rules) {
       items.push({
         id: `rule:${r.id}`,
-        group: 'Reglas',
+        group: 'rules',
         title: r.title,
-        subtitle: `/${r.slug}${r.autoApply ? ' · auto-aplicada' : ''}`,
-        keywords: `regla norma ${r.slug} ${r.tags.join(' ')}`,
+        subtitle: r.autoApply ? t('palette.ruleAuto', { slug: r.slug }) : `/${r.slug}`,
+        keywords: `${bothLanguages('palette.keywords.rule')} ${r.slug} ${r.tags.join(' ')}`,
         icon: ScrollText,
         run: () => {
           setContextTab('rules', r.id);
@@ -338,7 +311,7 @@ export function CommandPalette() {
     for (const w of worktrees ?? []) {
       items.push({
         id: `wt:${w.key}`,
-        group: 'Worktrees',
+        group: 'worktrees',
         title: w.taskTitle ?? w.key,
         subtitle: w.branch ?? w.path,
         keywords: `${w.key} ${w.branch ?? ''} ${w.kind}`,
@@ -353,7 +326,7 @@ export function CommandPalette() {
     for (const pr of prs) {
       items.push({
         id: `pr:${pr.number}`,
-        group: 'Pull Requests',
+        group: 'pullRequests',
         title: `#${pr.number} ${pr.title}`,
         subtitle: `${pr.headRefName} → ${pr.baseRefName} · @${pr.author}`,
         keywords: `pr pull request #${pr.number} ${pr.headRefName} ${pr.baseRefName} ${pr.author} ${pr.state}`,
@@ -369,9 +342,9 @@ export function CommandPalette() {
       for (const b of buildings) {
         items.push({
           id: `plan:${b.module}`,
-          group: 'Acciones',
-          title: `Plano: «${b.module}»`,
-          keywords: 'plano grafo archivos edificio imports',
+          group: 'actions',
+          title: t('palette.plan', { module: moduleLabel(b.module, t) }),
+          keywords: bothLanguages('palette.keywords.plan'),
           icon: MapIcon,
           run: () => openPlan(b.module),
         });
@@ -379,7 +352,7 @@ export function CommandPalette() {
     }
 
     return items;
-  }, [live, openTaskObj, openWf, activeWorkflows, activeRuns, flows, tasks, prompts, rules, worktrees, prs, buildings, cityScope, openPlan, send, setSection, setContextTab, openTask, openDiff, openDoctor, setDraft, selectPr]);
+  }, [live, openTaskObj, openWf, activeWorkflows, activeRuns, flows, tasks, prompts, rules, worktrees, prs, buildings, cityScope, openPlan, send, setSection, setContextTab, openTask, openDiff, openDoctor, setDraft, selectPr, t, locale, bothLoaded]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -388,25 +361,21 @@ export function CommandPalette() {
       const recentItems = recent
         .map((id) => byId.get(id))
         .filter((x): x is PaletteItem => !!x)
-        .map((x) => ({ ...x, group: 'Recientes' as const }));
+        .map((x) => ({ ...x, group: 'recent' as const }));
       const recentIds = new Set(recentItems.map((x) => x.id));
       return [...recentItems, ...baseItems.filter((i) => !recentIds.has(i.id))].slice(0, 40);
     }
-    const words = q.split(/\s+/).filter(Boolean);
-    const matches = baseItems.filter((item) => {
-      const hay = `${item.title} ${item.subtitle ?? ''} ${item.keywords ?? ''} ${item.group}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
+    const matches = matchItems(baseItems, q);
     const directCreate: PaletteItem = {
       id: `create-direct:${query.trim()}`,
-      group: 'Acciones',
-      title: `Crear tarea: «${query.trim()}»`,
-      subtitle: 'Crea la tarea ahora mismo',
+      group: 'actions',
+      title: t('palette.createTask', { title: query.trim() }),
+      subtitle: t('palette.createNow'),
       icon: Plus,
       run: () => send({ c: 'task.create', title: query.trim() }),
     };
     return [...matches.slice(0, 30), directCreate];
-  }, [baseItems, query, recent, send]);
+  }, [baseItems, query, recent, send, t]);
 
   useEffect(() => setCursor(0), [query]);
 
@@ -423,7 +392,7 @@ export function CommandPalette() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Paleta de comandos"
+      aria-label={t('palette.dialogLabel')}
       onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
       className="fixed inset-0 z-50 flex items-start justify-center bg-bg-deep/70 px-4 pt-[12vh] backdrop-blur-sm"
     >
@@ -432,7 +401,7 @@ export function CommandPalette() {
           <Search size={16} className="shrink-0 text-text-muted" />
           <input
             ref={inputRef}
-            aria-label="Buscar acciones, tareas, flujos o worktrees"
+            aria-label={t('palette.searchLabel')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -447,7 +416,7 @@ export function CommandPalette() {
                 execute(filtered[cursor]);
               }
             }}
-            placeholder="Busca una acción, sección, tarea, flujo o worktree…"
+            placeholder={t('palette.placeholder')}
             className="min-w-0 flex-1 bg-transparent text-[14px] text-text placeholder:text-text-muted focus:outline-none"
           />
           <kbd className="inline-flex items-center gap-0.5 rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
@@ -462,7 +431,7 @@ export function CommandPalette() {
             const active = idx === cursor;
             return (
               <li key={`${item.group}:${item.id}`}>
-                {showGroup && <p className="label-mono px-3 pb-1 pt-2.5 first:pt-1">{item.group}</p>}
+                {showGroup && <p className="label-mono px-3 pb-1 pt-2.5 first:pt-1">{t(GROUP_LABEL[item.group])}</p>}
                 <button
                   type="button"
                   role="option"
@@ -471,7 +440,7 @@ export function CommandPalette() {
                   onClick={() => execute(item)}
                   className={cx(
                     'flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left transition-colors',
-                    active ? 'bg-glass-hover text-text' : 'text-text-2 hover:bg-glass',
+                    active ? 'bg-glass-hover text-text' : 'text-text-2 hover:bg-glass', // i18n-ignore class names
                   )}
                 >
                   <Icon size={15} className={cx('shrink-0', active ? 'text-cta' : 'text-text-muted')} />
@@ -486,8 +455,8 @@ export function CommandPalette() {
         </ul>
 
         <div className="flex items-center justify-between border-t border-line px-4 py-2 font-mono text-[11px] text-text-muted">
-          <span>↑↓ navegar · ↵ ejecutar · Esc cerrar</span>
-          <span>{filtered.length} resultados</span>
+          <span>{t('palette.footerHint')}</span>
+          <span>{t('palette.results', { n: filtered.length })}</span>
         </div>
       </div>
     </div>

@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import type { FileDiff, TaskDiff } from '@hub/shared';
+import { HubError, msg, type FileDiff, type Msg, type TaskDiff } from '@hub/shared';
+import { COMMIT } from './agent-text';
 
 const exec = promisify(execFile);
 
@@ -67,7 +68,7 @@ export async function fetchPullRequest(repo: string, pr: { number: number; headR
     await git(repo, ['fetch', '--quiet', '--force', 'origin', `pull/${pr.number}/head:${ref}`]);
     head = ref;
   } catch {
-    if (!(await branchExists(repo, pr.headRefName))) throw new Error(`No pude traer el PR #${pr.number} (ni pull/${pr.number}/head de origin ni la rama ${pr.headRefName}).`);
+    if (!(await branchExists(repo, pr.headRefName))) throw new HubError(msg('pr.fetchFailed', { number: pr.number, branch: pr.headRefName }));
     head = pr.headRefName;
   }
   let forkPoint: string | undefined;
@@ -172,16 +173,16 @@ export async function resolveStartRef(repo: string, baseBranch?: string): Promis
   } catch {
     // Fall through to clear error.
   }
-  throw new Error(`No encuentro la rama base «${clean}» ni localmente ni en origin.`);
+  throw new HubError(msg('git.baseBranchMissing', { branch: clean }));
 }
 
 /** Working tree of the task (committed or not, new files included) against where it branched off. */
 export async function taskDiff(repo: string, taskId: string, baseCommit?: string, baseBranch?: string): Promise<TaskDiff> {
   const path = taskWorktreePath(repo, taskId);
-  if (!existsSync(path)) return { taskId, available: false, reason: 'La tarea todavía no tiene worktree.', files: [] };
+  if (!existsSync(path)) return { taskId, available: false, ...diffReason(msg('diff.noWorktree')), files: [] };
   const branch = `hub/${taskId}`;
   const targetRef = baseBranch ? await resolveStartRef(repo, baseBranch) : await currentBranch(repo);
-  if (!targetRef) return { taskId, available: false, reason: 'Tu repo está en un HEAD separado: cambia a una rama para comparar.', files: [] };
+  if (!targetRef) return { taskId, available: false, ...diffReason(msg('diff.detachedHead')), files: [] };
   const target = stripRemotePrefix(targetRef);
   // Arena contenders compare against where they started, not against the user's branch.
   const base = baseCommit ?? (await git(repo, ['merge-base', targetRef, branch])).trim();
@@ -236,7 +237,7 @@ export async function changedFilesForTask(
   const path = taskWorktreePath(repo, taskId);
   const branch = `hub/${taskId}`;
   const targetRef = baseBranch ? await resolveStartRef(repo, baseBranch) : await currentBranch(repo);
-  if (!targetRef) throw new Error('Tu repo está en un HEAD separado: cambia a una rama para calcular el impacto.');
+  if (!targetRef) throw new HubError(msg('git.detachedImpact'));
   const baseLabel = stripRemotePrefix(targetRef);
 
   if (existsSync(path)) {
@@ -266,7 +267,7 @@ export async function changedFilesForBranch(
   branch: string,
 ): Promise<{ baseBranch: string; files: string[] }> {
   const targetRef = await resolveStartRef(repo, branch);
-  if (!targetRef) throw new Error(`No encuentro la rama «${branch}».`);
+  if (!targetRef) throw new HubError(msg('git.branchMissing', { branch }));
   const cur = await currentBranch(repo).catch(() => undefined);
   const cleanTarget = stripRemotePrefix(targetRef);
 
@@ -311,14 +312,19 @@ async function identityArgs(cwd: string): Promise<string[]> {
   return ['-c', 'user.name=Hub IA', '-c', 'user.email=hub-ia@localhost'];
 }
 
-export class MergeConflictError extends Error {
+export class MergeConflictError extends HubError {
   constructor(
     public readonly target: string,
     public readonly files: string[],
-    detail: string,
   ) {
-    super(`No se pudo fusionar (${detail}). Tu rama ${target} quedó como estaba.`);
+    super(msg('git.mergeConflicts', { target, files: files.join(', ') }));
   }
+}
+
+/** A merge that failed without conflicts: git's first stderr line stays raw in `detail`; no output → generic. */
+export function mergeFailure(err: unknown, target: string): HubError {
+  const detail = String(err instanceof Error ? err.message : (err ?? '')).split('\n')[0]!.trim();
+  return new HubError(detail ? msg('git.mergeFailed', { detail, target }) : msg('git.mergeFailedGeneric', { target }));
 }
 
 /**
@@ -331,30 +337,30 @@ export class MergeConflictError extends Error {
  */
 export async function mergeTask(repo: string, taskId: string, title: string, baseBranch?: string): Promise<{ target: string; files: number }> {
   const path = taskWorktreePath(repo, taskId);
-  if (!existsSync(path)) throw new Error('La tarea no tiene worktree que fusionar.');
+  if (!existsSync(path)) throw new HubError(msg('git.noWorktreeToMerge'));
   const branch = `hub/${taskId}`;
   const current = await currentBranch(repo);
   const explicit = baseBranch?.trim();
   const target = explicit ? stripRemotePrefix(explicit) : current;
-  if (!target) throw new Error('Tu repo está en un HEAD separado: cambia a una rama antes de fusionar.');
+  if (!target) throw new HubError(msg('git.detachedMerge'));
 
   const id = await identityArgs(repo);
   await git(path, ['add', '--all']);
   if ((await git(path, ['status', '--porcelain'])).trim()) {
-    await git(path, [...id, 'commit', '-q', '-m', `${title}\n\nHecho con Hub IA (tarea ${taskId}).`]);
+    await git(path, [...id, 'commit', '-q', '-m', COMMIT.taskCommit(title, taskId)]);
   }
 
   // Merge into a branch that is NOT currently checked out in the main repo (without touching user's HEAD).
   if (explicit && target !== current) {
     if (!(await branchExists(repo, target))) {
       const start = await resolveStartRef(repo, explicit);
-      if (!start) throw new Error(`No encuentro la rama destino «${target}».`);
+      if (!start) throw new HubError(msg('git.targetBranchMissing', { branch: target }));
       await git(repo, ['branch', target, start]);
     }
     const targetRef = `refs/heads/${target}`;
     const oldTargetSha = (await git(repo, ['rev-parse', targetRef])).trim();
     const ahead = Number((await git(repo, ['rev-list', '--count', `${target}..${branch}`])).trim());
-    if (!ahead) throw new Error('No hay cambios que fusionar.');
+    if (!ahead) throw new HubError(msg('git.nothingToMerge'));
     const files = (await git(repo, ['diff', '--name-only', `${target}...${branch}`])).split('\n').filter(Boolean).length;
 
     // Ensure target is an ancestor of hub/<taskId> (merging target into the worktree if target moved ahead).
@@ -364,36 +370,34 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
     );
     if (!isAncestor) {
       try {
-        await git(path, [...id, 'merge', '--no-ff', '-q', '-m', `Hub IA: integrar ${target} antes de fusionar`, target]);
+        await git(path, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.integrateBeforeMerge(target), target]);
       } catch (err) {
         const conflicts = (await git(path, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
         await git(path, ['merge', '--abort']).catch(() => undefined);
-        const detail = conflicts.length ? `conflictos en ${conflicts.join(', ')}` : (String(err instanceof Error ? err.message : err).split('\n')[0] ?? 'error al fusionar');
-        if (conflicts.length) throw new MergeConflictError(target, conflicts, detail);
-        throw new Error(`No se pudo fusionar (${detail}). Tu rama ${target} quedó como estaba.`);
+        if (conflicts.length) throw new MergeConflictError(target, conflicts);
+        throw mergeFailure(err, target);
       }
     }
     const newSha = (await git(path, ['rev-parse', 'HEAD'])).trim();
-    await git(repo, ['update-ref', '-m', `Hub IA: ${title}`, targetRef, newSha, oldTargetSha]);
+    await git(repo, ['update-ref', '-m', COMMIT.merge(title), targetRef, newSha, oldTargetSha]);
     await removeTaskWorktree(repo, taskId);
     return { target, files };
   }
 
   const ahead = Number((await git(repo, ['rev-list', '--count', `${target}..${branch}`])).trim());
-  if (!ahead) throw new Error('No hay cambios que fusionar.');
+  if (!ahead) throw new HubError(msg('git.nothingToMerge'));
 
   if ((await git(repo, ['status', '--porcelain', '--untracked-files=no'])).trim()) {
-    throw new Error(`Tienes cambios sin guardar en ${target}. Haz commit o stash antes de fusionar.`);
+    throw new HubError(msg('git.dirtyTarget', { target }));
   }
   const files = (await git(repo, ['diff', '--name-only', `${target}...${branch}`])).split('\n').filter(Boolean).length;
   try {
-    await git(repo, [...id, 'merge', '--no-ff', '-q', '-m', `Hub IA: ${title}`, branch]);
+    await git(repo, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.merge(title), branch]);
   } catch (err) {
     const conflicts = (await git(repo, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
     await git(repo, ['merge', '--abort']).catch(() => undefined);
-    const detail = conflicts.length ? `conflictos en ${conflicts.join(', ')}` : (String(err instanceof Error ? err.message : err).split('\n')[0] ?? 'error al fusionar');
-    if (conflicts.length) throw new MergeConflictError(target, conflicts, detail);
-    throw new Error(`No se pudo fusionar (${detail}). Tu rama ${target} quedó como estaba.`);
+    if (conflicts.length) throw new MergeConflictError(target, conflicts);
+    throw mergeFailure(err, target);
   }
   await removeTaskWorktree(repo, taskId);
   return { target, files };
@@ -405,9 +409,9 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
  */
 export async function prepareConflictWorktree(repo: string, taskId: string, baseBranch?: string): Promise<{ target: string; conflicts: string[]; path: string }> {
   const path = taskWorktreePath(repo, taskId);
-  if (!existsSync(path)) throw new Error('La tarea no tiene worktree.');
+  if (!existsSync(path)) throw new HubError(msg('git.noWorktree'));
   const targetRef = baseBranch ? await resolveStartRef(repo, baseBranch) : await currentBranch(repo);
-  if (!targetRef) throw new Error('Tu repo está en un HEAD separado: cambia a una rama antes de fusionar.');
+  if (!targetRef) throw new HubError(msg('git.detachedMerge'));
   const target = stripRemotePrefix(targetRef);
   const id = await identityArgs(repo);
   // If a previous reverse merge is already open in the worktree, report its current conflicts.
@@ -416,10 +420,10 @@ export async function prepareConflictWorktree(repo: string, taskId: string, base
 
   await git(path, ['add', '--all']);
   if ((await git(path, ['status', '--porcelain'])).trim()) {
-    await git(path, [...id, 'commit', '-q', '-m', `Hub IA: cambios antes de resolver conflictos (${taskId})`]);
+    await git(path, [...id, 'commit', '-q', '-m', COMMIT.beforeConflicts(taskId)]);
   }
   try {
-    await git(path, [...id, 'merge', '--no-ff', '-q', '-m', `Hub IA: traer ${target} al worktree`, targetRef]);
+    await git(path, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.bringTarget(target), targetRef]);
     return { target, conflicts: [], path };
   } catch {
     const conflicts = (await git(path, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
@@ -457,7 +461,7 @@ export async function finalizeConflictWorktree(repo: string, taskId: string, tar
   const id = await identityArgs(repo);
   await git(path, ['add', '--all']);
   if ((await git(path, ['status', '--porcelain'])).trim()) {
-    await git(path, [...id, 'commit', '-q', '-m', `Hub IA: conflictos resueltos con ${target}`]);
+    await git(path, [...id, 'commit', '-q', '-m', COMMIT.conflictsResolved(target)]);
   }
 }
 
@@ -489,7 +493,7 @@ export async function ensureArenaWorktree(repo: string, taskId: string, key: str
   if (existsSync(taskPath)) {
     await git(taskPath, ['add', '--all']);
     if ((await git(taskPath, ['status', '--porcelain'])).trim()) {
-      await git(taskPath, [...(await identityArgs(repo)), 'commit', '-q', '-m', 'Hub IA: punto de partida de la Arena']);
+      await git(taskPath, [...(await identityArgs(repo)), 'commit', '-q', '-m', COMMIT.arenaStart]);
     }
   }
   const base = (await branchExists(repo, `hub/${taskId}`)) ? `hub/${taskId}` : 'HEAD';
@@ -505,7 +509,7 @@ export async function headOf(repo: string, ref: string): Promise<string> {
 /** The Arena winner becomes the task's worktree and branch. */
 export async function adoptArenaWorktree(repo: string, taskId: string, key: string): Promise<void> {
   const from = taskWorktreePath(repo, key);
-  if (!existsSync(from)) throw new Error('El worktree de esa propuesta ya no existe.');
+  if (!existsSync(from)) throw new HubError(msg('git.proposalGone'));
   await removeTaskWorktree(repo, taskId);
   await git(repo, ['worktree', 'move', from, taskWorktreePath(repo, taskId)]);
   await git(repo, ['branch', '-m', `hub/${key}`, `hub/${taskId}`]);
@@ -526,7 +530,7 @@ export async function mergeParallelWorktrees(
   // Make sure the task worktree itself has a clean working tree before merging branches in.
   await git(taskPath, ['add', '--all']);
   if ((await git(taskPath, ['status', '--porcelain'])).trim()) {
-    await git(taskPath, [...id, 'commit', '-q', '-m', 'Hub IA: cambios previos al grupo paralelo']);
+    await git(taskPath, [...id, 'commit', '-q', '-m', COMMIT.beforeParallel]);
   }
 
   for (const key of keys) {
@@ -534,12 +538,12 @@ export async function mergeParallelWorktrees(
     if (!existsSync(branchPath)) continue;
     await git(branchPath, ['add', '--all']);
     if ((await git(branchPath, ['status', '--porcelain'])).trim()) {
-      await git(branchPath, [...id, 'commit', '-q', '-m', `Hub IA: paso paralelo ${key}`]);
+      await git(branchPath, [...id, 'commit', '-q', '-m', COMMIT.parallelStep(key)]);
     }
     const ahead = Number((await git(repo, ['rev-list', '--count', `hub/${taskId}..hub/${key}`])).trim()) || 0;
     if (!ahead) continue;
     try {
-      await git(taskPath, [...id, 'merge', '--no-ff', '-q', '-m', `Hub IA: fusionar ${key}`, `hub/${key}`]);
+      await git(taskPath, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.mergeParallel(key), `hub/${key}`]);
     } catch {
       const conflicts = (await git(taskPath, ['diff', '--name-only', '--diff-filter=U']).catch(() => ''))
         .split('\n')
@@ -622,4 +626,9 @@ export async function listHubWorktrees(repo: string): Promise<WorktreeFacts[]> {
 /** The commit checked out in the main repo (what tasks branch from). */
 async function mainHead(repo: string): Promise<string> {
   return (await git(repo, ['rev-parse', 'HEAD'])).trim();
+}
+
+/** A diff that is not available: English `reason` plus its code for the UI (Fase 18). */
+export function diffReason(m: Msg): { reason: string; reasonMsg: Msg } {
+  return { reason: m.message, reasonMsg: m };
 }

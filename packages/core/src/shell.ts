@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
+import { HubError, msg } from '@hub/shared';
 
 /**
  * Tiny stdlib Python 3 PTY bridge: allocates a real POSIX PTY for the user's shell,
@@ -132,7 +133,7 @@ export class ShellManager {
     }
 
     if (!existsSync(cwd)) {
-      throw new Error(`La carpeta del worktree no existe: ${cwd}`);
+      throw new HubError(msg('shell.worktreeMissing', { path: cwd }));
     }
 
     const shellBin = process.env.SHELL && existsSync(process.env.SHELL) ? process.env.SHELL : '/bin/zsh';

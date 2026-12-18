@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,7 +27,7 @@ async function setup() {
     ],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   return { repo, orch, events, argsOut };
 }
@@ -75,9 +76,9 @@ describe('Orchestrator (Fase 1)', () => {
 
     const args = JSON.parse(readFileSync(argsOut, 'utf8')) as string[];
     const prompt = args[args.indexOf('-p') + 1]!;
-    expect(prompt).toContain('Continúas una tarea que empezó otro agente');
-    expect(prompt).toContain('Traspaso de la tarea');
-    expect(prompt).toContain('desde claude-sonnet-5-5');
+    expect(prompt).toContain('You are continuing a task another agent started');
+    expect(prompt).toContain('Handoff for task');
+    expect(prompt).toContain('from claude-sonnet-5-5');
     expect(prompt).toContain('src/reportes/csv.spec.ts');
     expect(prompt).toContain('Proyecto de prueba. Usar pnpm.');
 
@@ -103,7 +104,7 @@ describe('Orchestrator (Fase 1)', () => {
     const args = JSON.parse(readFileSync(argsOut, 'utf8')) as string[];
     const prompt = args[args.indexOf('-p') + 1]!;
     expect(prompt).toContain('migrar tests');
-    expect(prompt).toContain('Indicación del usuario: prioriza los tests');
+    expect(prompt).toContain('User note: prioriza los tests');
   });
 
   it('cancelling a run puts the task back without marking it failed', async () => {

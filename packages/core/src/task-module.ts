@@ -1,9 +1,9 @@
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const PATH = /(?:^|[\s(`'"])((?:[\w.@-]+\/)+[\w.@-]+)/g;
 
-/** Building a new task is about (Fase 17): explicit "Módulo:" line, then file paths, then a single building name. */
+/** Building a new task is about (Fase 17): explicit "Módulo:"/"Module:" line (es/en desktop), then file paths, then a single building name. */
 export function inferTaskModule(text: string, modules: string[], moduleFor: (path: string) => string | undefined): string | undefined {
-  const line = /^Módulo:\s*([^\n/]+)/m.exec(text)?.[1]?.trim();
+  const line = /^(?:Módulo|Module):\s*([^\n/]+)/m.exec(text)?.[1]?.trim();
   if (line) {
     const hit = modules.find((m) => fold(m) === fold(line));
     if (hit) return hit;

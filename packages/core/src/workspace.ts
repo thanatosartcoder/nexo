@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { newId, now, openDb, type GlobalDb, type HubDb } from '@hub/db';
 import type { Embedder } from '@hub/context-hub';
-import type { HubCommand, HubEvent, ProviderAdapter, RepoRef, Snapshot, WorkspaceProfile } from '@hub/shared';
+import { HubError, errorEvent, msg, noticeEvent, type HubCommand, type HubEvent, type ProviderAdapter, type RepoRef, type Snapshot, type WorkspaceProfile } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { PromptLibrary, applyLibraryCommand, isLibraryCommand } from './prompt-library';
 import { weeklyReportMulti } from './report';
@@ -87,7 +87,7 @@ export class Workspace implements CoreTarget {
       try {
         await this.openEntry(p);
       } catch (err) {
-        console.error(`hub workspace · no se pudo abrir ${p}:`, err);
+        console.error(`hub workspace · could not open ${p}:`, err);
       }
     }
 
@@ -140,7 +140,7 @@ export class Workspace implements CoreTarget {
     const resolved = resolve(repoPath);
     const existing = this.entries.get(resolved);
     if (existing) return existing;
-    if (!isDir(resolved)) throw new Error(`La carpeta «${resolved}» no existe.`);
+    if (!isDir(resolved)) throw new HubError(msg('workspace.folderMissing', { path: resolved }));
 
     const dbPath = join(resolved, '.hub', 'hub.sqlite');
     const db = openDb(dbPath);
@@ -199,9 +199,9 @@ export class Workspace implements CoreTarget {
     if (e.t === 'quota.updated' || e.t === 'forecast.updated' || e.t === 'settings.updated') {
       this.emit(e);
     } else if (e.t === 'notice') {
-      this.emit({ ...e, message: `[${name}] ${e.message}` });
+      this.emit({ ...e, repo: name });
     } else if (e.t === 'workflow.finished') {
-      this.emit({ t: 'notice', tone: 'info', message: `[${name}] Flujo «${e.slug}» terminado.` });
+      this.emit(noticeEvent('info', msg('workspace.flowFinished', { repo: name, flow: e.slug })));
     }
   }
 
@@ -218,7 +218,7 @@ export class Workspace implements CoreTarget {
 
   active(): RepoEntry {
     const entry = this.entries.get(this.activePath) ?? [...this.entries.values()][0];
-    if (!entry) throw new Error('No hay ningún repositorio abierto en el espacio de trabajo.');
+    if (!entry) throw new HubError(msg('workspace.noRepoOpen'));
     return entry;
   }
 
@@ -281,7 +281,7 @@ export class Workspace implements CoreTarget {
     favoriteFlows?: string[];
   }): WorkspaceProfile {
     const name = input.name.trim();
-    if (!name) throw new Error('El nombre del perfil no puede estar vacío.');
+    if (!name) throw new HubError(msg('workspace.profileNameEmpty'));
     const id = input.id?.trim() || newId('prof');
     const repos = [...new Set(input.repos.map((r) => resolve(r)))];
     const allowedCommands = [...new Set((input.allowedCommands ?? []).map((c) => c.trim()).filter(Boolean))];
@@ -369,13 +369,13 @@ export class Workspace implements CoreTarget {
     this.setActiveRow(resolved);
     this.emit({ t: 'snapshot', snapshot: this.snapshot() });
     if (!already) {
-      this.emit({ t: 'notice', tone: 'info', message: `Repositorio «${entry.name}» añadido al espacio de trabajo.` });
+      this.emit(noticeEvent('info', msg('workspace.repoAdded', { repo: entry.name })));
     }
   }
 
   switchRepo(repoPath: string): void {
     const resolved = resolve(repoPath);
-    if (!this.entries.has(resolved)) throw new Error(`El repositorio «${resolved}» no está abierto.`);
+    if (!this.entries.has(resolved)) throw new HubError(msg('workspace.repoNotOpen', { repo: resolved }));
     if (resolved === this.activePath) return;
     this.entries.get(this.activePath)?.orchestrator.stopPrWatch();
     this.setActiveRow(resolved);
@@ -385,10 +385,10 @@ export class Workspace implements CoreTarget {
   removeRepo(repoPath: string): void {
     const resolved = resolve(repoPath);
     const entry = this.entries.get(resolved);
-    if (!entry) throw new Error(`El repositorio «${resolved}» no está abierto.`);
-    if (this.entries.size <= 1) throw new Error('Debe quedar al menos un repositorio abierto.');
+    if (!entry) throw new HubError(msg('workspace.repoNotOpen', { repo: resolved }));
+    if (this.entries.size <= 1) throw new HubError(msg('workspace.lastRepo'));
     if (entry.orchestrator.activeCount > 0) {
-      throw new Error(`No se puede cerrar «${entry.name}» mientras tiene agentes trabajando.`);
+      throw new HubError(msg('workspace.repoBusy', { repo: entry.name }));
     }
 
     entry.unsub();
@@ -402,7 +402,7 @@ export class Workspace implements CoreTarget {
       this.setActiveRow(next);
     }
     this.emit({ t: 'snapshot', snapshot: this.snapshot() });
-    this.emit({ t: 'notice', tone: 'info', message: `Repositorio «${entry.name}» quitado del espacio de trabajo.` });
+    this.emit(noticeEvent('info', msg('workspace.repoRemoved', { repo: entry.name })));
   }
 
   async handle(cmd: HubCommand): Promise<void> {
@@ -431,11 +431,7 @@ export class Workspace implements CoreTarget {
             const target = this.entries.get(resolve(cmd.repoPath));
             if (target && target.path !== this.activePath) {
               await target.orchestrator.handle({ ...cmd, repoPath: undefined });
-              this.emit({
-                t: 'notice',
-                tone: 'info',
-                message: `Tarea «${cmd.title.trim()}» creada en ${target.name}.`,
-              });
+              this.emit(noticeEvent('info', msg('workspace.taskCreated', { title: cmd.title.trim(), repo: target.name })));
               return;
             }
           }
@@ -454,14 +450,14 @@ export class Workspace implements CoreTarget {
         default:
           if (isLibraryCommand(cmd)) {
             const res = applyLibraryCommand(this.promptLibrary, cmd);
-            if (res.notice) this.emit({ t: 'notice', tone: 'info', message: res.notice });
+            if (res.notice) this.emit(noticeEvent('info', res.notice));
             this.emit({ t: 'library.updated', rules: this.promptLibrary.listRules(), prompts: this.promptLibrary.listPrompts() });
             return;
           }
           await this.active().orchestrator.handle(cmd);
       }
     } catch (err) {
-      this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+      this.emit(errorEvent(err));
     }
   }
 

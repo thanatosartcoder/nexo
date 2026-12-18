@@ -56,7 +56,7 @@ describe('CodeIndexService', () => {
     await svc.sync(input);
     db.prepare(`INSERT INTO tasks (id, project_id, title, status, module, created_at, updated_at) VALUES ('t1', 'p', 'x', 'todo', 'pagos', 'now', 'now')`).run();
     const r = svc.blockFor('pagos', 't1');
-    expect(r.block?.text).toContain('## Archivos clave del edificio «pagos»');
+    expect(r.block?.text).toContain('## Key files of building "pagos"');
     expect(r.eligible).toBe(true);
     expect(svc.blockFor(undefined, 't1')).toEqual({ eligible: false });
     expect(svc.blockFor('vacio', 't1')).toEqual({ eligible: false });

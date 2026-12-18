@@ -10,6 +10,10 @@ import { StageProps } from './StageProps';
 import { Crown } from './Cosmetics';
 import { Robot } from './Robot';
 import type { CityLayer } from './Minimap';
+import { xpLabel } from '../state/gameLabels';
+import { t, useT } from '../i18n';
+import type { MessageKey } from '../i18n';
+import { moduleLabel } from './moduleLabel';
 
 const IMPACT_HIT = new Color('#69B3F2');
 const IMPACT_DIM = new Color('#5A4D43');
@@ -151,6 +155,7 @@ export const BuildingMesh = memo(function BuildingMesh({
   impactCount?: number;
   celebration?: Celebration;
 }) {
+  const t = useT();
   const matRef = useRef<MeshStandardMaterial>(null);
   const popRef = useRef<Group>(null);
   const [hovered, setHovered] = useState(false);
@@ -278,18 +283,19 @@ export const BuildingMesh = memo(function BuildingMesh({
           {celebration && (
             // "+120 XP" rises and fades over the building that earned it (SPEC §10.4).
             <div key={celebration.id} className="flex animate-[rise-fade_3200ms_ease-out_forwards] flex-col items-center">
+              {/* i18n-ignore XP is the same in both languages */}
               <span className="font-mono text-xl font-medium text-gold drop-shadow-[0_2px_10px_rgb(235_199_122/0.55)]">+{celebration.amount} XP</span>
               <span className="glass flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] text-text">
                 <span className="grid h-4 w-4 place-items-center rounded-full bg-gemini text-[10px] text-cta-text">✓</span>
-                {celebration.label}
-                {celebration.label === 'Flujo terminado' && ' · +1 piso'}
+                {xpLabel(celebration.kind, celebration.label)}
+                {celebration.kind === 'flow_done' && ` ${t('city.floorGained')}`}
               </span>
             </div>
           )}
           {building.currentStage && (
             <div className="glass flex items-center gap-2 rounded-full px-3 py-1 text-[11px] text-text">
               <span className="font-medium">
-                Paso {building.currentStage.step}/{building.currentStage.total} · {roleLabel(building.currentStage.role)}
+                {t('city.stagePosition', { step: building.currentStage.step, total: building.currentStage.total, role: roleLabel(building.currentStage.role) })}
               </span>
               <span className="flex gap-0.5" aria-hidden>
                 {Array.from({ length: building.currentStage.total }, (_, i) => (
@@ -311,7 +317,7 @@ export const BuildingMesh = memo(function BuildingMesh({
           )}
           {impactActive && impactCount > 0 && (
             <span className="rounded-full border border-[#8AC4F8]/50 bg-[#1B3A5C]/90 px-2 py-0.5 font-mono text-[10px] text-[#DCEFFF] shadow-md">
-              ⚡ {impactCount} {impactCount === 1 ? 'archivo' : 'archivos'}
+              {t('city.impactFiles', { n: impactCount })}
             </span>
           )}
           <span
@@ -319,9 +325,9 @@ export const BuildingMesh = memo(function BuildingMesh({
               selected ? '!text-text ring-1 ring-cta/60' : impactActive && impactCount > 0 ? '!text-[#DCEFFF] ring-1 ring-[#69B3F2]/70' : '!text-text-2'
             }`}
           >
-            <span>{building.module}</span>
+            <span>{moduleLabel(building.module, t)}</span>
             {building.hasChildren && !!building.childCount && (
-              <span className="text-[10px] text-cta/90" title={`${building.childCount} submódulos · doble clic para entrar`}>
+              <span className="text-[10px] text-cta/90" title={t('city.submodulesTitle', { n: building.childCount })}>
                 ↳{building.childCount}
               </span>
             )}
@@ -333,17 +339,18 @@ export const BuildingMesh = memo(function BuildingMesh({
 });
 
 export function roleLabel(role: string): string {
-  const map: Record<string, string> = {
-    planner: 'Planner',
-    investigator: 'Investigador',
-    implementer: 'Implementer',
-    reviewer: 'Reviewer',
-    tester: 'Tester',
-    docs: 'Docs',
-    arena: 'Arena',
-    approval: 'Aprobación',
-    parallel: 'En paralelo',
-    custom: 'Custom',
+  const map: Record<string, MessageKey> = {
+    planner: 'city.rolePlanner',
+    investigator: 'city.roleInvestigator',
+    implementer: 'city.roleImplementer',
+    reviewer: 'city.roleReviewer',
+    tester: 'city.roleTester',
+    docs: 'city.roleDocs',
+    arena: 'city.roleArena',
+    approval: 'city.roleApproval',
+    parallel: 'city.roleParallel',
+    custom: 'city.roleCustom',
   };
-  return map[role] ?? role;
+  const key = map[role];
+  return key ? t(key) : role;
 }

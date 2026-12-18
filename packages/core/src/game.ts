@@ -16,7 +16,7 @@ import {
   type GameStats,
   type WeekStats,
 } from '@hub/gamification';
-import type { GameView, HubEvent, WeeklyGoalView } from '@hub/shared';
+import { HubError, msg, type GameView, type HubEvent, type WeeklyGoalView } from '@hub/shared';
 
 export interface GameHost {
   emit(e: HubEvent): void;
@@ -54,7 +54,7 @@ export class Game {
     if (!res.changes) return false;
     if (amount > 0) {
       const label = (XP_LABEL as Record<string, string>)[kind] ?? kind;
-      this.h.emit({ t: 'game.reward', amount, label, module: opts.module });
+      this.h.emit({ t: 'game.reward', amount, kind, label, module: opts.module });
     }
     this.check();
     return true;
@@ -111,7 +111,7 @@ export class Game {
         .prepare('INSERT INTO achievements (id, progress, target, unlocked_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET progress = excluded.progress, unlocked_at = excluded.unlocked_at')
         .run(a.id, stats[a.stat], a.target, at);
       this.db.prepare('INSERT INTO cosmetics (id, achievement_id, equipped) VALUES (?, ?, 1) ON CONFLICT(id) DO UPDATE SET equipped = 1').run(a.cosmetic, a.id);
-      this.h.emit({ t: 'game.reward', amount: 0, label: `Logro: ${a.name}`, achievement: { id: a.id, name: a.name, cosmetic: a.cosmetic } });
+      this.h.emit({ t: 'game.reward', amount: 0, kind: 'achievement', label: `Logro: ${a.name}`, achievement: { id: a.id, name: a.name, cosmetic: a.cosmetic } });
     }
     this.h.emit({ t: 'game.updated', game: this.view() });
   }
@@ -152,9 +152,9 @@ export class Game {
 
   claim(goalId: string, week: string): void {
     const goal = this.goals().find((g) => g.id === goalId && g.week === week);
-    if (!goal) throw new Error('Ese objetivo ya no se puede reclamar.');
-    if (goal.claimedAt) throw new Error('Ese premio ya se reclamó.');
-    if (!goal.done) throw new Error('El objetivo todavía no está cumplido.');
+    if (!goal) throw new HubError(msg('game.goalUnavailable'));
+    if (goal.claimedAt) throw new HubError(msg('game.goalAlreadyClaimed'));
+    if (!goal.done) throw new HubError(msg('game.goalNotDone'));
     this.db
       .prepare('INSERT INTO weekly_goals (id, week, progress, target, xp, claimed_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id, week) DO UPDATE SET claimed_at = excluded.claimed_at')
       .run(goal.id, week, goal.progress, goal.target, goal.xp, now());
@@ -163,8 +163,8 @@ export class Game {
 
   equip(id: string, equipped: boolean): void {
     const a = ACHIEVEMENTS.find((x) => x.cosmetic === id);
-    if (!a) throw new Error(`No existe el cosmético ${id}.`);
-    if (!this.unlocked().has(a.id)) throw new Error(`Desbloquea «${a.name}» para usar este premio.`);
+    if (!a) throw new HubError(msg('game.cosmeticUnknown', { id }));
+    if (!this.unlocked().has(a.id)) throw new HubError(msg('game.cosmeticLocked', { achievementId: a.id }));
     this.db.prepare('INSERT INTO cosmetics (id, achievement_id, equipped) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET equipped = excluded.equipped').run(id, a.id, equipped ? 1 : 0);
     this.h.emit({ t: 'game.updated', game: this.view() });
   }

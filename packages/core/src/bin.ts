@@ -27,7 +27,7 @@ const contextHubEntry =
   process.env.HUB_CONTEXT_HUB ?? fileURLToPath(new URL('../../context-hub/dist/context-hub.mjs', import.meta.url));
 
 if (!existsSync(contextHubEntry)) {
-  console.error(`No encuentro el Context Hub en ${contextHubEntry}. Ejecuta: pnpm --filter @hub/context-hub build`);
+  console.error(`Context Hub not found at ${contextHubEntry}. Run: pnpm --filter @hub/context-hub build`);
   process.exit(1);
 }
 
@@ -48,7 +48,7 @@ const snap = workspace.snapshot();
 const models = snap.models.map((m) => m.label);
 const repoList = (snap.repos ?? []).map((r) => r.name).join(', ');
 console.log(
-  `hub core · repos [${repoList || repoPath}] · ws://127.0.0.1:${port} (token en ${process.env.HUB_TOKEN ? 'HUB_TOKEN' : TOKEN_FILE}) · modelos: ${models.join(', ') || 'ninguno'}`,
+  `hub core · repos [${repoList || repoPath}] · ws://127.0.0.1:${port} (token in ${process.env.HUB_TOKEN ? 'HUB_TOKEN' : TOKEN_FILE}) · models: ${models.join(', ') || 'none'}`,
 );
 
 const shutdown = () => {
@@ -69,7 +69,7 @@ if (parentPid > 0) {
     try {
       process.kill(parentPid, 0);
     } catch {
-      console.error('hub core · la app de escritorio ya no existe; cierro.');
+      console.error('hub core · the desktop app is gone; shutting down.');
       shutdown();
     }
   }, 2_000).unref();

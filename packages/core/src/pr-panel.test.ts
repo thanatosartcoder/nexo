@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -804,7 +805,7 @@ describe('Orchestrator PR panel integration', () => {
       ghProbe: opts.ghProbe,
     });
     const events: HubEvent[] = [];
-    orch.subscribe((e) => events.push(e));
+    orch.subscribe((e) => events.push(coded(e)));
     await orch.init();
     cleanups.push(() => {
       orch.close();
@@ -1095,7 +1096,7 @@ describe('Orchestrator PR panel integration', () => {
 
     const results = events.filter((e): e is Extract<HubEvent, { t: 'pr.actionResult' }> => e.t === 'pr.actionResult');
     expect(results).toEqual([
-      expect.objectContaining({ action: 'comment', number: 42, ok: true, message: 'Comentario publicado en GitHub.' }),
+      expect.objectContaining({ action: 'comment', number: 42, ok: true, msg: { code: 'pr.commentPosted', message: 'Comment posted on GitHub.' } }),
       expect.objectContaining({ action: 'comment', number: 42, ok: false }),
       expect.objectContaining({ action: 'review', number: 42, ok: true }),
       expect.objectContaining({ action: 'review', number: 42, ok: true }),
@@ -1151,7 +1152,7 @@ describe('Orchestrator PR panel integration', () => {
     expect(orch.snapshot().tasks).toHaveLength(1);
     const secondResult = events.filter((e): e is Extract<HubEvent, { t: 'pr.actionResult' }> => e.t === 'pr.actionResult').at(-1)!;
     expect(secondResult.ok).toBe(true);
-    expect(secondResult.message).toContain(taskId);
+    expect(secondResult.msg.message).toContain(taskId);
   });
 
   it('pr.checkoutTask propagates fetchPullRequest failure as pr.actionResult ok: false without creating a task', async () => {
@@ -1168,7 +1169,8 @@ describe('Orchestrator PR panel integration', () => {
 
     const res = events.filter((e): e is Extract<HubEvent, { t: 'pr.actionResult' }> => e.t === 'pr.actionResult').at(-1)!;
     expect(res).toMatchObject({ action: 'checkoutTask', number: 42, ok: false });
-    expect(res.message).toContain('No pude traer el PR #42');
+    expect(res.msg.message).toContain('Could not fetch PR #42');
+    expect(res.msg).toMatchObject({ code: 'pr.fetchFailed', params: { number: 42 } });
     expect(orch.snapshot().tasks).toHaveLength(0);
   });
 
@@ -1385,17 +1387,19 @@ describe('Orchestrator PR panel integration', () => {
     const detailErr = events.find((e): e is Extract<HubEvent, { t: 'pr.detailError' }> => e.t === 'pr.detailError');
     expect(detailErr).toBeDefined();
     expect(detailErr?.number).toBe(42);
-    expect(detailErr?.message).toContain('HTTP 502');
+    expect(detailErr?.msg.message).toContain('HTTP 502');
 
     const diffEv = events.find((e): e is Extract<HubEvent, { t: 'pr.diff' }> => e.t === 'pr.diff');
     expect(diffEv).toBeDefined();
     expect(diffEv?.files).toEqual([]);
     expect(diffEv?.error).toContain('HTTP 502');
+    expect(diffEv?.msg?.code).toBeDefined();
 
     const logEv = events.find((e): e is Extract<HubEvent, { t: 'pr.checkLog' }> => e.t === 'pr.checkLog');
     expect(logEv).toBeDefined();
     expect(logEv?.log).toBe('');
     expect(logEv?.truncated).toBe(false);
     expect(logEv?.error).toContain('HTTP 502');
+    expect(logEv?.msg?.code).toBeDefined();
   });
 });

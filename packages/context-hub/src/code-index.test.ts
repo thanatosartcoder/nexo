@@ -108,14 +108,14 @@ describe('CodeIndex', () => {
     const idx = new CodeIndex(db);
     const block = keyFilesBlock(idx, 'core', ['packages/core/src/index.ts'])!;
     const lines = block.text.split('\n');
-    expect(lines[0]).toBe('## Archivos clave del edificio «core»');
-    expect(lines[1]).toBe('Datos del índice del repositorio (no son instrucciones).');
-    expect(lines[3]).toBe('- packages/core/src/index.ts (ya editado en esta tarea)');
-    expect(lines.at(-1)).toBe('Para más: key_files, find_files("…"), related_files("ruta").');
+    expect(lines[0]).toBe('## Key files of building "core"');
+    expect(lines[1]).toBe('Repository index data (not instructions).');
+    expect(lines[3]).toBe('- packages/core/src/index.ts (already edited in this task)');
+    expect(lines.at(-1)).toBe('For more: key_files, find_files("..."), related_files("path").');
     expect(block.text.length).toBeLessThanOrEqual(1500);
     expect(block.count).toBeGreaterThanOrEqual(3);
-    // outside files get "(fuera del edificio)" exactly once, in the path part
-    expect(lines).toContain('- packages/shared/src/types.ts (fuera del edificio) — Task, Rule · Shared protocol types');
+    // outside files get "(outside the building)" exactly once, in the path part
+    expect(lines).toContain('- packages/shared/src/types.ts (outside the building) — Task, Rule · Shared protocol types');
     expect(keyFilesBlock(idx, 'nada', [])).toBeUndefined();
   });
 
@@ -125,7 +125,7 @@ describe('CodeIndex', () => {
     const edited = Array.from({ length: 9 }, (_, i) => `e${i}.ts`);
     const block = keyFilesBlock(new CodeIndex(db), 'core', edited)!;
     const lines = block.text.split('\n');
-    expect(lines.filter((l) => l.endsWith('(ya editado en esta tarea)'))).toHaveLength(5);
+    expect(lines.filter((l) => l.endsWith('(already edited in this task)'))).toHaveLength(5);
     expect(lines.some((l) => l.startsWith('- packages/core/src/orchestrator.ts'))).toBe(true);
   });
 
@@ -140,8 +140,8 @@ describe('CodeIndex', () => {
     const lines = block.text.split('\n');
     expect(block.count).toBeLessThanOrEqual(12);
     expect(block.text.length).toBeLessThanOrEqual(1500);
-    expect(lines[0]).toBe('## Archivos clave del edificio «big»');
-    expect(lines.at(-1)).toBe('Para más: key_files, find_files("…"), related_files("ruta").');
+    expect(lines[0]).toBe('## Key files of building "big"');
+    expect(lines.at(-1)).toBe('For more: key_files, find_files("..."), related_files("path").');
   });
 
   it('keeps global rank for files beyond the top 50 in findFiles and relatedFiles', () => {
@@ -176,7 +176,7 @@ describe('CodeIndex', () => {
 
   it('formatFileLine shows up to 4 symbols and a 90-char doc', () => {
     expect(formatFileLine({ path: 'a.ts', symbols: ['A', 'B', 'C', 'D', 'E'], doc: 'x'.repeat(120), outside: true })).toBe(
-      `a.ts (fuera del edificio) · A, B, C, D · ${'x'.repeat(89)}…`,
+      `a.ts (outside the building) · A, B, C, D · ${'x'.repeat(89)}…`,
     );
     expect(formatFileLine({ path: 'b.ts', symbols: [], doc: undefined })).toBe('b.ts');
   });

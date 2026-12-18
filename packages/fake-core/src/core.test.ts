@@ -30,7 +30,7 @@ describe('FakeCore', () => {
     start();
     core.send({ c: 'dev.simulateQuota', provider: 'claude', pct: 95 });
     const proposed = events.find((e) => e.t === 'switch.proposed');
-    expect(proposed).toMatchObject({ taskId: 't2', to: { provider: 'gemini' } });
+    expect(proposed).toMatchObject({ taskId: 't2', to: { provider: 'gemini' }, reasonMsg: { code: 'quota.switch.sessionAt' } });
 
     vi.advanceTimersByTime(6_000);
     expect(events.some((e) => e.t === 'switch.confirmed')).toBe(true);

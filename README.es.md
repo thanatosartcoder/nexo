@@ -12,9 +12,11 @@
 ![pnpm 11](https://img.shields.io/badge/pnpm-11-f69220)
 ![Tauri 2](https://img.shields.io/badge/tauri-2-24c8db)
 
-![La ciudad del código de Nexo: cada edificio es un módulo del repositorio, con la lista de tareas a la izquierda](docs/images/ciudad.png)
+![La ciudad del código de Nexo: cada edificio es un módulo del repositorio, con la lista de tareas a la izquierda](docs/images/es/ciudad.png)
 
 </div>
+
+> **Idioma:** la app está disponible en español e inglés. Sigue el idioma del sistema y puedes cambiarlo cuando quieras en Ajustes → Idioma.
 
 ## ¿Qué es Nexo?
 
@@ -53,7 +55,7 @@ Nexo analiza el repositorio y dibuja cada módulo como un edificio en 3D: la alt
 - Desglose de lenguajes del repo y de cada edificio, minimapa, buscador y «Seguir agente».
 - **Entrar en un edificio** grande para verlo como una sub-ciudad, y «Organizar con IA» para agrupar módulos.
 
-![La ciudad con agentes trabajando: andamios en los edificios con tareas en curso y el progreso del flujo arriba a la izquierda (orquestador simulado)](docs/images/ciudad-agentes.png)
+![La ciudad con agentes trabajando: andamios en los edificios con tareas en curso y el progreso del flujo arriba a la izquierda (orquestador simulado)](docs/images/es/ciudad-agentes.png)
 
 ### Plano del edificio: Constelación y Planta
 
@@ -65,7 +67,7 @@ Desde la ficha de un edificio, **Plano** muestra sus archivos y cómo se importa
 
 | Constelación | Planta |
 |---|---|
-| ![Plano en estilo Constelación del módulo desktop: archivos como estrellas agrupadas por carpeta y puertas hacia shared, ui, workflows y otros módulos](docs/images/plano-constelacion.png) | ![Plano en estilo Planta del módulo desktop: archivos como salas dentro de las alas src y src-tauri, con puertas a otros módulos en los bordes](docs/images/plano-planta.png) |
+| ![Plano en estilo Constelación del módulo desktop: archivos como estrellas agrupadas por carpeta y puertas hacia shared, ui, workflows y otros módulos](docs/images/es/plano-constelacion.png) | ![Plano en estilo Planta del módulo desktop: archivos como salas dentro de las alas src y src-tauri, con puertas a otros módulos en los bordes](docs/images/es/plano-planta.png) |
 
 El mismo índice da a los agentes los **archivos clave** del edificio al empezar una tarea y tres herramientas MCP (`key_files`, `find_files`, `related_files`) para no explorar el repo a ciegas. En Ajustes → Grafo de código puedes medir si eso reduce la exploración.
 
@@ -78,7 +80,7 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 - Fusionar o descartar el worktree; un agente puede resolver los conflictos de fusión.
 - Pantalla de **Worktrees** para abrir, limpiar los huérfanos y ver su estado.
 
-![Kanban de tareas con columnas Por hacer, En curso, Revisión y Hecho](docs/images/kanban.png)
+![Kanban de tareas con columnas Por hacer, En curso, Revisión y Hecho](docs/images/es/kanban.png)
 
 ### Router por cuota y «Pasar la posta»
 
@@ -90,13 +92,13 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 
 | Aviso de cambio de suscripción | Tabla de asignación |
 |---|---|
-| ![Aviso de cambio: Claude Sonnet al 95 % de la sesión, la tarea pasará a Gemini 4 Neon y el contexto viaja por el Context Hub (orquestador simulado)](docs/images/cambio-de-suscripcion.png) | ![Tabla de asignación del router: modelo de Claude y de Gemini para cada nivel de tarea](docs/images/router.png) |
+| ![Aviso de cambio: Claude Sonnet al 95 % de la sesión, la tarea pasará a Gemini 4 Neon y el contexto viaja por el Context Hub (orquestador simulado)](docs/images/es/cambio-de-suscripcion.png) | ![Tabla de asignación del router: modelo de Claude y de Gemini para cada nivel de tarea](docs/images/es/router.png) |
 
 ### Cuotas y uso
 
 Porcentaje usado de cada ventana, cuándo se reinicia y si llegas con el ritmo actual; informe semanal con lo que habría costado por API, éxito al primer intento y desperdicio; comparativa de calidad y costo por modelo y rol. Con el icono de la **barra de menús** ves las cuotas sin abrir la ventana.
 
-![Pantalla de Cuotas y uso con las ventanas de 5 horas y 7 días de Gemini y Claude (orquestador simulado)](docs/images/cuotas.png)
+![Pantalla de Cuotas y uso con las ventanas de 5 horas y 7 días de Gemini y Claude (orquestador simulado)](docs/images/es/cuotas.png)
 
 La cuota de Claude se lee de la barra de estado de Claude Code, sin gastar tokens (ADR-0011). Doctor la instala en un clic; a mano necesita `jq`:
 
@@ -121,7 +123,7 @@ Los flujos encadenan agentes con roles (Planner, Implementer, Reviewer, Tester, 
 
 | Editor de flujos | Canvas de agentes |
 |---|---|
-| ![Editor del flujo «Feature completa»: pasos con rol, modelo, respaldo y herramientas MCP, y a la derecha disparador y presupuesto](docs/images/flujos.png) | ![Canvas con los nodos Planner, Implementer, Reviewer y Tester conectados al Context Hub y la línea de tiempo de tokens](docs/images/canvas.png) |
+| ![Editor del flujo «Feature completa»: pasos con rol, modelo, respaldo y herramientas MCP, y a la derecha disparador y presupuesto](docs/images/es/flujos.png) | ![Canvas con los nodos Planner, Implementer, Reviewer y Tester conectados al Context Hub y la línea de tiempo de tokens](docs/images/es/canvas.png) |
 
 ### Context Hub: memoria, prompts y reglas
 
@@ -132,7 +134,7 @@ Un servidor MCP local que Nexo conecta a cada agente, con 11 herramientas (`get_
 - **Prompts** reutilizables con variables (`{{tarea}}`, `{{rama}}`, `{{archivos}}`…) que se invocan con `/` al escribir una tarea o desde un paso de flujo.
 - **Reglas** (estilo, seguridad, verificación) que se aplican solas por alcance y rol, o se vinculan a prompts, flujos y tareas.
 
-![Context Hub en la pestaña Prompts: el prompt «Corregir bug» con sus reglas vinculadas y variables detectadas](docs/images/context-hub-prompts.png)
+![Context Hub en la pestaña Prompts: el prompt «Corregir bug» con sus reglas vinculadas y variables detectadas](docs/images/es/context-hub-prompts.png)
 
 ### Y además
 
@@ -144,9 +146,9 @@ Un servidor MCP local que Nexo conecta a cada agente, con 11 herramientas (`get_
 - **Doctor**: comprueba CLIs, sesión, statusline, SQLite y worktrees, y repara en un clic.
 - **Logros**: la XP premia la eficiencia (flujos terminados, tareas bajo presupuesto, revisiones cruzadas), nunca gastar tokens. Desbloquea estatuas, parques y otros adornos para la ciudad.
 
-![Pantalla de Logros con el nivel, los objetivos de la semana y los logros por desbloquear](docs/images/logros.png)
+![Pantalla de Logros con el nivel, los objetivos de la semana y los logros por desbloquear](docs/images/es/logros.png)
 
-> Las capturas se hicieron con el propio código de Nexo como proyecto de ejemplo. Las marcadas como «orquestador simulado» usan los datos de demostración que trae la UI cuando no hay un orquestador conectado (proyecto ficticio `reservas-app`).
+> Las capturas se hicieron con el propio código de Nexo como proyecto de ejemplo. Las marcadas como «orquestador simulado» usan los datos de demostración que trae la UI cuando no hay un orquestador conectado (proyecto ficticio `reservas-app`). Las capturas de la interfaz en inglés están en el [README en inglés](README.md).
 
 ## Requisitos
 
@@ -280,7 +282,7 @@ Conexiones a internet: la descarga del modelo de embeddings la primera vez (Hugg
 
 ## Estado
 
-Las fases 0 a 17b están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio.
+Las fases 0 a 18 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, e interfaz en inglés.
 
 La lista completa, con lo que se verificó en cada fase, está en **[docs/ESTADO.md](docs/ESTADO.md)**.
 
@@ -290,7 +292,7 @@ Las contribuciones son bienvenidas. Lee **[CONTRIBUTING.md](CONTRIBUTING.md)** a
 
 - `main` está protegida: no se puede hacer `push` directo; todo entra por **pull request**.
 - Ramas `feat/…`, `fix/…`, `docs/…`; commits en inglés con *conventional commits*, firmados con `git commit -s`.
-- Código, commits y documentación en inglés; la interfaz está hoy en español.
+- Código, commits y documentación en inglés; los textos de la interfaz viven en los diccionarios de `apps/desktop/src/i18n/` (español e inglés) y `pnpm check:i18n` no debe encontrar textos sin traducir.
 - `pnpm test && pnpm typecheck` en verde y el [checklist de rendimiento](docs/PERFORMANCE.md) revisado.
 
 ## Licencia

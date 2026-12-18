@@ -16,22 +16,38 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { DoctorCheck, DoctorFixAction } from '@hub/shared';
+import { describeMsg, useT, type MessageKey } from '../i18n';
 import { inTauri } from '../state/core';
 import { useHub } from '../state/store';
 import { Pill, cx } from './primitives';
 
-const CATEGORY_LABELS: Record<DoctorCheck['category'], string> = {
-  cli: 'CLIs y autenticación',
-  quota: 'Cuotas y telemetría local',
-  storage: 'Almacenamiento y SQLite',
-  git: 'Git y worktrees',
+const CATEGORY_LABELS: Record<DoctorCheck['category'], MessageKey> = {
+  cli: 'doctor.categories.cli',
+  quota: 'doctor.categories.quota',
+  storage: 'doctor.categories.storage',
+  git: 'doctor.categories.git',
+};
+
+/** Titles of the fixed checks; CLI checks carry their own proper name. */
+const TITLE_KEYS: Record<string, MessageKey> = {
+  git: 'doctor.git.title',
+  claudeQuotaMonitor: 'doctor.claudeQuotaMonitor.title',
+  folderPermissions: 'doctor.folderPermissions.title',
+  sqlite: 'doctor.sqlite.title',
+  repoWorktrees: 'doctor.repoWorktrees.title',
+};
+
+const FIX_KEYS: Record<DoctorFixAction, MessageKey> = {
+  'install-statusline': 'doctor.fix.installStatusline',
+  'clean-orphans': 'doctor.fix.cleanOrphans',
+  'refresh-cli': 'doctor.fix.refreshCli',
 };
 
 const CATEGORY_ORDER: DoctorCheck['category'][] = ['cli', 'quota', 'storage', 'git'];
 
-function formatShortcutBadge(raw?: string): string {
+function formatShortcutBadge(raw: string | undefined, off: string): string {
   const s = raw === undefined ? 'CommandOrControl+Alt+N' : raw;
-  if (!s) return 'Desactivado';
+  if (!s) return off;
   return s
     .replace(/CommandOrControl/gi, '⌘')
     .replace(/Shift/gi, '⇧')
@@ -45,6 +61,7 @@ function formatShortcutBadge(raw?: string): string {
  * Uses solid surface without backdrop-blur to avoid WKWebView flicker over the 3D map.
  */
 export function DoctorModal() {
+  const t = useT();
   const open = useHub((s) => s.doctorOpen);
   const tab = useHub((s) => s.doctorTab);
   const report = useHub((s) => s.doctorReport);
@@ -92,7 +109,6 @@ export function DoctorModal() {
     const checks = report?.checks ?? [];
     return CATEGORY_ORDER.map((cat) => ({
       category: cat,
-      label: CATEGORY_LABELS[cat],
       items: checks.filter((c) => c.category === cat),
     })).filter((g) => g.items.length > 0);
   }, [report]);
@@ -112,7 +128,7 @@ export function DoctorModal() {
 
   // Live onboarding completion state
   const aiReady = useMemo(
-    () => cliTools.some((t) => (t.id === 'claude-code' || t.id === 'antigravity' || t.id === 'opencode') && t.installed && t.authenticated !== false),
+    () => cliTools.some((c) => (c.id === 'claude-code' || c.id === 'antigravity' || c.id === 'opencode') && c.installed && c.authenticated !== false),
     [cliTools],
   );
   const statusLineCheck = useMemo(() => report?.checks.find((c) => c.id === 'quota:statusline'), [report]);
@@ -126,7 +142,7 @@ export function DoctorModal() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Nexo Doctor y guía de inicio"
+      aria-label={t('doctor.aria')}
       onMouseDown={(e) => e.target === e.currentTarget && closeDoctor()}
       className="fixed inset-0 z-50 flex items-center justify-center bg-bg-deep/75 p-4"
     >
@@ -138,12 +154,12 @@ export function DoctorModal() {
             </span>
             <div>
               <h2 className="text-[16px] font-medium text-text">
-                {activeTab === 'doctor' ? 'Nexo Doctor' : 'Puesta a punto rápida'}
+                {activeTab === 'doctor' ? t('doctor.title') : t('doctor.guideTitle')}
               </h2>
               <p className="text-xs text-text-muted">
                 {activeTab === 'doctor'
-                  ? 'Diagnóstico de CLIs, cuotas de Claude, SQLite y worktrees en 1 clic.'
-                  : 'Deja tu entorno listo en menos de un minuto.'}
+                  ? t('doctor.subtitle')
+                  : t('doctor.guideSubtitle')}
               </p>
             </div>
           </div>
@@ -158,7 +174,7 @@ export function DoctorModal() {
                   activeTab === 'doctor' ? 'bg-cta text-cta-text font-medium' : 'text-text-muted hover:text-text',
                 )}
               >
-                Doctor
+                {t('doctor.tabDoctor')}
               </button>
               <button
                 type="button"
@@ -168,13 +184,13 @@ export function DoctorModal() {
                   activeTab === 'onboarding' ? 'bg-cta text-cta-text font-medium' : 'text-text-muted hover:text-text',
                 )}
               >
-                Guía
+                {t('doctor.tabGuide')}
               </button>
             </div>
             <button
               type="button"
               onClick={closeDoctor}
-              aria-label="Cerrar diagnóstico"
+              aria-label={t('doctor.closeAria')}
               className="grid h-8 w-8 place-items-center rounded-full text-text-muted transition-colors hover:bg-glass-hover hover:text-text"
             >
               <X size={16} />
@@ -186,7 +202,7 @@ export function DoctorModal() {
           {activeTab === 'doctor' ? (
             mode !== 'live' ? (
               <p className="py-8 text-center text-sm text-text-muted">
-                Doctor solo está disponible cuando Nexo está conectado al orquestador local.
+                {t('doctor.offline')}
               </p>
             ) : (
               <div className="space-y-4">
@@ -195,38 +211,38 @@ export function DoctorModal() {
                     {report ? (
                       <>
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-gemini/40 px-2.5 py-0.5 text-gemini">
-                          <CheckCircle2 size={12} /> {report.summary.ok} OK
+                          <CheckCircle2 size={12} /> {t('doctor.okCount', { n: report.summary.ok })}
                         </span>
                         {report.summary.warn > 0 && (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 px-2.5 py-0.5 text-warning">
-                            <AlertTriangle size={12} /> {report.summary.warn} {report.summary.warn === 1 ? 'aviso' : 'avisos'}
+                            <AlertTriangle size={12} /> {t('doctor.warnings', { n: report.summary.warn })}
                           </span>
                         )}
                         {report.summary.error > 0 && (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 px-2.5 py-0.5 text-danger">
-                            <XCircle size={12} /> {report.summary.error} {report.summary.error === 1 ? 'error' : 'errores'}
+                            <XCircle size={12} /> {t('doctor.errors', { n: report.summary.error })}
                           </span>
                         )}
                       </>
                     ) : (
-                      <span className="text-text-muted">Analizando entorno local…</span>
+                      <span className="text-text-muted">{t('doctor.analyzing')}</span>
                     )}
                   </div>
                   <Pill className="h-8 text-xs" disabled={loading} onClick={runDoctor}>
                     <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-                    {loading ? 'Comprobando…' : 'Volver a comprobar'}
+                    {loading ? t('doctor.rechecking') : t('doctor.recheck')}
                   </Pill>
                 </div>
 
                 {loading && !report ? (
                   <div className="flex items-center justify-center gap-2 py-12 text-sm text-text-muted">
                     <Loader2 size={16} className="animate-spin" />
-                    Revisando CLIs, statusLine, SQLite y worktrees…
+                    {t('doctor.reviewing')}
                   </div>
                 ) : (
                   grouped.map((group) => (
                     <section key={group.category} className="rounded-[16px] border border-line bg-surface/60 p-3.5">
-                      <h3 className="label-mono mb-2 px-1">{group.label}</h3>
+                      <h3 className="label-mono mb-2 px-1">{t(CATEGORY_LABELS[group.category])}</h3>
                       <ul className="divide-y divide-line">
                         {group.items.map((check) => {
                           const Icon =
@@ -242,13 +258,21 @@ export function DoctorModal() {
                                 ? 'text-warning'
                                 : 'text-danger';
                           const isFixingThis = fixing === check.id && loading;
+                          const titleKey = TITLE_KEYS[check.code];
+                          const title = check.name ?? (titleKey ? t(titleKey) : (check.title ?? check.code));
+                          const detail = describeMsg(check.detailMsg, check.detail ?? '');
+                          const fixLabel = check.fixAction
+                            ? FIX_KEYS[check.fixAction]
+                              ? t(FIX_KEYS[check.fixAction], check.fixParams)
+                              : (check.fixLabel ?? '')
+                            : '';
                           return (
                             <li key={check.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1">
                               <div className="flex min-w-0 flex-1 items-start gap-2.5">
                                 <Icon size={16} className={cx('mt-0.5 shrink-0', iconColor)} />
                                 <div className="min-w-0">
-                                  <p className="text-[13.5px] font-medium text-text">{check.title}</p>
-                                  <p className="mt-0.5 text-xs text-text-muted">{check.detail}</p>
+                                  <p className="text-[13.5px] font-medium text-text">{title}</p>
+                                  <p className="mt-0.5 text-xs text-text-muted">{check.version ? t('doctor.versionDetail', { version: check.version, detail }) : detail}</p>
                                   {check.command && (
                                     <button
                                       type="button"
@@ -275,7 +299,7 @@ export function DoctorModal() {
                                   onClick={() => triggerFix(check.fixAction!, check.id)}
                                 >
                                   {isFixingThis ? <Loader2 size={12} className="animate-spin" /> : <Wrench size={12} />}
-                                  {check.fixLabel ?? 'Reparar'}
+                                  {fixLabel}
                                 </Pill>
                               )}
                             </li>
@@ -292,18 +316,18 @@ export function DoctorModal() {
               <OnboardingStep
                 done={aiReady}
                 step={1}
-                title="Conecta al menos un CLI de IA (Claude, Antigravity u OpenCode)"
-                description="Nexo ejecuta tus suscripciones oficiales locales sin tocar tokens OAuth."
-                actionLabel={aiReady ? 'Ver estado' : 'Revisar en Doctor'}
+                title={t('doctor.step1.title')}
+                description={t('doctor.step1.description')}
+                actionLabel={aiReady ? t('doctor.step1.viewStatus') : t('doctor.step1.review')}
                 onAction={() => setActiveTab('doctor')}
               />
 
               <OnboardingStep
                 done={statusLineOk}
                 step={2}
-                title="Activa el monitor de cuota de Claude (statusLine)"
-                description="Permite ver en tiempo real tus ventanas de 5 h y 7 d sin gastar tokens extra."
-                actionLabel={statusLineCheck?.fixAction ? 'Instalar en 1 clic' : 'Comprobar en Doctor'}
+                title={t('doctor.step2.title')}
+                description={t('doctor.step2.description')}
+                actionLabel={statusLineCheck?.fixAction ? t('doctor.step2.install') : t('doctor.step2.check')}
                 onAction={() => {
                   if (statusLineCheck?.fixAction) {
                     setActiveTab('doctor');
@@ -318,9 +342,9 @@ export function DoctorModal() {
               <OnboardingStep
                 done={shortcutActive}
                 step={3}
-                title={`Captura tareas desde cualquier app con ${formatShortcutBadge(quickShortcut)}`}
-                description="Abre la mini-ventana flotante desde tu editor o navegador para crear tareas al vuelo."
-                actionLabel={inTauri() ? 'Probar captura rápida' : 'Configurar en Ajustes'}
+                title={t('doctor.step3.title', { shortcut: formatShortcutBadge(quickShortcut, t('doctor.shortcutOff')) })}
+                description={t('doctor.step3.description')}
+                actionLabel={inTauri() ? t('doctor.step3.tryIt') : t('doctor.step3.configure')}
                 onAction={() => {
                   if (inTauri()) {
                     void invoke('quick_capture_open').catch(() => undefined);
@@ -334,9 +358,9 @@ export function DoctorModal() {
               <OnboardingStep
                 done={hasTasksOrFlows}
                 step={4}
-                title="Crea tu primera tarea o genera un flujo desde CLAUDE.md"
-                description="Pega un enlace de Jira / GitHub Issues o deja que Nexo proponga un flujo a medida de tu repo."
-                actionLabel="Generar flujo desde CLAUDE.md"
+                title={t('doctor.step4.title')}
+                description={t('doctor.step4.description')}
+                actionLabel={t('doctor.step4.action')}
                 onAction={() => {
                   closeDoctor();
                   setSection('workflows');
@@ -350,7 +374,7 @@ export function DoctorModal() {
               <div className="flex items-center justify-between rounded-[14px] border border-line bg-surface px-4 py-3 text-xs text-text-muted">
                 <span className="flex items-center gap-2">
                   <Sparkles size={14} className="text-cta" />
-                  Puedes abrir esta guía o Doctor en cualquier momento con ⌘K o desde los puntos de CLI abajo a la izquierda.
+                  {t('doctor.guideHint')}
                 </span>
               </div>
             </div>
@@ -360,7 +384,7 @@ export function DoctorModal() {
         <footer className="flex items-center justify-between border-t border-line px-5 py-3 text-xs text-text-muted">
           <span className="truncate font-mono text-[11px]">{report?.repoPath ?? ''}</span>
           <Pill className="h-8 text-xs" onClick={closeDoctor}>
-            Cerrar
+            {t('common.close')}
           </Pill>
         </footer>
       </div>
@@ -387,6 +411,7 @@ function OnboardingStep({
     <div
       className={cx(
         'flex flex-wrap items-center justify-between gap-3 rounded-[16px] border p-4 transition-colors',
+        // i18n-ignore scanner false positive: class names, no text
         done ? 'border-gemini/30 bg-surface/50' : 'border-line bg-surface',
       )}
     >
@@ -394,6 +419,7 @@ function OnboardingStep({
         <span
           className={cx(
             'grid h-7 w-7 shrink-0 place-items-center rounded-full font-mono text-xs font-medium',
+            // i18n-ignore scanner false positive: class names, no text
             done ? 'bg-gemini/20 text-gemini' : 'border border-line-strong text-text-2',
           )}
         >

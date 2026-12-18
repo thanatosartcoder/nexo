@@ -18,15 +18,17 @@ import { color, providerColor } from '@hub/ui';
 import { Glass, Pill, Toggle, cx } from '../components/primitives';
 import { useHub } from '../state/store';
 import { hueOf } from './hue';
+import { moduleLabel } from '../city/moduleLabel';
+import { fmt, useT, type MessageKey } from '../i18n';
 
 const Constellation = lazy(() => import('./Constellation').then((m) => ({ default: m.Constellation })));
 /** The floor style draws only the top rooms (the core sends up to 3000 for the constellation, §8.13). */
 const FLOOR_ROOMS = 150;
 const OVERVIEW_ROOMS = 600;
 const STYLES = [
-  ['constellation', 'Constelación'],
-  ['floor', 'Planta'],
-] as const;
+  ['constellation', 'plan.styleConstellation'],
+  ['floor', 'plan.styleFloor'],
+] as const satisfies readonly (readonly [string, MessageKey])[];
 
 type RoomState = 'idle' | 'focus' | 'out' | 'in' | 'dim';
 type RoomData = {
@@ -110,17 +112,15 @@ function baseName(p: string): string {
 
 function ago(iso?: string): string {
   if (!iso) return '—';
-  const m = Math.round((Date.now() - Date.parse(iso)) / 60_000);
-  if (m < 1) return 'hace un momento';
-  if (m < 60) return `hace ${m} min`;
-  const h = Math.round(m / 60);
-  return h < 24 ? `hace ${h} h` : `hace ${Math.round(h / 24)} d`;
+  return fmt.relative(iso);
 }
 
 const RoomNode = memo(function RoomNode({ id, data }: NodeProps<Node<RoomData>>) {
   const { room, w, h, state, delivered, edited, offPlan, hue, landmark, enter, pulse } = data;
+  const t = useT();
   const hover = useContext(HoverCtx);
   const role = useSyncExternalStore(hover.subscribe, () => hover.roleOf(id));
+  // i18n-ignore scanner false positive: comparison, no text
   const far = useViewportStore((s) => s.transform[2] < FAR_ZOOM);
   const heat = Math.round(Math.pow(room.rank, 1.2) * 46);
   const lit = state === 'idle' && role === 'near';
@@ -165,7 +165,7 @@ const RoomNode = memo(function RoomNode({ id, data }: NodeProps<Node<RoomData>>)
         {room.isEntry && <LogIn size={11} className="shrink-0 text-blueprint" />}
         {edited && <Construction size={11} className="shrink-0 text-warn" />}
         {showLabel && <span className="truncate">{baseName(room.path)}</span>}
-        {offPlan && <span className="ml-auto shrink-0 text-[9.5px] text-warn">fuera del plano</span>}
+        {offPlan && <span className="ml-auto shrink-0 text-[9.5px] text-warn">{t('plan.offPlan')}</span>}
       </div>
     </div>
   );
@@ -177,13 +177,14 @@ const DOOR_H = 34;
 
 const DoorNode = memo(function DoorNode({ data }: NodeProps<Node<DoorData>>) {
   const { door, side, hue } = data;
+  const t = useT();
   const [over, setOver] = useState(false);
   const Arrow = DOOR_ARROW[side];
   return (
     <div
       onMouseEnter={() => setOver(true)}
       onMouseLeave={() => setOver(false)}
-      title={`Ir a ${door.module}${door.links?.length ? ` · ${door.links.length} ${door.links.length === 1 ? 'archivo conectado' : 'archivos conectados'}` : ''}`}
+      title={door.links?.length ? t('plan.goToLinked', { module: moduleLabel(door.module, t), n: door.links.length }) : t('plan.goTo', { module: moduleLabel(door.module, t) })}
       style={{
         height: DOOR_H,
         minWidth: DOOR_W,
@@ -201,9 +202,9 @@ const DoorNode = memo(function DoorNode({ data }: NodeProps<Node<DoorData>>) {
     >
       <Handle type="target" position={Position.Top} style={CENTER} isConnectable={false} />
       <Arrow size={14} className="shrink-0" />
-      <span className="font-medium">{door.module}</span>
+      <span className="font-medium">{moduleLabel(door.module, t)}</span>
       <span className="text-text-muted">· {door.out + door.in}</span>
-      {door.edits ? <span className="text-warn">· {door.edits} obras</span> : null}
+      {door.edits ? <span className="text-warn">{t('plan.doorEdits', { n: door.edits })}</span> : null}
     </div>
   );
 });
@@ -225,6 +226,7 @@ const nodeTypes = { room: RoomNode, door: DoorNode, wing: WingNode };
 
 /** Building plan (Fase 17b): the building seen from inside — rooms, wings, corridors and doors. */
 export function BuildingPlan() {
+  const t = useT();
   const plan = useHub((s) => s.plan);
   const planModule = useHub((s) => s.planModule);
   const planError = useHub((s) => s.planError);
@@ -444,12 +446,12 @@ export function BuildingPlan() {
   const navHeader = (
     <Glass className="absolute left-5 top-5 z-20 flex items-center gap-2 p-2">
       {history.length > 0 && (
-        <button type="button" aria-label="Volver" onClick={backPlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
+        <button type="button" aria-label={t('plan.back')} onClick={backPlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
           <ArrowLeft size={14} />
         </button>
       )}
       <span className="px-1 text-[12px] text-text-muted">{planModule}</span>
-      <button type="button" aria-label="Volver a la ciudad" title="Volver a la ciudad" onClick={closePlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
+      <button type="button" aria-label={t('plan.backToCity')} title={t('plan.backToCity')} onClick={closePlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
         <X size={14} />
       </button>
     </Glass>
@@ -460,9 +462,9 @@ export function BuildingPlan() {
       <div className="relative grid h-full place-items-center text-center text-[13px] text-text-muted">
         {navHeader}
         <div className="flex flex-col items-center gap-3">
-          <p>No se pudo dibujar el plano.</p>
+          <p>{t('plan.drawFailed')}</p>
           <Pill onClick={refetch}>
-            <RotateCcw size={13} /> Reintentar
+            <RotateCcw size={13} /> {t('common.retry')}
           </Pill>
         </div>
       </div>
@@ -472,7 +474,7 @@ export function BuildingPlan() {
     return (
       <div className="relative grid h-full place-items-center text-[13px] text-text-muted">
         {navHeader}
-        Dibujando el plano…
+        {t('plan.drawing')}
       </div>
     );
   }
@@ -481,10 +483,10 @@ export function BuildingPlan() {
       <div className="relative grid h-full place-items-center text-center text-[13px] text-text-muted">
         {navHeader}
         <div className="flex flex-col items-center gap-3">
-          <p>{indexState === 'indexing' ? 'Dibujando el plano…' : `Este edificio aún no tiene plano.`}</p>
+          <p>{indexState === 'indexing' ? t('plan.drawing') : t('plan.noPlan')}</p>
           {indexState !== 'indexing' && (
             <Pill onClick={() => send({ c: 'codeGraph.reindex' })}>
-              <RotateCcw size={13} /> Reindexar
+              <RotateCcw size={13} /> {t('plan.reindex')}
             </Pill>
           )}
         </div>
@@ -553,32 +555,32 @@ export function BuildingPlan() {
       <Glass className="absolute left-5 top-5 z-20 flex w-[300px] flex-col gap-2 p-3">
         <div className="flex items-center gap-2">
           {history.length > 0 && (
-            <button type="button" aria-label="Volver" onClick={backPlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
+            <button type="button" aria-label={t('plan.back')} onClick={backPlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
               <ArrowLeft size={14} />
             </button>
           )}
           <div className="min-w-0 flex-1">
-            <p className="label-mono">Plano</p>
+            <p className="label-mono">{t('plan.title')}</p>
             <h3 className="truncate text-[15px] text-blueprint" style={{ borderLeft: `3px solid ${buildingColor}`, paddingLeft: 6 }}>
-              {plan.module}
+              {moduleLabel(plan.module, t)}
             </h3>
           </div>
-          <button type="button" aria-label="Volver a la ciudad" onClick={closePlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
+          <button type="button" aria-label={t('plan.backToCity')} onClick={closePlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
             <X size={14} />
           </button>
         </div>
         <p className="text-[11px] text-text-muted">
-          {rooms.length} salas · {corridors.length} pasillos · indexado {ago(plan.indexedAt)}
+          {t('plan.summary', { rooms: rooms.length, corridors: corridors.length, ago: ago(plan.indexedAt) })}
         </p>
         {plan.totalFiles > shownRooms && (
           <p className="text-[11px] text-warn">
-            Mostrando las {shownRooms} salas más importantes de {plan.totalFiles}.
+            {t('plan.showing', { shown: shownRooms, total: plan.totalFiles })}
           </p>
         )}
         {!floor && rooms.length > OVERVIEW_ROOMS && (
-          <p className="text-[11px] text-text-muted">Vista general: {OVERVIEW_ROOMS} salas. Acerca el zoom para ver el resto.</p>
+          <p className="text-[11px] text-text-muted">{t('plan.overview', { n: OVERVIEW_ROOMS })}</p>
         )}
-        <div role="radiogroup" aria-label="Estilo del plano" className="flex h-8 items-center gap-0.5 rounded-full border border-line p-0.5">
+        <div role="radiogroup" aria-label={t('plan.styleLabel')} className="flex h-8 items-center gap-0.5 rounded-full border border-line p-0.5">
           {STYLES.map(([id, label]) => (
             <button
               key={id}
@@ -593,7 +595,7 @@ export function BuildingPlan() {
                 boxShadow: style === id ? 'inset 0 0 0 1px var(--color-line-strong)' : 'none',
               }}
             >
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -603,21 +605,21 @@ export function BuildingPlan() {
             ref={searchRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar sala o símbolo ( / )"
-            aria-label="Buscar en el plano"
+            placeholder={t('plan.searchPlaceholder')}
+            aria-label={t('plan.searchLabel')}
             className="min-w-0 flex-1 bg-transparent text-[12px] text-text outline-none"
           />
         </label>
-        <Toggle checked={showTests} label="Mostrar tests" onChange={setShowTests} />
+        <Toggle checked={showTests} label={t('plan.showTests')} onChange={setShowTests} />
       </Glass>
 
       {task && (
         <div className="absolute left-1/2 top-5 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-cta bg-panel-solid px-3.5 py-1.5 text-[12px] text-text">
-          <span className="max-w-[240px] truncate">Tarea: «{task.title}»</span>
+          <span className="max-w-[240px] truncate">{t('plan.taskLabel', { title: task.title })}</span>
           <span className="text-text-muted">
-            · {task.delivered ? `${deliveredHere} archivos en el plano` : 'sin datos del plano entregado'} · {task.edited.length} obras
+            · {task.delivered ? t('plan.taskDelivered', { n: deliveredHere }) : t('plan.taskNoData')} · {t('plan.taskEdits', { n: task.edited.length })}
           </span>
-          <button type="button" aria-label="Quitar resaltado de la tarea" onClick={clearPlanTask} className="rounded-full p-0.5 text-text-muted hover:bg-glass-hover hover:text-text">
+          <button type="button" aria-label={t('plan.clearTask')} onClick={clearPlanTask} className="rounded-full p-0.5 text-text-muted hover:bg-glass-hover hover:text-text">
             <X size={13} />
           </button>
         </div>
@@ -626,19 +628,19 @@ export function BuildingPlan() {
       {selectedRoom && (
         <Glass className="absolute bottom-5 right-5 top-5 z-20 flex w-[310px] flex-col gap-3 overflow-y-auto p-4">
           <div>
-            <p className="label-mono">Sala</p>
+            <p className="label-mono">{t('plan.room')}</p>
             <h3 className="mt-0.5 break-all text-[13px] text-text">{selectedRoom.path}</h3>
           </div>
           {selectedRoom.symbols.length > 0 && <p className="text-[12px] text-text-muted">{selectedRoom.symbols.join(', ')}</p>}
           {selectedRoom.doc && <p className="text-[12px] text-text">{selectedRoom.doc}</p>}
           {(
             [
-              ['Importa', [...neighbors.out]],
-              ['Lo importan', [...neighbors.inn]],
+              ['plan.imports', [...neighbors.out]],
+              ['plan.importedBy', [...neighbors.inn]],
             ] as const
           ).map(([label, list]) => (
             <div key={label}>
-              <p className="label-mono">{label}</p>
+              <p className="label-mono">{t(label)}</p>
               {list.length ? (
                 <ul className="mt-1 flex flex-col">
                   {list.map((p) => (
@@ -656,15 +658,15 @@ export function BuildingPlan() {
           ))}
           <div className="mt-auto flex flex-col gap-2">
             <Pill onClick={() => void navigator.clipboard?.writeText(selectedRoom.path)}>
-              <Copy size={13} /> Copiar ruta
+              <Copy size={13} /> {t('plan.copyPath')}
             </Pill>
             <Pill
               onClick={() => {
-                send({ c: 'task.create', title: `Revisar ${baseName(selectedRoom.path)}`, description: `Archivo: ${selectedRoom.path}`, module: plan.module });
+                send({ c: 'task.create', title: t('plan.reviewTitle', { name: baseName(selectedRoom.path) }), description: t('plan.fileDesc', { path: selectedRoom.path }), module: plan.module });
                 setCreated(true);
               }}
             >
-              <Plus size={13} /> {created ? 'Tarea creada' : 'Nueva tarea sobre este archivo'}
+              <Plus size={13} /> {created ? t('plan.taskCreated') : t('plan.newTaskOnFile')}
             </Pill>
           </div>
         </Glass>

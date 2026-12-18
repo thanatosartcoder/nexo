@@ -1,4 +1,4 @@
-import type { AssignmentRow, AssignmentTable, ModelRef, Provider } from '@hub/shared';
+import { msg, type AssignmentRow, type AssignmentTable, type ModelRef, type Msg, type Provider } from '@hub/shared';
 
 export type { AssignmentRow, AssignmentTable };
 import type { Projection } from './projection';
@@ -55,7 +55,8 @@ export interface CandidateState {
 export interface Scored {
   model: ModelRef;
   score: number;
-  discarded?: string;
+  /** Why the candidate was dropped (`router.discard.*`). */
+  discarded?: Msg;
 }
 
 export const DEFAULT_DEFAULT_BONUS = 0.15;
@@ -95,10 +96,10 @@ export function select(input: SelectInput): { chosen?: ModelRef; ranked: Scored[
   const limit = input.switchAtPct ?? 95;
   const ranked: Scored[] = input.candidates.map((c) => {
     const base = { model: c.model };
-    if (input.exclude?.includes(c.model.provider)) return { ...base, score: -Infinity, discarded: 'proveedor excluido' };
-    if ((c.used5h ?? 0) >= limit) return { ...base, score: -Infinity, discarded: `sesión al ${Math.round(c.used5h!)} %` };
-    if ((c.used7d ?? 0) >= 100) return { ...base, score: -Infinity, discarded: 'semana agotada' };
-    if (c.projection && !c.projection.taskFits) return { ...base, score: -Infinity, discarded: 'la cuota no alcanza para la tarea' };
+    if (input.exclude?.includes(c.model.provider)) return { ...base, score: -Infinity, discarded: msg('router.discard.excluded') };
+    if ((c.used5h ?? 0) >= limit) return { ...base, score: -Infinity, discarded: msg('router.discard.session', { pct: Math.round(c.used5h!) }) };
+    if ((c.used7d ?? 0) >= 100) return { ...base, score: -Infinity, discarded: msg('router.discard.weekly') };
+    if (c.projection && !c.projection.taskFits) return { ...base, score: -Infinity, discarded: msg('router.discard.noRoom') };
     const score =
       qualityFor(c.model.model, input.level) +
       (c.model.model === input.defaultModel ? DEFAULT_DEFAULT_BONUS : 0) -

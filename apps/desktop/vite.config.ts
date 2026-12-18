@@ -49,6 +49,7 @@ export default defineConfig({
             { name: 'vendor-three', test: /[\\/]node_modules[\\/](three|@react-three|postprocessing|n8ao|three-stdlib|maath|troika)/ },
             { name: 'vendor-flow', test: /[\\/]node_modules[\\/](@xyflow|d3-)/ },
             { name: 'vendor-xterm', test: /[\\/]node_modules[\\/]@xterm/ },
+            { name: 'vendor-zod', test: /[\\/]node_modules[\\/]zod/ },
             { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler|zustand|lucide-react)/ },
           ],
         },

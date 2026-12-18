@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { describe, expect, it } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
@@ -33,7 +34,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter;
     adapters: [opts.claude ?? fakeAdapter('claude', CLAUDE, QUICK), opts.gemini ?? fakeAdapter('gemini', GEMINI, HANG)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events };
@@ -57,7 +58,8 @@ describe('Orchestrator (Fase 2) · router', () => {
     expect(docs.model.provider).toBe('gemini');
     const hard = orch.createTask('Migrar la autenticación de pagos a JWT');
     expect(hard.level).toBe(5);
-    expect(hard.reasons).toContain('toca módulos críticos (pagos)');
+    expect(hard.reasons).toContain('touches critical modules (pagos)');
+    expect(hard.reasonMsgs).toContainEqual(expect.objectContaining({ code: 'router.reason.critical', params: { modules: 'pagos' } }));
     expect(['gemini-4-carbon', 'claude-opus-5-5']).toContain(hard.model.model);
 
     // With Gemini's session nearly spent, new work goes to Claude.
@@ -118,7 +120,7 @@ describe('Orchestrator (Fase 2) · switch with notice (SPEC §7.4)', () => {
 
     await orch.handle({ c: 'dev.simulateQuota', provider: 'gemini', pct: 95 });
     const proposed = events.find((e) => e.t === 'switch.proposed');
-    expect(proposed).toMatchObject({ taskId: t.id, from: { model: 'gemini-4-neon' }, to: { model: 'claude-sonnet-5-5' }, reason: 'Gemini 4 Neon al 95 % de la sesión.' });
+    expect(proposed).toMatchObject({ taskId: t.id, from: { model: 'gemini-4-neon' }, to: { model: 'claude-sonnet-5-5' }, reason: 'Gemini 4 Neon is at 95% of its session.', reasonMsg: { code: 'quota.switch.sessionAt' } });
 
     // Nobody answers: it switches by itself and relaunches with the handoff.
     await until(() => events.some((e) => e.t === 'switch.confirmed'));
@@ -178,7 +180,7 @@ describe('Orchestrator (Fase 2) · switch with notice (SPEC §7.4)', () => {
     const t = orch.createTask('Exportar reportes a CSV', undefined, 'claude-sonnet-5-5');
     await orch.startRun(t.id);
     await orch.idle();
-    const warnings = events.filter((e) => e.t === 'error' && e.message.includes('uso adicional'));
+    const warnings = events.filter((e) => e.t === 'error' && e.msg?.code.startsWith('quota.overage'));
     expect(warnings).toHaveLength(1);
     expect(orch.snapshot().runs[0]!.status).toBe('done');
     expect(orch.routing.route(3)?.provider).toBe('gemini');

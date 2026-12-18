@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -37,7 +38,7 @@ async function setup() {
     adapters: [capturing('claude', captured), capturing('gemini', captured)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   await orch.idle();
   orch.routing.updateSettings({ llmClassifier: false });
@@ -57,9 +58,9 @@ describe('Code graph: injection and metrics', () => {
     await orch.idle();
     expect(events.filter((e) => e.t === 'error')).toEqual([]);
     const sys = captured[0]!.systemAppend!;
-    expect(sys).toContain('## Archivos clave del edificio «pagos»');
+    expect(sys).toContain('## Key files of building "pagos"');
     expect(sys).toContain('src/pagos/calc.ts');
-    expect(sys.indexOf('## Archivos clave')).toBeLessThan(sys.indexOf('## Reglas activas'));
+    expect(sys.indexOf('## Key files')).toBeLessThan(sys.indexOf('## Active rules'));
     expect(db.prepare('SELECT graph_injected, module FROM run_metrics').get()).toEqual({ graph_injected: 1, module: 'pagos' });
   });
 
@@ -69,7 +70,7 @@ describe('Code graph: injection and metrics', () => {
     await orch.handle({ c: 'task.create', title: 'Otra', description: 'src/pagos/index.ts' });
     await orch.handle({ c: 'run.start', taskId: orch.snapshot().tasks[0]!.id });
     await orch.idle();
-    expect(captured[0]!.systemAppend).not.toContain('## Archivos clave');
+    expect(captured[0]!.systemAppend).not.toContain('## Key files');
     await orch.handle({ c: 'codeGraph.stats' });
     expect(events.findLast((e) => e.t === 'codeGraph.stats')).toMatchObject({ stats: { withoutGraph: { runs: 1 } } });
   });
@@ -99,7 +100,7 @@ describe('Code graph: injection and metrics', () => {
     expect(task.module).toBe('—');
     await orch.handle({ c: 'run.start', taskId: task.id });
     await orch.idle();
-    expect(captured[0]!.systemAppend).not.toContain('## Archivos clave');
+    expect(captured[0]!.systemAppend).not.toContain('## Key files');
     expect(db.prepare('SELECT graph_injected, module FROM run_metrics').get()).toEqual({ graph_injected: 0, module: null });
     await orch.handle({ c: 'codeGraph.stats' });
     expect(events.findLast((e) => e.t === 'codeGraph.stats')).toMatchObject({ stats: { withGraph: { runs: 0 }, withoutGraph: { runs: 0 } } });

@@ -19,7 +19,7 @@ describe('OpenCode models', () => {
   it('parses `opencode models` and labels each group', () => {
     const models = parseOpencodeModels('opencode/deepseek-v4.1-flash-free\nopencode-go/glm-5.4\nminimax-coding-plan/MiniMax-M3.1-Flash\n\nnot a model\n');
     expect(models.map((m) => [m.id, m.label, m.provider])).toEqual([
-      ['opencode/deepseek-v4.1-flash-free', 'Deepseek V4.1 Flash (gratis) · OpenCode Zen', 'opencode'],
+      ['opencode/deepseek-v4.1-flash-free', 'Deepseek V4.1 Flash (free) · OpenCode Zen', 'opencode'],
       ['opencode-go/glm-5.4', 'Glm 5.4 · OpenCode Go', 'opencode'],
       ['minimax-coding-plan/MiniMax-M3.1-Flash', 'MiniMax M3.1 Flash · MiniMax', 'opencode'],
     ]);

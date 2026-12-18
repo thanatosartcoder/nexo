@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve } from 'node:path';
+import { msg, type Msg } from '@hub/shared';
 
 /**
  * Safe commands agents may run inside the task worktree (ADR-0008). Entries are
@@ -81,24 +82,36 @@ export function suggestCommandPrefix(cmd: string): string {
   return a!;
 }
 
+/** A command decision: `reason` is English (agents read it), `reasonMsg` its code for the permission prompt. */
+export interface CommandVerdict {
+  allow: boolean;
+  reason?: string;
+  reasonMsg?: Msg;
+  canAlwaysAllow?: boolean;
+}
+
+function deny(m: Msg, canAlwaysAllow: boolean): CommandVerdict {
+  return { allow: false, reason: m.message, reasonMsg: m, canAlwaysAllow };
+}
+
 export function commandVerdict(
   cmd: string,
   allowed: readonly string[],
   cwd: string,
   runCwd?: string,
-): { allow: boolean; reason?: string; canAlwaysAllow?: boolean } {
+): CommandVerdict {
   const c = cmd.trim();
-  if (!c) return { allow: false, reason: 'comando vacío', canAlwaysAllow: false };
+  if (!c) return deny(msg('permission.emptyCommand'), false);
   if (SHELL_META.test(c)) {
-    return { allow: false, reason: 'no se permite encadenar, redirigir ni sustituir comandos; ejecuta un comando simple', canAlwaysAllow: false };
+    return deny(msg('permission.compound'), false);
   }
-  if (DANGEROUS_ARGS.test(` ${c} `)) return { allow: false, reason: 'argumentos que escriben o borran no están permitidos', canAlwaysAllow: false };
-  if (runCwd && !inside(resolve(cwd), runCwd)) return { allow: false, reason: 'el comando debe ejecutarse dentro del worktree de la tarea', canAlwaysAllow: false };
+  if (DANGEROUS_ARGS.test(` ${c} `)) return deny(msg('permission.dangerousArgs'), false);
+  if (runCwd && !inside(resolve(cwd), runCwd)) return deny(msg('permission.outsideCwd'), false);
   const w = words(c);
   // Paths must stay inside the worktree (no ../ escapes, no absolute paths elsewhere).
   for (const arg of w.slice(1)) {
     if (arg.startsWith('-')) continue;
-    if ((arg.includes('/') || arg === '..') && !inside(resolve(cwd), arg)) return { allow: false, reason: `ruta fuera del worktree (${arg})`, canAlwaysAllow: false };
+    if ((arg.includes('/') || arg === '..') && !inside(resolve(cwd), arg)) return deny(msg('permission.pathOutside', { path: arg }), false);
   }
   const match = allowed.some((entry) => {
     const e = words(entry);
@@ -106,7 +119,7 @@ export function commandVerdict(
   });
   return match
     ? { allow: true }
-    : { allow: false, reason: `comando no está en la lista permitida (Ajustes · Comandos): ${w.slice(0, 3).join(' ')}`, canAlwaysAllow: true };
+    : deny(msg('permission.notAllowed', { command: w.slice(0, 3).join(' ') }), true);
 }
 
 /** File inspection: Claude Code has its own Read/Glob/Grep tools for these, confined to the worktree. */

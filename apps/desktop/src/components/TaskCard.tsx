@@ -3,19 +3,21 @@ import { checklistProgress, type Task, type TaskStatus } from '@hub/shared';
 import { color, levelColor, providerColor } from '@hub/ui';
 import { useHub } from '../state/store';
 import { Pill, ProviderBadge, cx } from './primitives';
+import { useT, type MessageKey } from '../i18n';
 
-const STATUS: Record<TaskStatus, { label: string; fg: string; bg: string }> = {
-  todo: { label: 'En cola', fg: color.text2, bg: 'rgb(255 236 214 / 0.08)' },
-  running: { label: 'En curso', fg: color.gemini, bg: 'rgb(125 179 142 / 0.14)' },
-  review: { label: 'Revisión', fg: color.warning, bg: 'rgb(227 178 94 / 0.14)' },
-  done: { label: 'Hecha', fg: color.text2, bg: 'rgb(255 236 214 / 0.06)' },
+const STATUS: Record<TaskStatus, { labelKey: MessageKey; fg: string; bg: string }> = {
+  todo: { labelKey: 'common.status.todo', fg: color.text2, bg: 'rgb(255 236 214 / 0.08)' },
+  running: { labelKey: 'common.status.running', fg: color.gemini, bg: 'rgb(125 179 142 / 0.14)' },
+  review: { labelKey: 'common.status.review', fg: color.warning, bg: 'rgb(227 178 94 / 0.14)' },
+  done: { labelKey: 'common.status.done', fg: color.text2, bg: 'rgb(255 236 214 / 0.06)' },
 };
 
 export function StatusBadge({ status }: { status: TaskStatus }) {
+  const t = useT();
   const s = STATUS[status];
   return (
     <span className="shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-[11px]" style={{ color: s.fg, background: s.bg }}>
-      {s.label}
+      {t(s.labelKey)}
     </span>
   );
 }
@@ -67,7 +69,7 @@ export function TaskCard({
   expanded,
   onSelect,
   onOpen,
-  ctaLabel = 'Abrir pipeline',
+  ctaLabel,
 }: {
   task: Task;
   selected: boolean;
@@ -76,6 +78,7 @@ export function TaskCard({
   onOpen?: () => void;
   ctaLabel?: string;
 }) {
+  const t = useT();
   const building = useHub((s) => s.buildings.find((b) => b.module === task.module));
   const waitingApproval = useHub((s) => s.workflows.some((w) => w.taskId === task.id && w.status === 'waiting_approval'));
   const live = useHub((s) => s.mode === 'live');
@@ -87,6 +90,7 @@ export function TaskCard({
     <article
       className={cx(
         'relative overflow-hidden rounded-[var(--radius-card)] border transition-colors',
+        // i18n-ignore scanner false positive: class names in a ternary, no text
         selected ? 'border-cta/70 bg-glass-hover' : 'border-line bg-glass hover:bg-glass-hover',
       )}
     >
@@ -112,14 +116,14 @@ export function TaskCard({
               {task.module} · {task.model.label}
             </span>
             {waitingApproval ? (
-              <span className="ml-auto shrink-0 text-warning">· espera tu aprobación</span>
+              <span className="ml-auto shrink-0 text-warning">{t('tasks.card.waitingApproval')}</span>
             ) : (
-              task.queuedAt && <span className="ml-auto shrink-0 text-gold">· espera cuota</span>
+              task.queuedAt && <span className="ml-auto shrink-0 text-gold">{t('tasks.card.waitingQuota')}</span>
             )}
           </p>
           <p className="mt-1 flex items-center gap-2 font-mono text-[11px] text-text-muted">
             <span>
-              N{task.level} · {task.tokens ? `${(task.tokens / 1000).toFixed(1)}k tokens` : 'sin iniciar'}
+              {t('tasks.card.level', { level: task.level })} · {task.tokens ? t('tasks.card.tokens', { n: (task.tokens / 1000).toFixed(1) }) : t('tasks.card.notStarted')}
             </span>
             {checklist.total > 0 && (
               <span
@@ -127,14 +131,14 @@ export function TaskCard({
                   'inline-flex shrink-0 items-center gap-1',
                   checklist.done === checklist.total ? 'text-gemini' : 'text-text-2',
                 )}
-                title={`Subtareas: ${checklist.done} de ${checklist.total} completadas`}
+                title={t('tasks.card.subtasksDone', { done: checklist.done, total: checklist.total })}
               >
                 <CheckSquare size={11} />
                 {checklist.done}/{checklist.total}
               </span>
             )}
             {task.baseBranch && (
-              <span className="inline-flex min-w-0 items-center gap-1 truncate text-blueprint" title={`Rama base: ${task.baseBranch}`}>
+              <span className="inline-flex min-w-0 items-center gap-1 truncate text-blueprint" title={t('tasks.card.baseBranchTitle', { branch: task.baseBranch })}>
                 <GitBranch size={11} className="shrink-0" />
                 <span className="truncate">{task.baseBranch}</span>
               </span>
@@ -152,14 +156,14 @@ export function TaskCard({
             }}
             className="inline-flex h-7 items-center gap-1.5 rounded-full border border-blueprint/45 bg-blueprint/12 px-2.5 text-[11px] font-medium text-blueprint transition-colors hover:bg-blueprint/22"
           >
-            <GitCompare size={12} /> Cambios
+            <GitCompare size={12} /> {t('common.changes')}
           </button>
         </div>
       )}
       {expanded && onOpen && (
         <div className="px-3 pb-3">
           <Pill variant="cta" className="w-full" onClick={onOpen}>
-            {ctaLabel}
+            {ctaLabel ?? t('tasks.card.openPipeline')}
           </Pill>
         </div>
       )}

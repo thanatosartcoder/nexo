@@ -153,7 +153,7 @@ impl CoreManager {
 
   pub fn set_repo(&self, app: &AppHandle, repo: String) -> Result<CoreStatus, String> {
     if !Path::new(&repo).is_dir() {
-      return Err(format!("No existe la carpeta {repo}"));
+      return Err(crate::i18n::fill(crate::i18n::tr().core_no_folder, &[&repo]));
     }
     write_config(&Config { repo: Some(repo.clone()) }).map_err(|e| e.to_string())?;
     self.stop();
@@ -179,12 +179,12 @@ impl CoreManager {
         app,
         generation,
         CoreState::External,
-        Some(format!("Ya hay un orquestador en el puerto {PORT}; Hub IA lo usa en lugar de lanzar otro.")),
+        Some(crate::i18n::fill(crate::i18n::tr().core_port_in_use, &[&PORT.to_string()])),
       );
       return;
     }
     let Some(node) = find_node() else {
-      self.set(app, generation, CoreState::Error, Some("No encuentro Node.js. Instálalo o define HUB_NODE.".into()));
+      self.set(app, generation, CoreState::Error, Some(crate::i18n::tr().core_no_node.into()));
       return;
     };
     // Packaged app: the bundled core in the app resources (scripts/package-core.mjs).
@@ -212,7 +212,7 @@ impl CoreManager {
         app,
         generation,
         CoreState::Error,
-        Some("Falta compilar el Context Hub: pnpm --filter @hub/context-hub build".into()),
+        Some(crate::i18n::tr().core_not_built.into()),
       );
       return;
     }
@@ -237,7 +237,7 @@ impl CoreManager {
     let mut child = match cmd.spawn() {
       Ok(c) => c,
       Err(e) => {
-        self.set(app, generation, CoreState::Error, Some(format!("No pude lanzar el orquestador: {e}")));
+        self.set(app, generation, CoreState::Error, Some(crate::i18n::fill(crate::i18n::tr().core_launch_failed, &[&e.to_string()])));
         return;
       }
     };
@@ -290,7 +290,7 @@ impl CoreManager {
         }
       };
       if let Some(status) = exited {
-        me.set(&app, generation, CoreState::Error, Some(format!("El orquestador se detuvo ({status}).")));
+        me.set(&app, generation, CoreState::Error, Some(crate::i18n::fill(crate::i18n::tr().core_stopped, &[&status.to_string()])));
         return;
       }
     });

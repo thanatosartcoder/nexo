@@ -4,6 +4,7 @@ import type { ReusablePrompt } from '@hub/shared';
 import { extractPromptVariables, renderPromptTemplate } from '@hub/shared';
 import { matchesLibraryQuery, useApplicableLibrary } from '../state/library';
 import { useHub } from '../state/store';
+import { useT } from '../i18n';
 import { cx } from './primitives';
 
 /** Builtin {{variables}} the caller knows; unknown ones stay as placeholders. */
@@ -58,8 +59,9 @@ function usePromptChooser(context: PromptContext | undefined, onPick: (pick: Pro
 }
 
 function PromptList({ prompts, cursor, onHover, onChoose }: { prompts: ReusablePrompt[]; cursor: number; onHover: (i: number) => void; onChoose: (p: ReusablePrompt) => void }) {
+  const t = useT();
   if (!prompts.length) {
-    return <p className="px-3 py-4 text-center text-xs text-text-muted">Ningún prompt coincide. Créalos en Context Hub → Prompts.</p>;
+    return <p className="px-3 py-4 text-center text-xs text-text-muted">{t('context.picker.noPrompts')}</p>;
   }
   return (
     <ul role="listbox" className="max-h-64 overflow-y-auto">
@@ -80,7 +82,7 @@ function PromptList({ prompts, cursor, onHover, onChoose }: { prompts: ReusableP
               <span className="block truncate text-[13.5px] text-text">{p.title}</span>
               <span className="block truncate text-[11.5px] text-text-muted">
                 /{p.slug}
-                {p.ruleSlugs.length ? ` · ${p.ruleSlugs.length} ${p.ruleSlugs.length === 1 ? 'regla' : 'reglas'}` : ''}
+                {p.ruleSlugs.length ? ` · ${t('context.ruleCount', { n: p.ruleSlugs.length })}` : ''}
               </span>
             </span>
           </button>
@@ -102,6 +104,7 @@ function VariableForm({
   onInsert: (values: Record<string, string>) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const vars = useMemo(() => extractPromptVariables(prompt.body).filter((v) => !v.builtin), [prompt.body]);
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(vars.map((v) => [v.name, v.defaultValue ?? ''])));
   const preview = renderPromptTemplate(prompt.body, { ...context, ...values });
@@ -137,10 +140,10 @@ function VariableForm({
       <p className="max-h-28 overflow-y-auto whitespace-pre-wrap rounded-[10px] border border-line bg-surface px-3 py-2 text-xs text-text-2">{preview}</p>
       <div className="flex justify-end gap-1.5">
         <button type="button" onClick={onCancel} className="rounded-full px-3 py-1 text-xs text-text-muted hover:bg-glass-hover hover:text-text">
-          Cancelar
+          {t('common.cancel')}
         </button>
         <button type="button" onClick={submit} className="rounded-full bg-cta px-3 py-1 text-xs font-medium text-cta-text hover:opacity-90">
-          Insertar
+          {t('context.picker.insert')}
         </button>
       </div>
     </div>
@@ -149,6 +152,7 @@ function VariableForm({
 
 /** Compact «/ Prompt» button with a searchable popover of the prompts that apply to the active repo. */
 export function PromptPickerButton({ context, onSelect, align = 'left' }: { context?: PromptContext; onSelect: (pick: PromptPick) => void; align?: 'left' | 'right' }) {
+  const t = useT();
   const { prompts } = useApplicableLibrary();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -180,10 +184,11 @@ export function PromptPickerButton({ context, onSelect, align = 'left' }: { cont
       <button
         type="button"
         aria-expanded={open}
-        title="Insertar un prompt de la librería (también escribiendo / al inicio de una línea)"
+        title={t('context.picker.buttonTitle')}
         onClick={() => setOpen((o) => !o)}
         className="inline-flex items-center gap-0.5 rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-text-muted transition-colors hover:border-line-strong hover:text-text"
       >
+        {/* i18n-ignore slash-command label, same in every language */}
         / Prompt
       </button>
       {open && (
@@ -194,7 +199,7 @@ export function PromptPickerButton({ context, onSelect, align = 'left' }: { cont
             <>
               <input
                 autoFocus
-                aria-label="Buscar prompts"
+                aria-label={t('context.prompts.searchAria')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -214,7 +219,7 @@ export function PromptPickerButton({ context, onSelect, align = 'left' }: { cont
                     setOpen(false);
                   }
                 }}
-                placeholder="Buscar prompt…"
+                placeholder={t('context.picker.searchPlaceholder')}
                 className={SMALL_INPUT}
               />
               <div className="mt-1.5">
