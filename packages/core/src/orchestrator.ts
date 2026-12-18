@@ -49,6 +49,7 @@ import { PrPanelService, hasRunningChecks, type GhProbe } from './pr-panel';
 import { TriggerWatcher } from './triggers';
 import { detectTestCommand, runProjectTests } from './tests-runner';
 import { CityService } from './city';
+import { buildingPlan } from './building-plan';
 import { CodeIndexService } from './code-index-service';
 import { RunMetricsTracker, codeGraphStats, writeRunMetrics } from './run-metrics';
 import { Game } from './game';
@@ -585,6 +586,15 @@ export class Orchestrator {
         case 'codeGraph.setControl':
           this.codeIndex.setControl(cmd.enabled);
           break;
+        case 'codeGraph.plan':
+          try {
+            this.emit({ t: 'codeGraph.plan', plan: buildingPlan(this.cfg.db, this.codeIndex.index, cmd.module, this.city.buildings, cmd.taskId) });
+          } catch (err) {
+            const error = err instanceof Error ? err.message : String(err);
+            console.warn(`[code-index] plan: ${error}`);
+            this.emit({ t: 'codeGraph.planError', module: cmd.module, error });
+          }
+          break;
         case 'codeGraph.stats':
           this.emit({ t: 'codeGraph.stats', stats: codeGraphStats(this.cfg.db) });
           break;
@@ -1097,7 +1107,7 @@ export class Orchestrator {
     const graph = prReview ? { block: undefined, eligible: false } : this.codeIndex.blockFor(row.module ?? undefined, taskId);
     const graphBlock = graph.block;
     entry.metricsModule = graph.eligible ? (row.module ?? undefined) : undefined;
-    entry.metrics = new RunMetricsTracker({ graphInjected: !!graphBlock, graphFiles: graphBlock?.count ?? 0 });
+    entry.metrics = new RunMetricsTracker({ graphInjected: !!graphBlock, graphFiles: graphBlock?.count ?? 0, graphPaths: graphBlock?.paths });
     const liveAllowed = [...new Set([...(this.routing.settings().allowedCommands ?? []), ...inherited])];
     entry.finished = this.consume(entry, {
       runId,

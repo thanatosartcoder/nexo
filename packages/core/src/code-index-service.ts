@@ -178,7 +178,7 @@ export class CodeIndexService {
    * Key-files block for a run plus whether the run is eligible for the with/without-graph comparison:
    * the task has a building with indexed code files and the block was injected (or control mode withheld it).
    */
-  blockFor(module: string | undefined, taskId: string): { block?: { text: string; count: number }; eligible: boolean } {
+  blockFor(module: string | undefined, taskId: string): { block?: { text: string; count: number; paths: string[] }; eligible: boolean } {
     if (!module) return { eligible: false };
     try {
       if (!this.db.prepare('SELECT 1 FROM code_files WHERE module = ? LIMIT 1').get(module)) return { eligible: false };

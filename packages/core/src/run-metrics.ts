@@ -31,7 +31,7 @@ export class RunMetricsTracker {
   private toolTotal = 0;
   private graphToolCalls = 0;
 
-  constructor(private readonly init: { graphInjected: boolean; graphFiles: number }) {}
+  constructor(private readonly init: { graphInjected: boolean; graphFiles: number; graphPaths?: string[] }) {}
 
   onTool(name: string, input: unknown): void {
     this.toolTotal++;
@@ -52,6 +52,7 @@ export class RunMetricsTracker {
     return {
       graphInjected: this.init.graphInjected,
       graphFiles: this.init.graphFiles,
+      graphPaths: this.init.graphPaths,
       exploreBeforeEdit: this.exploreBeforeEdit,
       exploreTotal: this.exploreTotal,
       toolTotal: this.toolTotal,
@@ -63,11 +64,24 @@ export class RunMetricsTracker {
 export function writeRunMetrics(db: HubDb, run: { id: string; taskId: string; module?: string; status: string }, m: RunMetricsTracker): void {
   const r = m.row();
   db.prepare(
-    `INSERT INTO run_metrics (run_id, task_id, module, graph_injected, graph_files, explore_before_edit, explore_total, tool_total, graph_tool_calls, status, at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO run_metrics (run_id, task_id, module, graph_injected, graph_files, graph_paths, explore_before_edit, explore_total, tool_total, graph_tool_calls, status, at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(run_id) DO UPDATE SET status = excluded.status, explore_before_edit = excluded.explore_before_edit,
        explore_total = excluded.explore_total, tool_total = excluded.tool_total, graph_tool_calls = excluded.graph_tool_calls`,
-  ).run(run.id, run.taskId, run.module ?? null, r.graphInjected ? 1 : 0, r.graphFiles, r.exploreBeforeEdit, r.exploreTotal, r.toolTotal, r.graphToolCalls, run.status, now());
+  ).run(
+    run.id,
+    run.taskId,
+    run.module ?? null,
+    r.graphInjected ? 1 : 0,
+    r.graphFiles,
+    r.graphPaths?.length ? JSON.stringify(r.graphPaths) : null,
+    r.exploreBeforeEdit,
+    r.exploreTotal,
+    r.toolTotal,
+    r.graphToolCalls,
+    run.status,
+    now(),
+  );
 }
 
 /** Averages of successful runs of tasks with a building, split by whether key files were injected. */
