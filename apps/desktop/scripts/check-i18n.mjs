@@ -20,6 +20,8 @@ export const MIGRATED = [
   'state/core.ts',
   'screens/MapScreen.tsx',
   'screens/QuotasScreen.tsx',
+  'screens/PrsScreen.tsx',
+  'components/PrCiPipeline.tsx',
   'components/QuotasPanel.tsx',
   'state/quotaBlock.ts',
   'city/City.tsx',

@@ -45,7 +45,7 @@ import { PrCreateModal } from '../components/PrCreateModal';
 import { MarkdownView } from '../components/MarkdownView';
 import { Glass, Pill, cx } from '../components/primitives';
 import { useHub } from '../state/store';
-import { fmt } from '../i18n';
+import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
 
 type UiFilter = 'open' | 'mine' | 'review' | 'drafts' | 'closed';
 type DetailTab = 'conversation' | 'changes' | 'commits';
@@ -62,6 +62,7 @@ const TOKEN_CLASS: Record<TokenKind, string> = {
   kw: 'text-[#E3A6FF]',
   str: 'text-[#B8DF9F]',
   num: 'text-[#F0B97A]',
+  // i18n-ignore scanner false positive: className, no text
   cmt: 'text-text-muted italic',
   type: 'text-[#89C7F5]',
   var: 'text-[#F5B48A]',
@@ -74,12 +75,12 @@ const FILE_STATUS_BADGE: Record<FileDiff['status'], { code: string; cls: string 
   renamed: { code: 'R', cls: 'text-blueprint bg-blueprint/12 border-blueprint/40' },
 };
 
-const FILTER_OPTIONS: { id: UiFilter; label: string }[] = [
-  { id: 'open', label: 'Abiertos' },
-  { id: 'mine', label: 'Mis PRs' },
-  { id: 'review', label: 'Para revisar' },
-  { id: 'drafts', label: 'Borradores' },
-  { id: 'closed', label: 'Cerrados' },
+const FILTER_OPTIONS: { id: UiFilter; labelKey: MessageKey }[] = [
+  { id: 'open', labelKey: 'prs.filter.open' },
+  { id: 'mine', labelKey: 'prs.filter.mine' },
+  { id: 'review', labelKey: 'prs.filter.review' },
+  { id: 'drafts', labelKey: 'prs.filter.drafts' },
+  { id: 'closed', labelKey: 'prs.filter.closed' },
 ];
 
 function ago(iso?: string): string {
@@ -91,67 +92,73 @@ function ago(iso?: string): string {
   return fmt.date(ts, { day: 'numeric', month: 'short' });
 }
 
-function reviewBadgeMeta(decision?: PrSummary['reviewDecision']): { label: string; cls: string } | undefined {
+function reviewBadgeMeta(decision?: PrSummary['reviewDecision']): { labelKey: MessageKey; cls: string } | undefined {
   if (decision === 'APPROVED') {
-    return { label: 'Aprobado', cls: 'border-gemini/30 bg-gemini/15 text-gemini' };
+    return { labelKey: 'prs.reviewBadge.approved', cls: 'border-gemini/30 bg-gemini/15 text-gemini' };
   }
   if (decision === 'CHANGES_REQUESTED') {
-    return { label: 'Cambios', cls: 'border-danger/40 bg-danger/12 text-danger' };
+    return { labelKey: 'prs.reviewBadge.changes', cls: 'border-danger/40 bg-danger/12 text-danger' };
   }
   if (decision === 'REVIEW_REQUIRED') {
-    return { label: 'Pendiente', cls: 'border-line bg-surface text-text-muted' };
+    return { labelKey: 'prs.reviewBadge.pending', cls: 'border-line bg-surface text-text-muted' };
   }
   return undefined;
 }
 
-function prStateMeta(pr: PrSummary): { label: string; cls: string; icon: typeof GitPullRequest } {
+function prStateMeta(pr: PrSummary): { labelKey: MessageKey; cls: string; icon: typeof GitPullRequest } {
   if (pr.state === 'MERGED') {
-    return { label: 'Mergeado', cls: 'border-blueprint/40 bg-blueprint/12 text-blueprint', icon: GitMerge };
+    return { labelKey: 'prs.state.merged', cls: 'border-blueprint/40 bg-blueprint/12 text-blueprint', icon: GitMerge };
   }
   if (pr.state === 'CLOSED') {
-    return { label: 'Cerrado', cls: 'border-danger/40 bg-danger/12 text-danger', icon: GitPullRequestClosed };
+    return { labelKey: 'prs.state.closed', cls: 'border-danger/40 bg-danger/12 text-danger', icon: GitPullRequestClosed };
   }
   if (pr.isDraft) {
-    return { label: 'Borrador', cls: 'border-line bg-surface text-text-muted', icon: GitPullRequestDraft };
+    return { labelKey: 'prs.state.draft', cls: 'border-line bg-surface text-text-muted', icon: GitPullRequestDraft };
   }
-  return { label: 'Abierto', cls: 'border-gemini/30 bg-gemini/15 text-gemini', icon: GitPullRequest };
+  return { labelKey: 'prs.state.open', cls: 'border-gemini/30 bg-gemini/15 text-gemini', icon: GitPullRequest };
 }
 
-function mergeabilityMeta(pr: PrSummary): { label: string; cls: string } | undefined {
+function mergeabilityMeta(pr: PrSummary): { labelKey: MessageKey; cls: string } | undefined {
   if (pr.state !== 'OPEN') return undefined;
   if (pr.mergeable === 'MERGEABLE') {
-    return { label: 'Listo para fusionar', cls: 'border-gemini/30 bg-gemini/12 text-gemini' };
+    return { labelKey: 'prs.mergeability.ready', cls: 'border-gemini/30 bg-gemini/12 text-gemini' };
   }
   if (pr.mergeable === 'CONFLICTING') {
-    return { label: 'Conflictos con base', cls: 'border-danger/40 bg-danger/12 text-danger' };
+    return { labelKey: 'prs.mergeability.conflicts', cls: 'border-danger/40 bg-danger/12 text-danger' };
   }
-  return { label: 'Verificando…', cls: 'border-line bg-surface/70 text-text-muted' };
+  return { labelKey: 'prs.mergeability.checking', cls: 'border-line bg-surface/70 text-text-muted' };
 }
 
-function errorGuide(error: PrPanelError): { title: string; body: string; command?: string } {
+function errorGuide(
+  error: PrPanelError,
+  t: (key: MessageKey) => string,
+): { title: string; body: string; command?: string } {
   switch (error.code) {
     case 'no-gh':
       return {
-        title: 'GitHub CLI (gh) no está instalado',
-        body: 'Nexo usa gh para listar Pull Requests, seguir checks de CI en vivo y ejecutar reviews o merges sin salir de la app.',
+        title: t('prs.error.noGhTitle'),
+        body: t('prs.error.noGhBody'),
+        // i18n-ignore shell command, not translatable
         command: 'brew install gh',
       };
     case 'no-auth':
       return {
-        title: 'GitHub CLI sin sesión iniciada',
-        body: 'Inicia sesión en GitHub CLI desde tu terminal para habilitar el panel interactivo de PRs y CI en este repositorio.',
+        title: t('prs.error.noAuthTitle'),
+        body: t('prs.error.noAuthBody'),
+        // i18n-ignore shell command, not translatable
         command: 'gh auth login',
       };
     case 'no-remote':
       return {
-        title: 'Repositorio sin remoto de GitHub',
-        body: 'El repositorio activo no tiene un remoto de GitHub configurado. Verifica los remotos git antes de consultar PRs.',
+        title: t('prs.error.noRemoteTitle'),
+        body: t('prs.error.noRemoteBody'),
+        // i18n-ignore shell command, not translatable
         command: 'git remote -v',
       };
     default:
       return {
-        title: 'No se pudieron cargar los Pull Requests',
-        body: error.message || 'Ocurrió un error al consultar GitHub para este repositorio.',
+        title: t('prs.error.failedTitle'),
+        body: describeMsg(error.msg, error.message) || t('prs.error.failedBody'),
       };
   }
 }
@@ -182,6 +189,7 @@ const PrListCard = memo(function PrListCard({
   selected: boolean;
   onSelect: (number: number) => void;
 }) {
+  const t = useT();
   const review = reviewBadgeMeta(pr.reviewDecision);
   const state = prStateMeta(pr);
   const visibleLabels = pr.labels.slice(0, 3);
@@ -204,13 +212,13 @@ const PrListCard = memo(function PrListCard({
           <span className="font-mono text-[11.5px] font-medium text-text-2">#{pr.number}</span>
           {(pr.isDraft || pr.state !== 'OPEN') && (
             <span className={cx('rounded-full border px-2 py-0.5 text-[10px] font-medium', state.cls)}>
-              {state.label}
+              {t(state.labelKey)}
             </span>
           )}
         </div>
         {review && (
           <span className={cx('rounded-full border px-2 py-0.5 text-[10px] font-medium', review.cls)}>
-            {review.label}
+            {t(review.labelKey)}
           </span>
         )}
       </div>
@@ -259,7 +267,7 @@ const PrListCard = memo(function PrListCard({
         </div>
         {pr.linkedTaskId && (
           <span className="rounded-full border border-gold/60 bg-gold/15 px-2 py-0.5 font-mono text-[10px] text-gold">
-            Tarea
+            {t('prs.task')}
           </span>
         )}
       </div>
@@ -288,6 +296,7 @@ function ReviewPopover({
   lastAction?: PrLastAction;
   onSubmit: (event: ReviewChoice, body?: string) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [event, setEvent] = useState<ReviewChoice>('approve');
   const [body, setBody] = useState('');
@@ -355,19 +364,29 @@ function ReviewPopover({
         }}
         className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface-raised px-3.5 text-xs font-medium text-text transition-colors hover:bg-glass-hover disabled:opacity-40"
       >
-        <span>Revisar</span>
+        <span>{t('prs.reviewMenu.trigger')}</span>
         <ChevronDown size={13} />
       </button>
 
       {open && (
         <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-4 shadow-2xl animate-[menu-in_.11s_ease-out]">
-          <p className="label-mono">Enviar revisión a GitHub</p>
+          <p className="label-mono">{t('prs.reviewMenu.heading')}</p>
           <div className="mt-2.5 space-y-1.5">
             {(
               [
-                { id: 'approve', label: 'Aprobar', desc: 'Marca el PR como aprobado', tone: 'text-gemini' },
-                { id: 'request_changes', label: 'Pedir cambios', desc: 'Bloquea hasta atender comentarios', tone: 'text-danger' },
-                { id: 'comment', label: 'Solo comentar', desc: 'Deja feedback sin aprobar ni bloquear', tone: 'text-text-2' },
+                { id: 'approve', label: t('common.approve'), desc: t('prs.reviewMenu.approveDesc'), tone: 'text-gemini' },
+                {
+                  id: 'request_changes',
+                  label: t('common.requestChanges'),
+                  desc: t('prs.reviewMenu.requestChangesDesc'),
+                  tone: 'text-danger',
+                },
+                {
+                  id: 'comment',
+                  label: t('prs.reviewMenu.commentOnly'),
+                  desc: t('prs.reviewMenu.commentOnlyDesc'),
+                  tone: 'text-text-2',
+                },
               ] as const
             ).map((opt) => (
               <label
@@ -404,8 +423,8 @@ function ReviewPopover({
             }}
             placeholder={
               event === 'approve'
-                ? 'Comentario opcional de aprobación…'
-                : 'Describe el feedback para el autor…'
+                ? t('prs.reviewMenu.approvePlaceholder')
+                : t('prs.reviewMenu.feedbackPlaceholder')
             }
             className="mt-3 w-full resize-none rounded-[var(--radius-chip)] border border-line bg-surface px-3 py-2 text-xs text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
           />
@@ -423,7 +442,7 @@ function ReviewPopover({
               onClick={() => setOpen(false)}
               className="h-8 rounded-full border border-line bg-surface px-3 text-xs text-text-2 hover:text-text disabled:opacity-40"
             >
-              Cancelar
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -432,7 +451,7 @@ function ReviewPopover({
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-cta px-3.5 text-xs font-medium text-cta-text hover:bg-white disabled:opacity-40"
             >
               {submitting ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />}
-              <span>{submitting ? 'Enviando…' : 'Enviar revisión'}</span>
+              <span>{submitting ? t('prs.reviewMenu.sending') : t('prs.reviewMenu.send')}</span>
             </button>
           </div>
         </div>
@@ -453,6 +472,7 @@ function MergePopover({
   busy: boolean;
   onSubmit: (method: MergeChoice, deleteBranch: boolean) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<MergeChoice>('squash');
   const [deleteBranch, setDeleteBranch] = useState(true);
@@ -489,21 +509,21 @@ function MergePopover({
         className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gemini px-3.5 text-xs font-medium text-cta-text transition-opacity hover:opacity-90 disabled:opacity-40"
       >
         <GitMerge size={14} />
-        <span>Fusionar</span>
+        <span>{t('prs.mergeMenu.trigger')}</span>
         <ChevronDown size={13} />
       </button>
 
       {open && (
         <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-4 shadow-2xl animate-[menu-in_.11s_ease-out]">
-          <p className="label-mono">Estrategia de fusión</p>
+          <p className="label-mono">{t('prs.mergeMenu.heading')}</p>
 
           {(hasConflicts || hasFailedCi) && (
             <div className="mt-2.5 flex items-start gap-2 rounded-[var(--radius-chip)] border border-warning/40 bg-warning/10 p-2.5 text-[11.5px] text-warning">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" />
               <span>
                 {hasConflicts
-                  ? 'Este PR tiene conflictos con la rama base. GitHub puede rechazar la fusión hasta resolverlos.'
-                  : 'Hay checks de CI en rojo. Confirma si deseas fusionar igualmente.'}
+                  ? t('prs.mergeMenu.conflictsWarning')
+                  : t('prs.mergeMenu.failedCiWarning')}
               </span>
             </div>
           )}
@@ -511,9 +531,9 @@ function MergePopover({
           <div className="mt-2.5 space-y-1.5">
             {(
               [
-                { id: 'squash', label: 'Squash', desc: 'Combina los commits en uno solo sobre la base' },
-                { id: 'merge', label: 'Merge commit', desc: 'Conserva el historial completo con commit de merge' },
-                { id: 'rebase', label: 'Rebase', desc: 'Aplica los commits en línea sobre la rama base' },
+                { id: 'squash', label: 'Squash', desc: t('prs.mergeMenu.squashDesc') },
+                { id: 'merge', label: 'Merge commit', desc: t('prs.mergeMenu.mergeCommitDesc') },
+                { id: 'rebase', label: 'Rebase', desc: t('prs.mergeMenu.rebaseDesc') },
               ] as const
             ).map((opt) => (
               <label
@@ -545,7 +565,7 @@ function MergePopover({
               onChange={(e) => setDeleteBranch(e.target.checked)}
               className="h-4 w-4 accent-[var(--color-cta)]"
             />
-            <span>Borrar rama origen tras fusionar</span>
+            <span>{t('prs.mergeMenu.deleteBranch')}</span>
           </label>
 
           <div className="mt-3 flex items-center justify-end gap-2">
@@ -554,7 +574,7 @@ function MergePopover({
               onClick={() => setOpen(false)}
               className="h-8 rounded-full border border-line bg-surface px-3 text-xs text-text-2 hover:text-text"
             >
-              Cancelar
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -566,7 +586,7 @@ function MergePopover({
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-gemini px-3.5 text-xs font-medium text-cta-text hover:opacity-90 disabled:opacity-40"
             >
               <GitMerge size={13} />
-              <span>Confirmar fusión</span>
+              <span>{t('prs.mergeMenu.confirm')}</span>
             </button>
           </div>
         </div>
@@ -585,6 +605,7 @@ const ReviewThreadCard = memo(function ReviewThreadCard({
   busy: boolean;
   onAddressThread: (commentIds: number[]) => void;
 }) {
+  const t = useT();
   const [hunkOpen, setHunkOpen] = useState(true);
   const first = thread[0];
   const hunkLines = useMemo(() => (first?.diffHunk ? first.diffHunk.split('\n').slice(-10) : []), [first?.diffHunk]);
@@ -598,7 +619,7 @@ const ReviewThreadCard = memo(function ReviewThreadCard({
         <div className="flex min-w-0 items-center gap-2">
           <FileCode2 size={14} className="shrink-0 text-blueprint" />
           <span className="truncate font-mono text-[12px] text-text" title={first.path}>
-            {first.path ?? 'Comentario de revisión'}
+            {first.path ?? t('prs.thread.reviewComment')}
             {first.line ? `:${first.line}` : ''}
           </span>
           {first.diffHunk && (
@@ -608,7 +629,7 @@ const ReviewThreadCard = memo(function ReviewThreadCard({
               className="inline-flex items-center gap-1 rounded bg-surface-raised px-1.5 py-0.5 text-[10.5px] text-text-muted hover:text-text"
             >
               {hunkOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
-              <span>Contexto</span>
+              <span>{t('prs.thread.context')}</span>
             </button>
           )}
         </div>
@@ -620,7 +641,7 @@ const ReviewThreadCard = memo(function ReviewThreadCard({
           className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-strong bg-surface-raised px-2.5 text-[11px] font-medium text-text transition-colors hover:bg-glass-hover disabled:opacity-40"
         >
           <Sparkles size={11} className="text-gold" />
-          <span>Atender hilo con agente</span>
+          <span>{t('prs.thread.addressWithAgent')}</span>
         </button>
       </div>
 
@@ -661,7 +682,7 @@ const ReviewThreadCard = memo(function ReviewThreadCard({
   );
 });
 
-/** Single file diff card inside the Cambios tab. */
+/** Single file diff card inside the Changes tab. */
 const PrFileDiffCard = memo(function PrFileDiffCard({
   file,
   expanded,
@@ -671,6 +692,7 @@ const PrFileDiffCard = memo(function PrFileDiffCard({
   expanded: boolean;
   onToggle: (path: string) => void;
 }) {
+  const t = useT();
   const badge = FILE_STATUS_BADGE[file.status];
   const lines = useMemo(() => (expanded && file.patch ? parsePatchLines(file.patch) : []), [expanded, file.patch]);
 
@@ -700,7 +722,7 @@ const PrFileDiffCard = memo(function PrFileDiffCard({
         <div className="overflow-x-auto border-t border-line bg-bg-deep">
           {lines.length === 0 ? (
             <p className="px-4 py-3 font-mono text-xs text-text-muted">
-              Sin patch textual disponible (archivo binario o sin cambios visibles).
+              {t('prs.noPatch')}
             </p>
           ) : (
             <pre className="min-w-max py-1.5 font-mono text-[12px] leading-[1.6] [font-variant-ligatures:none]">
@@ -748,6 +770,7 @@ const PrFileDiffCard = memo(function PrFileDiffCard({
 });
 
 export function PrsScreen() {
+  const t = useT();
   const mode = useHub((s) => s.mode);
   const projectName = useHub((s) => s.projectName);
   const repoPath = useHub((s) => s.repoPath);
@@ -1085,10 +1108,12 @@ export function PrsScreen() {
           <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-surface text-text-muted">
             <GitPullRequest size={22} />
           </div>
-          <h2 className="mt-4 text-lg font-medium text-text">PRs y CI requiere el orquestador local</h2>
+          <h2 className="mt-4 text-lg font-medium text-text">{t('prs.unavailableTitle')}</h2>
           <p className="mt-2 text-sm text-text-2">
-            Conecta Nexo en modo en vivo con un repositorio git y GitHub CLI (<span className="font-mono">gh</span>) para
-            inspeccionar Pull Requests, seguir checks de CI en tiempo real y delegar arreglos a los agentes.
+            {t('prs.unavailableBodyBefore')}
+            {/* i18n-ignore CLI binary name */}
+            <span className="font-mono">gh</span>
+            {t('prs.unavailableBodyAfter')}
           </p>
         </Glass>
       </div>
@@ -1097,7 +1122,7 @@ export function PrsScreen() {
 
   // Diagnostic setup / error card when no PRs could be loaded
   if (prError && prs.length === 0) {
-    const guide = errorGuide(prError);
+    const guide = errorGuide(prError, t);
     return (
       <div className="grid flex-1 place-items-center p-6">
         <Glass className="w-full max-w-xl p-6">
@@ -1106,13 +1131,13 @@ export function PrsScreen() {
               <AlertTriangle size={20} />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="label-mono text-warning">Configuración de GitHub</p>
+              <p className="label-mono text-warning">{t('prs.setupTitle')}</p>
               <h2 className="mt-1 text-lg font-medium text-text">{guide.title}</h2>
               <p className="mt-2 text-sm leading-relaxed text-text-2">{guide.body}</p>
 
               {prError.message && prError.code !== 'error' && (
                 <p className="mt-2 rounded-lg border border-line bg-bg-deep px-3 py-2 font-mono text-[11.5px] text-text-muted">
-                  {prError.message}
+                  {describeMsg(prError.msg, prError.message)}
                 </p>
               )}
 
@@ -1132,7 +1157,7 @@ export function PrsScreen() {
                     className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs text-text-2 hover:text-text"
                   >
                     {copiedCmd ? <Check size={13} className="text-gemini" /> : <Copy size={13} />}
-                    <span>{copiedCmd ? 'Copiado' : 'Copiar'}</span>
+                    <span>{copiedCmd ? t('common.copied') : t('common.copy')}</span>
                   </button>
                 </div>
               )}
@@ -1140,11 +1165,11 @@ export function PrsScreen() {
               <div className="mt-5 flex flex-wrap items-center gap-2.5">
                 <Pill variant="cta" onClick={() => openDoctor('doctor')}>
                   <Stethoscope size={15} />
-                  <span>Abrir Nexo Doctor</span>
+                  <span>{t('prs.openDoctor')}</span>
                 </Pill>
                 <Pill variant="glass" onClick={handleManualRefresh} disabled={prLoading}>
                   <RefreshCw size={15} className={cx(prLoading && 'animate-spin')} />
-                  <span>Reintentar</span>
+                  <span>{t('common.retry')}</span>
                 </Pill>
               </div>
             </div>
@@ -1169,7 +1194,7 @@ export function PrsScreen() {
         <div className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-glass p-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <h1 className="text-[16px] font-medium text-text">PRs y CI</h1>
+              <h1 className="text-[16px] font-medium text-text">{t('prs.title')}</h1>
               {projectName && (
                 <span className="truncate rounded-md border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[10.5px] text-text-muted">
                   {projectName}
@@ -1180,8 +1205,8 @@ export function PrsScreen() {
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                title="Actualizar lista y detalle de PRs"
-                aria-label="Actualizar PRs"
+                title={t('prs.refreshTitle')}
+                aria-label={t('prs.refreshAria')}
                 onClick={handleManualRefresh}
                 disabled={prLoading}
                 className="grid h-8 w-8 place-items-center rounded-full border border-line bg-surface/70 text-text-2 transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
@@ -1194,7 +1219,7 @@ export function PrsScreen() {
                 className="inline-flex h-8 items-center gap-1 rounded-full bg-cta px-3 text-xs font-medium text-cta-text transition-colors hover:bg-white"
               >
                 <GitPullRequestCreate size={13} />
-                <span>+ Crear PR</span>
+                <span>{t('prs.createPr')}</span>
               </button>
             </div>
           </div>
@@ -1207,16 +1232,16 @@ export function PrsScreen() {
                   className={cx('h-1.5 w-1.5 rounded-full bg-gemini', isFastPoll && 'animate-pulse')}
                   aria-hidden
                 />
-                <span>{pollSeconds ? `En vivo · ${pollSeconds}s` : 'En vivo'}</span>
+                <span>{pollSeconds ? t('prs.liveEvery', { seconds: pollSeconds }) : t('prs.live')}</span>
               </span>
               {prUpdatedAt && (
                 <span className="truncate text-[10.5px] text-text-muted" title={prUpdatedAt}>
-                  Actualizado {ago(prUpdatedAt)}
+                  {t('prs.updated', { when: ago(prUpdatedAt) })}
                 </span>
               )}
             </div>
             <span className="shrink-0 font-mono text-text-muted">
-              {filteredPrs.length} {filteredPrs.length === 1 ? 'PR' : 'PRs'}
+              {t('prs.count', { n: filteredPrs.length })}
             </span>
           </div>
 
@@ -1236,7 +1261,7 @@ export function PrsScreen() {
                       : 'border border-line bg-surface/60 text-text-2 hover:border-line-strong hover:text-text',
                   )}
                 >
-                  {f.label}
+                  {t(f.labelKey)}
                 </button>
               );
             })}
@@ -1249,7 +1274,7 @@ export function PrsScreen() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por título, #número, rama o autor…"
+              placeholder={t('prs.searchPlaceholder')}
               className="h-9 w-full rounded-[var(--radius-chip)] border border-line bg-surface/80 pl-9 pr-3 text-xs text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
             />
           </div>
@@ -1258,9 +1283,9 @@ export function PrsScreen() {
         {/* Non-blocking error strip if cached PRs still exist */}
         {prError && prs.length > 0 && (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] text-warning">
-            <span className="truncate">{prError.message}</span>
+            <span className="truncate">{describeMsg(prError.msg, prError.message)}</span>
             <button type="button" onClick={handleManualRefresh} className="shrink-0 underline">
-              Reintentar
+              {t('common.retry')}
             </button>
           </div>
         )}
@@ -1270,21 +1295,21 @@ export function PrsScreen() {
           {prLoading && prs.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-line bg-glass py-12 text-center">
               <Loader2 size={20} className="animate-spin text-text-muted" />
-              <p className="text-xs text-text-muted">Consultando Pull Requests en GitHub…</p>
+              <p className="text-xs text-text-muted">{t('prs.loadingList')}</p>
             </div>
           ) : filteredPrs.length === 0 ? (
             <div className="rounded-[var(--radius-card)] border border-line bg-glass px-4 py-10 text-center">
-              <p className="text-sm font-medium text-text-2">Sin Pull Requests aquí</p>
+              <p className="text-sm font-medium text-text-2">{t('prs.empty.title')}</p>
               <p className="mt-1 text-xs text-text-muted">
                 {search.trim()
-                  ? 'Prueba con otro término de búsqueda o limpia el filtro.'
+                  ? t('prs.empty.search')
                   : uiFilter === 'mine'
-                    ? 'No tienes PRs abiertos en este repositorio.'
+                    ? t('prs.empty.mine')
                     : uiFilter === 'review'
-                      ? 'No hay PRs pendientes de tu revisión.'
+                      ? t('prs.empty.review')
                       : uiFilter === 'drafts'
-                        ? 'No hay borradores abiertos actualmente.'
-                        : 'Crea un Pull Request desde una rama local o worktree.'}
+                        ? t('prs.empty.drafts')
+                        : t('prs.empty.default')}
               </p>
             </div>
           ) : (
@@ -1309,10 +1334,10 @@ export function PrsScreen() {
                 <GitPullRequest size={22} />
               </div>
               <p className="mt-4 text-sm font-medium text-text">
-                Selecciona un Pull Request para inspeccionar su CI, reviews y cambios
+                {t('prs.selectPr')}
               </p>
               <p className="mt-1.5 text-xs text-text-muted">
-                Puedes revisar checks línea por línea, ver logs de fallos en vivo o pedirle a un agente que los corrija.
+                {t('prs.selectPrHint')}
               </p>
             </div>
           </div>
@@ -1329,7 +1354,7 @@ export function PrsScreen() {
                       return (
                         <span className={cx('inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium', state.cls)}>
                           <StateIcon size={12} />
-                          {state.label}
+                          {t(state.labelKey)}
                         </span>
                       );
                     })()}
@@ -1339,7 +1364,7 @@ export function PrsScreen() {
                       if (!mergeMeta) return null;
                       return (
                         <span className={cx('rounded-full border px-2.5 py-0.5 text-[11px] font-medium', mergeMeta.cls)}>
-                          {mergeMeta.label}
+                          {t(mergeMeta.labelKey)}
                         </span>
                       );
                     })()}
@@ -1350,7 +1375,7 @@ export function PrsScreen() {
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                     <button
                       type="button"
-                      title="Copiar nombre de la rama origen"
+                      title={t('prs.copyBranch')}
                       onClick={() => handleCopyBranch(activePr.headRefName)}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface/80 px-2 py-0.5 font-mono text-[11.5px] text-text-2 transition-colors hover:border-line-strong hover:text-text"
                     >
@@ -1362,16 +1387,16 @@ export function PrsScreen() {
                     </button>
 
                     <span>
-                      por <strong className="font-medium text-text-2">@{activePr.author}</strong>
+                      {t('prs.by')} <strong className="font-medium text-text-2">@{activePr.author}</strong>
                     </span>
 
                     <span className="font-mono text-[11.5px]">
                       <span className="text-gemini">+{activePr.additions}</span>{' '}
-                      <span className="text-danger">−{activePr.deletions}</span> · {activePr.changedFiles}{' '}
-                      {activePr.changedFiles === 1 ? 'archivo' : 'archivos'}
+                      <span className="text-danger">−{activePr.deletions}</span> ·{' '}
+                      {t('prs.filesCount', { n: activePr.changedFiles })}
                     </span>
 
-                    <span>actualizado {ago(activePr.updatedAt)}</span>
+                    <span>{t('prs.updatedInline', { when: ago(activePr.updatedAt) })}</span>
                   </div>
                 </div>
 
@@ -1384,7 +1409,7 @@ export function PrsScreen() {
                       className="inline-flex h-9 items-center gap-1.5 rounded-full border border-gold/60 bg-gold/15 px-3.5 text-xs font-medium text-gold transition-colors hover:bg-glass-hover"
                     >
                       <SquareArrowOutUpRight size={13} />
-                      <span>Abrir tarea</span>
+                      <span>{t('prs.openTask')}</span>
                     </button>
                   ) : (
                     <button
@@ -1394,7 +1419,7 @@ export function PrsScreen() {
                       className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface-raised px-3.5 text-xs font-medium text-text transition-colors hover:bg-glass-hover disabled:opacity-40"
                     >
                       {prActionBusy === 'checkout' ? <Loader2 size={13} className="animate-spin" /> : <Code2 size={13} />}
-                      <span>Traer como tarea</span>
+                      <span>{t('prs.checkoutTask')}</span>
                     </button>
                   )}
 
@@ -1406,6 +1431,7 @@ export function PrsScreen() {
                       className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 text-xs text-text-2 transition-colors hover:border-line-strong hover:text-text"
                     >
                       <ExternalLink size={13} />
+                      {/* i18n-ignore proper name */}
                       <span>GitHub</span>
                     </a>
                   )}
@@ -1448,9 +1474,9 @@ export function PrsScreen() {
               <div className="flex flex-wrap items-center gap-1 border-b border-line pb-2">
                 {(
                   [
-                    { id: 'conversation', label: `Conversación y reviews (${conversationCount})`, icon: MessageSquare },
-                    { id: 'changes', label: `Cambios (${changesCount} ${changesCount === 1 ? 'archivo' : 'archivos'})`, icon: FileCode2 },
-                    { id: 'commits', label: `Commits (${commitsCount})`, icon: GitCommitHorizontal },
+                    { id: 'conversation', label: t('prs.tabs.conversation', { n: conversationCount }), icon: MessageSquare },
+                    { id: 'changes', label: t('prs.tabs.changes', { n: changesCount }), icon: FileCode2 },
+                    { id: 'commits', label: t('prs.tabs.commits', { n: commitsCount }), icon: GitCommitHorizontal },
                   ] as const
                 ).map((tab) => {
                   const TabIcon = tab.icon;
@@ -1474,16 +1500,16 @@ export function PrsScreen() {
                 })}
               </div>
 
-              {/* Tab 1: Conversación y reviews */}
+              {/* Tab 1: Conversation and reviews */}
               {detailTab === 'conversation' && (
                 <div className="space-y-4">
                   {/* PR description + optional GFM checklist progress */}
                   <div className="rounded-[14px] border border-line bg-surface/60 p-4">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="label-mono">Descripción</p>
+                      <p className="label-mono">{t('prs.description')}</p>
                       {bodyChecklist.length > 0 && (
                         <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10.5px] text-text-2">
-                          Checklist {checklistDone}/{bodyChecklist.length}
+                          {t('prs.checklist', { done: checklistDone, total: bodyChecklist.length })}
                         </span>
                       )}
                     </div>
@@ -1492,7 +1518,7 @@ export function PrsScreen() {
                       activeDetailError ? (
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2.5 text-xs text-danger">
                           <span className="min-w-0 flex-1 break-words">
-                            No se pudo cargar el detalle del Pull Request: {activeDetailError}
+                            {t('prs.detailLoadFailed', { error: activeDetailError })}
                           </span>
                           <button
                             type="button"
@@ -1500,13 +1526,13 @@ export function PrsScreen() {
                             className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-danger/40 bg-surface px-2.5 text-[11.5px] font-medium text-text transition-colors hover:bg-surface-raised"
                           >
                             <RefreshCw size={11} />
-                            <span>Reintentar</span>
+                            <span>{t('common.retry')}</span>
                           </button>
                         </div>
                       ) : (
                         <div className="mt-3 flex items-center gap-2 text-xs text-text-muted">
                           <Loader2 size={14} className="animate-spin" />
-                          <span>Cargando detalle del Pull Request…</span>
+                          <span>{t('prs.detailLoading')}</span>
                         </div>
                       )
                     ) : selectedDetail.body?.trim() ? (
@@ -1522,7 +1548,7 @@ export function PrsScreen() {
                         <MarkdownView content={selectedDetail.body} className="mt-3" />
                       </>
                     ) : (
-                      <p className="mt-2 text-xs text-text-muted">Sin descripción.</p>
+                      <p className="mt-2 text-xs text-text-muted">{t('prs.noDescription')}</p>
                     )}
                   </div>
 
@@ -1530,24 +1556,25 @@ export function PrsScreen() {
                   {(hasReviewFeedback || activePr.reviewRequests.length > 0) && (
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-line bg-surface/60 p-3.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="label-mono mr-1">Reviews</span>
+                        <span className="label-mono mr-1">{t('prs.reviews')}</span>
                         {latestReviews.map((rev) => {
-                          const meta =
+                          const meta: { icon: typeof CheckCircle2; cls: string; labelKey: MessageKey } =
                             rev.state === 'APPROVED'
-                              ? { icon: CheckCircle2, cls: 'border-gemini/30 bg-gemini/15 text-gemini', label: 'Aprobó' }
+                              ? { icon: CheckCircle2, cls: 'border-gemini/30 bg-gemini/15 text-gemini', labelKey: 'prs.reviewApproved' }
                               : rev.state === 'CHANGES_REQUESTED'
-                                ? { icon: XCircle, cls: 'border-danger/40 bg-danger/12 text-danger', label: 'Pidió cambios' }
-                                : { icon: MessageSquareText, cls: 'border-line bg-surface text-text-2', label: 'Comentó' };
+                                ? { icon: XCircle, cls: 'border-danger/40 bg-danger/12 text-danger', labelKey: 'prs.reviewChangesRequested' }
+                                : { icon: MessageSquareText, cls: 'border-line bg-surface text-text-2', labelKey: 'prs.reviewCommented' };
                           const Icon = meta.icon;
+                          const metaLabel = t(meta.labelKey);
                           return (
                             <span
                               key={rev.id}
-                              title={rev.body || `${rev.author}: ${meta.label}`}
+                              title={rev.body || `${rev.author}: ${metaLabel}`}
                               className={cx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px]', meta.cls)}
                             >
                               <Icon size={12} />
                               <span className="font-medium">@{rev.author}</span>
-                              <span>· {meta.label}</span>
+                              <span>· {metaLabel}</span>
                             </span>
                           );
                         })}
@@ -1557,7 +1584,7 @@ export function PrsScreen() {
                             className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-text-muted"
                           >
                             <span>@{req}</span>
-                            <span>· Pendiente</span>
+                            <span>· {t('prs.reviewBadge.pending')}</span>
                           </span>
                         ))}
                       </div>
@@ -1570,7 +1597,7 @@ export function PrsScreen() {
                           className="inline-flex h-8 items-center gap-1.5 rounded-full bg-cta px-3.5 text-xs font-medium text-cta-text transition-colors hover:bg-white disabled:opacity-40"
                         >
                           {prActionBusy === 'addressReview' ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                          <span>Atender feedback con agente</span>
+                          <span>{t('prs.addressFeedback')}</span>
                         </button>
                       )}
                     </div>
@@ -1579,7 +1606,7 @@ export function PrsScreen() {
                   {/* Inline review threads */}
                   {activeThreads.length > 0 && (
                     <div className="space-y-3">
-                      <p className="label-mono">Hilos de revisión ({activeThreads.length})</p>
+                      <p className="label-mono">{t('prs.threads', { n: activeThreads.length })}</p>
                       {activeThreads.map((thread, idx) => (
                         <ReviewThreadCard
                           key={thread[0]?.id ?? idx}
@@ -1594,7 +1621,7 @@ export function PrsScreen() {
                   {/* Review summary bodies (if any review included a top-level comment) */}
                   {latestReviews.some((r) => r.body?.trim()) && (
                     <div className="space-y-2.5">
-                      <p className="label-mono">Notas de revisión</p>
+                      <p className="label-mono">{t('prs.reviewNotes')}</p>
                       {latestReviews
                         .filter((r) => r.body?.trim())
                         .map((rev) => (
@@ -1612,7 +1639,7 @@ export function PrsScreen() {
                   {/* General PR comments */}
                   {activeComments.length > 0 && (
                     <div className="space-y-2.5">
-                      <p className="label-mono">Comentarios ({activeComments.length})</p>
+                      <p className="label-mono">{t('prs.comments', { n: activeComments.length })}</p>
                       {activeComments.map((c) => (
                         <div key={c.id} className="rounded-[14px] border border-line bg-surface/60 px-4 py-3">
                           <div className="flex items-center justify-between gap-2 text-xs">
@@ -1628,7 +1655,7 @@ export function PrsScreen() {
                   {/* Quick comment composer */}
                   <form onSubmit={handlePostComment} className="rounded-[14px] border border-line bg-surface/60 p-3.5">
                     <label className="label-mono block" htmlFor="pr-new-comment">
-                      Nuevo comentario en el PR
+                      {t('prs.newComment')}
                     </label>
                     <textarea
                       id="pr-new-comment"
@@ -1638,7 +1665,7 @@ export function PrsScreen() {
                         setCommentText(e.target.value);
                         if (commentError) setCommentError(undefined);
                       }}
-                      placeholder="Escribe un comentario en Markdown para publicar en GitHub…"
+                      placeholder={t('prs.commentPlaceholder')}
                       className="mt-2 w-full resize-y rounded-[var(--radius-chip)] border border-line bg-surface px-3 py-2 text-xs leading-relaxed text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
                     />
                     {commentError && (
@@ -1653,21 +1680,21 @@ export function PrsScreen() {
                         className="inline-flex h-9 items-center gap-1.5 rounded-full bg-cta px-4 text-xs font-medium text-cta-text transition-colors hover:bg-white disabled:opacity-40"
                       >
                         {prActionBusy === 'comment' ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                        <span>Publicar comentario</span>
+                        <span>{t('prs.postComment')}</span>
                       </button>
                     </div>
                   </form>
                 </div>
               )}
 
-              {/* Tab 2: Cambios (Archivos) */}
+              {/* Tab 2: Changes (files) */}
               {detailTab === 'changes' && (
                 <div className="space-y-3">
                   {activeDiff === undefined ? (
                     activeDiffError ? (
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-danger/40 bg-danger/10 px-4 py-3 text-xs text-danger">
                         <span className="min-w-0 flex-1 break-words">
-                          No se pudieron cargar los cambios del Pull Request: {activeDiffError}
+                          {t('prs.diffLoadFailed', { error: activeDiffError })}
                         </span>
                         <button
                           type="button"
@@ -1675,25 +1702,25 @@ export function PrsScreen() {
                           className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-danger/40 bg-surface px-3 text-xs font-medium text-text transition-colors hover:bg-surface-raised"
                         >
                           <RefreshCw size={12} />
-                          <span>Reintentar</span>
+                          <span>{t('common.retry')}</span>
                         </button>
                       </div>
                     ) : (
                       <div className="flex items-center justify-center gap-2 rounded-[14px] border border-line bg-surface/50 py-10 text-xs text-text-muted">
                         <Loader2 size={15} className="animate-spin" />
-                        <span>Cargando cambios del Pull Request…</span>
+                        <span>{t('prs.diffLoading')}</span>
                       </div>
                     )
                   ) : activeDiff.length === 0 ? (
                     <div className="rounded-[14px] border border-line bg-surface/50 py-10 text-center text-xs text-text-muted">
-                      Este Pull Request no tiene cambios de archivos visibles.
+                      {t('prs.noChanges')}
                     </div>
                   ) : (
                     <>
                       {activeDiffError && (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
                           <span className="min-w-0 flex-1 break-words">
-                            Error al actualizar los cambios: {activeDiffError}
+                            {t('prs.diffRefreshFailed', { error: activeDiffError })}
                           </span>
                           <button
                             type="button"
@@ -1701,7 +1728,7 @@ export function PrsScreen() {
                             className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-danger/40 bg-surface px-2.5 text-[11.5px] font-medium text-text hover:bg-surface-raised"
                           >
                             <RefreshCw size={11} />
-                            <span>Reintentar</span>
+                            <span>{t('common.retry')}</span>
                           </button>
                         </div>
                       )}
@@ -1713,7 +1740,7 @@ export function PrsScreen() {
                             type="text"
                             value={fileFilter}
                             onChange={(e) => setFileFilter(e.target.value)}
-                            placeholder="Filtrar archivos modificados…"
+                            placeholder={t('prs.filterFiles')}
                             className="h-8 w-full rounded-[var(--radius-chip)] border border-line bg-surface pl-9 pr-3 font-mono text-xs text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
                           />
                         </div>
@@ -1760,7 +1787,7 @@ export function PrsScreen() {
                     activeDetailError ? (
                       <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs text-danger">
                         <span className="min-w-0 flex-1 break-words">
-                          No se pudieron cargar los commits del Pull Request: {activeDetailError}
+                          {t('prs.commitsLoadFailed', { error: activeDetailError })}
                         </span>
                         <button
                           type="button"
@@ -1768,17 +1795,17 @@ export function PrsScreen() {
                           className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-danger/40 bg-surface px-3 text-xs font-medium text-text transition-colors hover:bg-surface-raised"
                         >
                           <RefreshCw size={12} />
-                          <span>Reintentar</span>
+                          <span>{t('common.retry')}</span>
                         </button>
                       </div>
                     ) : (
                       <div className="flex items-center justify-center gap-2 py-10 text-xs text-text-muted">
                         <Loader2 size={15} className="animate-spin" />
-                        <span>Cargando commits…</span>
+                        <span>{t('prs.commitsLoading')}</span>
                       </div>
                     )
                   ) : activeCommits.length === 0 ? (
-                    <p className="py-10 text-center text-xs text-text-muted">No hay commits listados en este PR.</p>
+                    <p className="py-10 text-center text-xs text-text-muted">{t('prs.noCommits')}</p>
                   ) : (
                     <ul className="divide-y divide-line">
                       {activeCommits.map((commit) => {
@@ -1800,7 +1827,7 @@ export function PrsScreen() {
 
                             <button
                               type="button"
-                              title="Copiar SHA del commit"
+                              title={t('prs.copySha')}
                               onClick={() => {
                                 void navigator.clipboard?.writeText(commit.oid).catch(() => undefined);
                                 setCopiedSha(commit.oid);

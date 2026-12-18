@@ -15,6 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { PrCheckRun } from '@hub/shared';
+import { useT, type MessageKey } from '../i18n';
 import { cx } from './primitives';
 
 export interface PrCheckLogEntry {
@@ -80,26 +81,26 @@ function formatDuration(seconds: number): string {
   return remMin > 0 ? `${hrs}h ${remMin}m` : `${hrs}h`;
 }
 
-function statusLabel(check: PrCheckRun): string {
-  if (check.status === 'in_progress') return 'En curso';
-  if (check.status === 'queued') return 'En cola';
+function statusKey(check: PrCheckRun): MessageKey {
+  if (check.status === 'in_progress') return 'prs.ci.status.inProgress';
+  if (check.status === 'queued') return 'prs.ci.status.queued';
   switch (check.conclusion) {
     case 'success':
-      return 'Pasó';
+      return 'prs.ci.status.success';
     case 'failure':
-      return 'Falló';
+      return 'prs.ci.status.failure';
     case 'timed_out':
-      return 'Tiempo agotado';
+      return 'prs.ci.status.timedOut';
     case 'action_required':
-      return 'Acción requerida';
+      return 'prs.ci.status.actionRequired';
     case 'skipped':
-      return 'Omitido';
+      return 'prs.ci.status.skipped';
     case 'cancelled':
-      return 'Cancelado';
+      return 'prs.ci.status.cancelled';
     case 'neutral':
-      return 'Neutral';
+      return 'prs.ci.status.neutral';
     default:
-      return 'Pendiente';
+      return 'prs.ci.status.pending';
   }
 }
 
@@ -125,6 +126,7 @@ const BUCKET_ORDER: Record<CheckBucket, number> = {
 
 /** Compact segmented CI bar used on PR list cards (up to 16 crisp segments + N/M counter). */
 export const MiniCiBar = memo(function MiniCiBar({ checks }: { checks: PrCheckRun[] }) {
+  const t = useT();
   const stats = useMemo(() => summarizeChecks(checks), [checks]);
   const visible = useMemo(() => {
     if (checks.length <= 16) return checks;
@@ -136,20 +138,20 @@ export const MiniCiBar = memo(function MiniCiBar({ checks }: { checks: PrCheckRu
     return (
       <div className="flex items-center gap-2 text-[10.5px] text-text-muted">
         <div className="h-1 flex-1 rounded-full bg-surface-raised" />
-        <span className="font-mono">Sin CI</span>
+        <span className="font-mono">{t('prs.ci.none')}</span>
       </div>
     );
   }
 
   return (
     <div className="flex items-center gap-2">
-      <div className="flex flex-1 items-center gap-0.5" aria-label={`CI: ${stats.passed} de ${stats.total} checks pasaron`}>
+      <div className="flex flex-1 items-center gap-0.5" aria-label={t('prs.ci.miniAria', { passed: stats.passed, total: stats.total })}>
         {visible.map((c) => {
           const bucket = classifyCheck(c);
           return (
             <span
               key={c.id}
-              title={`${c.name}: ${statusLabel(c)}`}
+              title={`${c.name}: ${t(statusKey(c))}`}
               className={cx('h-1.5 flex-1 rounded-full transition-colors', segmentClass(bucket))}
             />
           );
@@ -199,6 +201,7 @@ const CheckRow = memo(function CheckRow({
   onRerun,
   onFixCi,
 }: CheckRowProps) {
+  const t = useT();
   const bucket = classifyCheck(check);
   const isLiveRunning = check.status === 'in_progress' && Boolean(check.startedAt);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -258,7 +261,8 @@ const CheckRow = memo(function CheckRow({
         }
         className={cx(
           'flex items-center gap-3 px-4 py-2.5 transition-colors',
-          canExpand && 'cursor-pointer hover:bg-glass-hover',
+          // i18n-ignore scanner false positive: className, no text
+        canExpand && 'cursor-pointer hover:bg-glass-hover',
           bucket === 'failed' && 'border-l-2 border-l-danger bg-danger/10',
           bucket === 'running' && 'border-l-2 border-l-warning bg-warning/10',
         )}
@@ -278,7 +282,7 @@ const CheckRow = memo(function CheckRow({
           )}
         </div>
 
-        {/* Center check identity + workflow + Spanish status */}
+        {/* Center check identity + workflow + status */}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-[13px] font-medium text-text" title={check.name}>
@@ -301,7 +305,7 @@ const CheckRow = memo(function CheckRow({
                       : 'text-text-muted',
               )}
             >
-              {statusLabel(check)}
+              {t(statusKey(check))}
             </span>
           </div>
         </div>
@@ -323,7 +327,7 @@ const CheckRow = memo(function CheckRow({
             <button
               type="button"
               disabled={Boolean(actionBusy)}
-              title="Re-ejecutar este workflow"
+              title={t('prs.ci.rerunTitle')}
               onClick={(e) => {
                 e.stopPropagation();
                 onRerun(check.runId!, false);
@@ -331,7 +335,7 @@ const CheckRow = memo(function CheckRow({
               className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-surface/70 px-2 text-[11.5px] text-text-2 transition-colors hover:border-line-strong hover:bg-surface-raised hover:text-text disabled:opacity-40"
             >
               <RotateCw size={12} className={cx(actionBusy === 'rerun' && 'animate-spin')} />
-              <span>Re-ejecutar</span>
+              <span>{t('prs.ci.rerun')}</span>
             </button>
           )}
 
@@ -340,7 +344,7 @@ const CheckRow = memo(function CheckRow({
               href={check.detailsUrl}
               target="_blank"
               rel="noreferrer"
-              title="Ver detalle del check en GitHub"
+              title={t('prs.ci.detailsTitle')}
               onClick={(e) => e.stopPropagation()}
               className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface/70 text-text-muted transition-colors hover:border-line-strong hover:bg-surface-raised hover:text-text"
             >
@@ -364,7 +368,7 @@ const CheckRow = memo(function CheckRow({
               )}
             >
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              <span>Ver log</span>
+              <span>{t('prs.ci.viewLog')}</span>
             </button>
           )}
         </div>
@@ -377,10 +381,11 @@ const CheckRow = memo(function CheckRow({
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface/60 px-3 py-1.5">
               <div className="flex items-center gap-2 text-[11px] text-text-muted">
                 <Terminal size={12} className="text-text-2" />
+                {/* i18n-ignore GitHub Actions term and run id, same in both languages */}
                 <span className="font-mono">Run #{check.runId}</span>
                 {logEntry?.truncated && (
                   <span className="rounded bg-warning/15 px-1.5 py-0.5 font-mono text-[10px] text-warning">
-                    Truncado a últimas líneas
+                    {t('prs.ci.truncated')}
                   </span>
                 )}
               </div>
@@ -392,7 +397,7 @@ const CheckRow = memo(function CheckRow({
                   className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[11px] text-text-2 transition-colors hover:border-line-strong hover:text-text disabled:opacity-40"
                 >
                   {copied ? <Check size={12} className="text-gemini" /> : <Copy size={12} />}
-                  <span>{copied ? 'Copiado' : 'Copiar log'}</span>
+                  <span>{copied ? t('common.copied') : t('prs.ci.copyLog')}</span>
                 </button>
                 <button
                   type="button"
@@ -401,7 +406,7 @@ const CheckRow = memo(function CheckRow({
                   className="inline-flex h-7 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[11px] text-text-2 transition-colors hover:border-line-strong hover:text-text disabled:opacity-40"
                 >
                   <RotateCw size={12} />
-                  <span>Re-ejecutar</span>
+                  <span>{t('prs.ci.rerun')}</span>
                 </button>
                 <button
                   type="button"
@@ -416,7 +421,7 @@ const CheckRow = memo(function CheckRow({
                   className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-cta px-2.5 text-[11px] font-medium text-cta-text transition-colors hover:bg-white disabled:opacity-40"
                 >
                   <Sparkles size={12} />
-                  <span>Enviar este fallo al agente</span>
+                  <span>{t('prs.ci.sendFailure')}</span>
                 </button>
               </div>
             </div>
@@ -425,12 +430,12 @@ const CheckRow = memo(function CheckRow({
               {logEntry?.loading ? (
                 <div className="flex items-center gap-2 py-4 text-text-muted">
                   <Loader2 size={14} className="animate-spin text-warning" />
-                  <span>Cargando log de GitHub Actions…</span>
+                  <span>{t('prs.ci.loadingLog')}</span>
                 </div>
               ) : logEntry?.error ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2.5 text-danger">
                   <span className="min-w-0 flex-1 break-words font-sans text-xs">
-                    No se pudo cargar el log: {logEntry.error}
+                    {t('prs.ci.logLoadFailed', { error: logEntry.error })}
                   </span>
                   <button
                     type="button"
@@ -438,11 +443,11 @@ const CheckRow = memo(function CheckRow({
                     className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-danger/40 bg-surface px-2.5 font-sans text-[11.5px] font-medium text-text transition-colors hover:bg-surface-raised"
                   >
                     <RotateCw size={11} />
-                    <span>Reintentar</span>
+                    <span>{t('common.retry')}</span>
                   </button>
                 </div>
               ) : logLines.length === 0 ? (
-                <p className="py-3 text-text-muted">Sin salida de log disponible para esta ejecución.</p>
+                <p className="py-3 text-text-muted">{t('prs.ci.noLog')}</p>
               ) : (
                 logLines.map((line, idx) => {
                   const isErr = ERROR_LINE_RE.test(line);
@@ -481,6 +486,7 @@ export function PrCiPipeline({
   onRerun,
   onFixCi,
 }: PrCiPipelineProps) {
+  const t = useT();
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   // Reset expanded rows when switching to a different PR.
@@ -501,24 +507,26 @@ export function PrCiPipeline({
   );
 
   const summaryTitle = useMemo(() => {
-    if (stats.total === 0) return 'Sin checks de CI configurados';
+    if (stats.total === 0) return t('prs.ci.noChecks');
+    const failedN = t('prs.ci.failedN', { n: stats.failed });
+    const passedN = t('prs.ci.passedN', { n: stats.passed });
     if (stats.failed > 0 && stats.running > 0) {
-      return `${stats.failed} ${stats.failed === 1 ? 'falló' : 'fallaron'} · ${stats.running} en curso · ${stats.passed} ${stats.passed === 1 ? 'pasó' : 'pasaron'}`;
+      return [failedN, t('prs.ci.runningN', { n: stats.running }), passedN].join(' · ');
     }
     if (stats.failed > 0) {
-      const parts = [`${stats.failed} ${stats.failed === 1 ? 'falló' : 'fallaron'}`];
-      if (stats.passed > 0) parts.push(`${stats.passed} ${stats.passed === 1 ? 'pasó' : 'pasaron'}`);
-      if (stats.skipped > 0) parts.push(`${stats.skipped} omitidos`);
+      const parts = [failedN];
+      if (stats.passed > 0) parts.push(passedN);
+      if (stats.skipped > 0) parts.push(t('prs.ci.skippedN', { n: stats.skipped }));
       return parts.join(' · ');
     }
     if (stats.running > 0) {
-      return `En curso · ${stats.passed + stats.skipped}/${stats.total} completados`;
+      return t('prs.ci.inProgressSummary', { done: stats.passed + stats.skipped, total: stats.total });
     }
     if (stats.passed > 0) {
-      return `Todos los checks pasaron (${stats.passed}/${stats.total})`;
+      return t('prs.ci.allPassed', { passed: stats.passed, total: stats.total });
     }
-    return `${stats.skipped} checks omitidos o neutrales`;
-  }, [stats]);
+    return t('prs.ci.onlySkipped', { n: stats.skipped });
+  }, [stats, t]);
 
   const handleToggleExpand = useCallback(
     (check: PrCheckRun) => {
@@ -550,13 +558,13 @@ export function PrCiPipeline({
     <section className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface/60">
       {/* Segmented animated progress bar across top of CI card */}
       {sortedChecks.length > 0 && (
-        <div className="flex gap-1 bg-bg-deep/70 px-3 py-2" aria-label="Progreso de checks de CI">
+        <div className="flex gap-1 bg-bg-deep/70 px-3 py-2" aria-label={t('prs.ci.progressAria')}>
           {sortedChecks.map((c) => {
             const bucket = classifyCheck(c);
             return (
               <div
                 key={c.id}
-                title={`${c.name}: ${statusLabel(c)}`}
+                title={`${c.name}: ${t(statusKey(c))}`}
                 className={cx('h-1.5 flex-1 rounded-full transition-colors', segmentClass(bucket))}
               />
             );
@@ -581,8 +589,8 @@ export function PrCiPipeline({
               <h3 className="text-[13.5px] font-medium text-text">{summaryTitle}</h3>
               {stats.total > 0 && (
                 <span className="font-mono text-[11px] text-text-muted">
-                  {stats.passed} ok · {stats.failed} fallos · {stats.running} activos
-                  {stats.skipped > 0 ? ` · ${stats.skipped} omitidos` : ''}
+                  {t('prs.ci.counters', { passed: stats.passed, failed: stats.failed, running: stats.running })}
+                  {stats.skipped > 0 ? ` · ${t('prs.ci.skippedN', { n: stats.skipped })}` : ''}
                 </span>
               )}
             </div>
@@ -599,7 +607,7 @@ export function PrCiPipeline({
                 className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong bg-surface-raised px-3 text-xs text-text transition-colors hover:bg-glass-hover disabled:opacity-40"
               >
                 <RotateCw size={13} className={cx(actionBusy === 'rerun' && 'animate-spin')} />
-                <span>Re-ejecutar fallidos</span>
+                <span>{t('prs.ci.rerunFailed')}</span>
               </button>
             )}
             <button
@@ -609,7 +617,7 @@ export function PrCiPipeline({
               className="inline-flex h-8 items-center gap-1.5 rounded-full bg-cta px-3.5 text-xs font-medium text-cta-text transition-colors hover:bg-white disabled:opacity-40"
             >
               {actionBusy === 'fixCi' ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-              <span>Arreglar CI con agente</span>
+              <span>{t('prs.ci.fixWithAgent')}</span>
             </button>
           </div>
         )}
