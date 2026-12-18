@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { HubError, MSG_EN, errorEvent, msg, noticeEvent, toErrorMsg } from './messages';
+
+describe('messages', () => {
+  it('builds an English fallback from the catalog', () => {
+    expect(msg('task.merged', { title: 'Login', target: 'main', files: 2 })).toEqual({
+      code: 'task.merged',
+      params: { title: 'Login', target: 'main', files: 2 },
+      message: '“Login” merged into main (2 files).',
+    });
+  });
+  it('omits params when none are given', () => {
+    expect(msg('memory.noteSaved')).toEqual({ code: 'memory.noteSaved', message: 'Note saved to the Context Hub.' });
+  });
+  it('keeps HubError messages and wraps anything else as error.raw', () => {
+    const known = new HubError(msg('pr.commentPosted'));
+    expect(known.message).toBe('Comment posted on GitHub.');
+    expect(toErrorMsg(known).code).toBe('pr.commentPosted');
+    expect(toErrorMsg(new Error('fatal: not a git repository'))).toEqual({
+      code: 'error.raw',
+      params: { detail: 'fatal: not a git repository' },
+      message: 'fatal: not a git repository',
+    });
+    expect(toErrorMsg('boom').params).toEqual({ detail: 'boom' });
+  });
+  it('builds notice and error events that carry both message and msg', () => {
+    const m = msg('arena.ready');
+    expect(noticeEvent('info', m)).toEqual({ t: 'notice', tone: 'info', message: m.message, msg: m });
+    expect(errorEvent(new Error('x'))).toEqual({ t: 'error', message: 'x', msg: toErrorMsg(new Error('x')) });
+  });
+  it('has English-only templates', () => {
+    for (const tpl of Object.values(MSG_EN)) expect(tpl).not.toMatch(/[¿¡áéíóúñÁÉÍÓÚÑ«»]/);
+  });
+});

@@ -487,6 +487,8 @@ export interface HubSettings {
   minimizeToTray?: boolean;
   /** Dark atmospheric background gradient theme (espresso, ocean, forest, amethyst, sunset, obsidian). */
   theme?: ThemeId;
+  /** UI language, mirrored from the desktop (Fase 18 §4.4). Used only for content the core writes for the person. */
+  locale?: 'es' | 'en';
   /** Reduce 3D GPU load: disables N8AO postprocessing and renders the code city on demand when idle. */
   lowGpu?: boolean;
   /** Optional local credentials for importing tickets from Jira or Linear (Plan 4, Fase 11.4). */

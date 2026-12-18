@@ -1,3 +1,4 @@
+import type { Msg } from './messages';
 import type {
   WorktreeView,
   SimilarWork,
@@ -120,18 +121,18 @@ export type HubEvent =
       error?: PrPanelError;
     }
   | { t: 'pr.detailed'; detail: PrDetail; updatedAt: string }
-  | { t: 'pr.detailError'; number: number; message: string }
+  | { t: 'pr.detailError'; number: number; message: string; msg?: Msg }
   | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string }
   | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string }
-  | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; message: string; url?: string }
+  | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; message: string; url?: string; msg?: Msg }
   | { t: 'library.updated'; rules: ReusableRule[]; prompts: ReusablePrompt[] }
   | { t: 'codeIndex.updated'; status: CodeIndexStatus }
   | { t: 'codeGraph.stats'; stats: CodeGraphStats }
   | { t: 'codeGraph.plan'; plan: BuildingPlan }
   | { t: 'codeGraph.planError'; module: string; error: string }
   /** Non-error information for a toast (budget alerts, automatic triggers). */
-  | { t: 'notice'; message: string; tone: 'info' | 'warn' }
-  | { t: 'error'; message: string };
+  | { t: 'notice'; message: string; tone: 'info' | 'warn'; msg?: Msg }
+  | { t: 'error'; message: string; msg?: Msg };
 
 /** Commands from UI to core. */
 export type HubCommand =
