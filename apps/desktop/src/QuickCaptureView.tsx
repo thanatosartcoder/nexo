@@ -6,6 +6,7 @@ import { inTauri } from './state/core';
 import { isTicketInput, isTicketUrl } from './state/ticketInput';
 import { useHub } from './state/store';
 import { Pill, cx } from './components/primitives';
+import { describeMsg } from './i18n';
 
 /**
  * Floating system-wide Quick Capture window (`index.html?view=quick-capture`, Plan 4, Fase 14.1).
@@ -156,7 +157,7 @@ export function QuickCaptureView() {
             />
             {ticketImport?.error && !ticketImport.loading && (
               <p className="mt-1.5 rounded-[10px] border border-warning/40 bg-surface px-3 py-1.5 text-[12px] text-warning">
-                {ticketImport.error}
+                {describeMsg(ticketImport.errorMsg, ticketImport.error)}
               </p>
             )}
             {isTicketRef && (

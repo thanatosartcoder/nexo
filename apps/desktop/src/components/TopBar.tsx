@@ -11,7 +11,7 @@ import { ProviderIcon, cx } from './primitives';
 import { LanguageBar } from './LanguageBar';
 import { QuotasPanel } from './QuotasPanel';
 import { chooseProject, inTauri, pickFolder } from '../state/core';
-import { useT } from '../i18n';
+import { describeMsg, useT } from '../i18n';
 
 type Translate = ReturnType<typeof useT>;
 
@@ -368,8 +368,8 @@ function NewTaskInput() {
           )}
           {myTicketImport?.error && !myTicketImport.loading && (
             <div className="flex items-start justify-between gap-2 rounded-[10px] border border-warning/40 bg-surface px-3 py-2 text-xs text-warning">
-              <span className="leading-relaxed">{myTicketImport.error}</span>
-              {myTicketImport.error.includes('Ajustes') && (
+              <span className="leading-relaxed">{describeMsg(myTicketImport.errorMsg, myTicketImport.error)}</span>
+              {myTicketImport.needsSettings && (
                 <button
                   type="button"
                   onClick={() => {

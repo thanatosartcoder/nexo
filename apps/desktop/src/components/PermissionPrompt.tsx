@@ -1,6 +1,6 @@
 import { ShieldAlert, Terminal } from 'lucide-react';
 import { useHub } from '../state/store';
-import { useT } from '../i18n';
+import { describeMsg, useT } from '../i18n';
 
 /**
  * Live interactive command approval dialog (Plan 4, Fase 11.1).
@@ -45,7 +45,7 @@ export function PermissionPrompt() {
           >
             {req.taskTitle}
           </button>
-          <p className="mt-1 text-[12px] text-text-muted">{req.reason}</p>
+          <p className="mt-1 text-[12px] text-text-muted">{describeMsg(req.reasonMsg, req.reason)}</p>
         </div>
       </div>
 

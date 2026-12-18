@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import type { FileDiff } from '@hub/shared';
 import { useHub } from '../state/store';
-import { useT } from '../i18n';
+import { describeMsg, useT } from '../i18n';
 import { diffCommentsPrompt } from '../agent-text';
 import {
   buildFileTree,
@@ -470,7 +470,7 @@ export function DiffView() {
             <Loader2 size={15} className="animate-spin" /> {t('common.computingDiff')}
           </p>
         ) : !diff.available ? (
-          <p className="m-auto max-w-md text-center text-sm text-text-2">{diff.reason}</p>
+          <p className="m-auto max-w-md text-center text-sm text-text-2">{describeMsg(diff.reasonMsg, diff.reason ?? '')}</p>
         ) : diff.files.length === 0 ? (
           <p className="m-auto text-sm text-text-muted">{t('diff.emptyWorktree')}</p>
         ) : (

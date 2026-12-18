@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { msg } from '@hub/shared';
+import { msg, nestMsg } from '@hub/shared';
 import { describeMsg, detectLocale, getLocale, setLocale, t, translatorFor } from './locale';
 
 describe('detectLocale', () => {
@@ -42,6 +42,27 @@ describe('t and describeMsg', () => {
     expect(describeMsg(group, 'x')).toBe('Flujo «F»: aprobado; sigue con Tester + Docs.');
     const own = msg('flow.approved', { flow: 'F', step: 'Mi paso' });
     expect(describeMsg(own, 'x')).toBe('Flujo «F»: aprobado; sigue con Mi paso.');
+  });
+  it('formats number params with the locale, keeping plurals and ids intact', async () => {
+    const m = msg('rules.truncated', { max: 50000, count: 3 });
+    expect(describeMsg(m, 'x')).toContain('50.000');
+    // Plural selectors still pick the right branch (and `#` is formatted too).
+    expect(describeMsg(msg('worktrees.removed', { count: 1200 }), 'x')).toBe('1200 worktrees eliminados.'.replace('1200', (1200).toLocaleString('es')));
+    // Identifiers stay raw: PR #1234, HTTP status, YAML line.
+    expect(describeMsg(msg('pr.approved', { number: 1234 }), 'x')).toBe('PR #1234 aprobado en GitHub.');
+    await setLocale('en', { persist: false });
+    expect(describeMsg(m, 'x')).toBe('Active rules exceed 50,000 characters: only the first 3 were applied.');
+    expect(describeMsg(msg('pr.approved', { number: 1234 }), 'x')).toBe('PR #1234 approved on GitHub.');
+    expect(describeMsg(msg('ticket.jiraHttp', { status: 404, key: 'APP-1' }), 'x')).toContain('HTTP 404');
+  });
+  it('renders a nested reason code in the UI language', async () => {
+    const reason = msg('quota.reason.autoBudget', { cap: 80 });
+    const m = msg('flow.noQuota', nestMsg('reason', reason));
+    expect(describeMsg(m, 'x')).toBe('Sin cuota: llegó al presupuesto semanal para trabajo automático (80 %)');
+    const sw = msg('quota.noProvider', nestMsg('reason', msg('quota.switch.sessionAt', { model: 'Opus', pct: 96 })));
+    expect(describeMsg(sw, 'x')).toBe('Opus al 96 % de la sesión. No hay otro proveedor con cuota disponible.');
+    await setLocale('en', { persist: false });
+    expect(describeMsg(m, 'x')).toBe('No quota: reached its weekly budget for automatic work (80 %)');
   });
   it('shows error.raw untranslated and uses the fallback without msg', () => {
     expect(describeMsg(msg('error.raw', { detail: 'fatal: bad ref' }), 'x')).toBe('fatal: bad ref');

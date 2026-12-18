@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useHub } from '../state/store';
 import { Pill, ProviderBadge } from './primitives';
-import { useT } from '../i18n';
+import { describeMsg, useT } from '../i18n';
 
 /**
  * Subscription switch warning (SPEC §7.4 / §12.3): origin badge shrinks and dims,
@@ -60,7 +60,7 @@ export function SwitchNotice() {
           <div className="min-w-0">
             <p className="label-mono">{t('switchNotice.title', { left })}</p>
             <h2 id="switch-title" className="mt-1 text-[15px] font-medium text-text">
-              {proposal.reason.replace(/\.+$/, '')}.
+              {describeMsg(proposal.reasonMsg, proposal.reason).replace(/\.+$/, '')}.
             </h2>
             <p id="switch-desc" className="mt-1 text-[13px] leading-relaxed text-text-2">
               {t('switchNotice.body', { task: task?.title ?? proposal.taskId, model: proposal.to.label })}

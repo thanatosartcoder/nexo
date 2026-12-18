@@ -3,6 +3,7 @@ import { parse } from 'yaml';
 import type { CoreStatus } from './core';
 import { emptyGame } from './game';
 import { isWaitingForQuota } from './flowNotes';
+import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, t } from '../i18n';
@@ -33,6 +34,7 @@ import type {
   MemoryEntry,
   ModelPrice,
   ModelRef,
+  Msg,
   PermissionRequest,
   PrDetail,
   PrPanelError,
@@ -86,6 +88,8 @@ export interface SwitchProposal {
   from: ModelRef;
   to: ModelRef;
   reason: string;
+  /** Coded reason (`quota.switch.*`); render with describeMsg. */
+  reasonMsg?: Msg;
   autoAt: number;
 }
 
@@ -154,7 +158,18 @@ interface HubState {
   suggestedCommands: string[];
   clearSuggestedCommands: () => void;
   /** Latest ticket import attempt (Jira / GitHub Issues / Linear, Fase 11.4). */
-  ticketImport?: { loading: boolean; input: string; source?: 'topbar' | 'modal' | 'quick-capture'; ticket?: ImportedTicket; error?: string; seq: number };
+  ticketImport?: {
+    loading: boolean;
+    input: string;
+    source?: 'topbar' | 'modal' | 'quick-capture';
+    ticket?: ImportedTicket;
+    error?: string;
+    /** Coded error (Fase 18): render with describeMsg; `error` is its English fallback. */
+    errorMsg?: Msg;
+    /** The error is fixed in Settings · Integrations (decided by code). */
+    needsSettings?: boolean;
+    seq: number;
+  };
   importTicket: (input: string, source?: 'topbar' | 'modal' | 'quick-capture') => void;
   clearTicketImport: () => void;
   generating: boolean;
@@ -699,10 +714,12 @@ export const useHub = create<HubState>((set, get) => ({
             source: s.ticketImport?.source,
             ticket: e.ticket,
             error: e.error,
+            errorMsg: e.errorMsg,
+            needsSettings: ticketNeedsSettings(e.errorMsg),
             seq: (s.ticketImport?.seq ?? 0) + 1,
           },
         }));
-        if (e.error) pushToast({ kind: 'warn', text: e.error });
+        if (e.error) pushToast({ kind: 'warn', text: describeMsg(e.errorMsg, e.error) });
         break;
       case 'shell.opened':
       case 'shell.output':
@@ -973,6 +990,7 @@ export const useHub = create<HubState>((set, get) => ({
             from: e.from,
             to: e.to,
             reason: e.reason,
+            reasonMsg: e.reasonMsg,
             autoAt: Date.parse(e.autoAt),
           },
         });

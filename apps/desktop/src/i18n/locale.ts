@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { formatMessage, type Msg, type MsgParams } from '@hub/shared';
+import { MSG_EN, formatMessage, type Msg, type MsgCode, type MsgParams } from '@hub/shared';
 import { flatten, pseudoize } from './dict';
 import { es, type MessageKey } from './es';
 
@@ -91,8 +91,45 @@ export function useT(): typeof t {
 export function describeMsg(m: Msg | undefined, fallback: string): string {
   if (!m) return fallback;
   if (m.code === 'error.raw') return String(m.params?.detail ?? m.message);
-  const tpl = active.get(`core.${m.code}`);
-  return tpl ? formatMessage(tpl, withRoleNames(m.params), intlLocale()) : m.message;
+  const tpl = coreTemplate(m.code);
+  return tpl ? render(tpl, m.params) : m.message;
+}
+
+/** `core.<code>` in the active dictionary (es, pseudo); English (no core zone) uses MSG_EN. */
+function coreTemplate(code: string): string | undefined {
+  return active.get(`core.${code}`) ?? (Object.hasOwn(MSG_EN, code) ? MSG_EN[code as MsgCode] : undefined);
+}
+
+function render(tpl: string, params: MsgParams | undefined): string {
+  return formatMessage(tpl, localNumbers(tpl, withNested(withRoleNames(params))), intlLocale());
+}
+
+/** Numbers that are identifiers, not quantities: never grouped (PR #1234, HTTP 404, line 1200). */
+const ID_PARAMS = new Set(['number', 'status', 'line', 'runId']);
+
+/** Number params in the UI's number format, except plural/select selectors (their `#` is formatted already) and ids. */
+function localNumbers(tpl: string, params: MsgParams | undefined): MsgParams | undefined {
+  if (!params) return params;
+  const selectors = new Set([...tpl.matchAll(/\{\s*(\w+)\s*,\s*(?:plural|select)/g)].map((x) => x[1]!));
+  const out: MsgParams = { ...params };
+  for (const [k, v] of Object.entries(params)) {
+    if (typeof v === 'number' && !selectors.has(k) && !ID_PARAMS.has(k)) out[k] = v.toLocaleString(intlLocale());
+  }
+  return out;
+}
+
+/** A nested coded message (`<name>Code`, see nestMsg in @hub/shared) is rendered into `<name>` in the UI language. */
+function withNested(params: MsgParams | undefined): MsgParams | undefined {
+  if (!params) return params;
+  let out: MsgParams | undefined;
+  for (const [k, v] of Object.entries(params)) {
+    if (!k.endsWith('Code') || typeof v !== 'string') continue;
+    const tpl = coreTemplate(v);
+    if (!tpl) continue;
+    out ??= { ...params };
+    out[k.slice(0, -4)] = formatMessage(tpl, localNumbers(tpl, params), intlLocale());
+  }
+  return out ?? params;
 }
 
 /** Notices carry role ids (`stepRole`, `stepRoles`, `targetRole`) when the step has no name of its own: show them in the UI language. */

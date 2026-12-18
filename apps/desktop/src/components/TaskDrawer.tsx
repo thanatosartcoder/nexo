@@ -473,7 +473,7 @@ export function TaskDrawer() {
           <h2 className="mt-1 text-[17px] font-light leading-snug text-text">{task.title}</h2>
           {task.reasons && task.reasons.length > 0 && (
             <p className="mt-1.5 text-[12px] leading-snug text-text-muted">
-              {t('tasks.drawer.level', { level: task.level, reasons: task.reasons.join(' · ') })}
+              {t('tasks.drawer.level', { level: task.level, reasons: (task.reasonMsgs?.map((m) => describeMsg(m, m.message)) ?? task.reasons).join(' · ') })}
             </p>
           )}
         </div>

@@ -8,7 +8,7 @@ import { Count, Glass, Pill, ProviderBadge, cx } from '../components/primitives'
 import { matchesFilters, useFilters } from '../state/filters';
 import { isTicketInput, isTicketUrl } from '../state/ticketInput';
 import { useHub } from '../state/store';
-import { useT, type MessageKey } from '../i18n';
+import { describeMsg, useT, type MessageKey } from '../i18n';
 
 const COLUMNS: { status: TaskStatus; titleKey: MessageKey }[] = [
   { status: 'todo', titleKey: 'tasks.board.todo' },
@@ -245,8 +245,8 @@ export function TasksScreen() {
               </div>
               {myTicketImport?.error && !myTicketImport.loading && (
                 <div className="mt-1 flex items-center justify-between gap-2 rounded-[10px] border border-warning/40 bg-surface px-3 py-2 text-xs text-warning">
-                  <span>{myTicketImport.error}</span>
-                  {myTicketImport.error.includes('Ajustes') && (
+                  <span>{describeMsg(myTicketImport.errorMsg, myTicketImport.error)}</span>
+                  {myTicketImport.needsSettings && (
                     <button
                       type="button"
                       onClick={() => {
