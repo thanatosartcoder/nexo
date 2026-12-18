@@ -4,6 +4,7 @@ import { fmtTokens, issueFor, useDraftActions, type DraftCheck } from '../state/
 import { Field, Select, TextInput } from './fields';
 import { Toggle, cx } from './primitives';
 import { RuleChipsPicker } from './RuleChipsPicker';
+import { fmt } from '../i18n';
 
 const LEVELS = [1, 2, 3, 4, 5];
 const EMPTY_SLUGS: string[] = [];
@@ -149,7 +150,7 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
             <Field
               label="Cron (min hora día mes díaSemana)"
               error={err('disparador.cron')}
-              hint={next ? `Próxima: ${next.toLocaleString('es', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined}
+              hint={next ? `Próxima: ${fmt.dateTime(next, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined}
             >
               <TextInput className="font-mono" value={trigger.cron ?? ''} invalid={!!err('disparador.cron')} onChange={(e) => setTrigger({ ...trigger, cron: e.target.value })} />
             </Field>

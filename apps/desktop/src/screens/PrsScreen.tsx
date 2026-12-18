@@ -45,6 +45,7 @@ import { PrCreateModal } from '../components/PrCreateModal';
 import { MarkdownView } from '../components/MarkdownView';
 import { Glass, Pill, cx } from '../components/primitives';
 import { useHub } from '../state/store';
+import { fmt } from '../i18n';
 
 type UiFilter = 'open' | 'mine' | 'review' | 'drafts' | 'closed';
 type DetailTab = 'conversation' | 'changes' | 'commits';
@@ -86,11 +87,8 @@ function ago(iso?: string): string {
   const ts = Date.parse(iso);
   if (!Number.isFinite(ts)) return '—';
   const sec = Math.max(0, (Date.now() - ts) / 1000);
-  if (sec < 60) return 'ahora';
-  if (sec < 3600) return `hace ${Math.round(sec / 60)} min`;
-  if (sec < 86_400) return `hace ${Math.round(sec / 3600)} h`;
-  if (sec < 86_400 * 30) return `hace ${Math.round(sec / 86_400)} d`;
-  return new Date(ts).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+  if (sec < 86_400 * 30) return fmt.relative(ts);
+  return fmt.date(ts, { day: 'numeric', month: 'short' });
 }
 
 function reviewBadgeMeta(decision?: PrSummary['reviewDecision']): { label: string; cls: string } | undefined {

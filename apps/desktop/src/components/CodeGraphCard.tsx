@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import type { CodeGraphGroupStats } from '@hub/shared';
 import { useHub } from '../state/store';
 import { Toggle } from './primitives';
+import { fmt } from '../i18n';
 
 const MIN_RUNS = 5;
 
@@ -16,8 +17,7 @@ const ROWS: { key: keyof CodeGraphGroupStats; label: string }[] = [
 
 function ago(iso?: string): string {
   if (!iso) return 'nunca';
-  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  return s < 60 ? 'hace un momento' : s < 3600 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.round(s / 3600)} h`;
+  return fmt.relative(iso);
 }
 
 /** Code index status, A/B comparison and control mode (Plan 5, Fase 17). Lazy-loaded from Settings. */
@@ -67,8 +67,8 @@ export function CodeGraphCard() {
           {ROWS.map((r) => (
             <tr key={r.key} className="border-t border-line">
               <td className="py-1.5 text-text-muted">{r.label}</td>
-              <td className="py-1.5 text-right text-text">{stats ? stats.withGraph[r.key].toLocaleString('es') : '—'}</td>
-              <td className="py-1.5 text-right text-text">{stats ? stats.withoutGraph[r.key].toLocaleString('es') : '—'}</td>
+              <td className="py-1.5 text-right text-text">{stats ? fmt.number(stats.withGraph[r.key]) : '—'}</td>
+              <td className="py-1.5 text-right text-text">{stats ? fmt.number(stats.withoutGraph[r.key]) : '—'}</td>
             </tr>
           ))}
         </tbody>

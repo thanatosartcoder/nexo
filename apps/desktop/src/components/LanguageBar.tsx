@@ -1,5 +1,6 @@
 import type { LanguageSlice } from '@hub/shared';
 import { cx } from './primitives';
+import { fmt } from '../i18n';
 
 /** GitHub-style proportional language bar + colored dot percentages (Plan 4, Fase 10.1). */
 export function LanguageBar({
@@ -28,7 +29,7 @@ export function LanguageBar({
               backgroundColor: l.color,
             }}
             className={cx(i > 0 && 'border-l border-bg/70')}
-            title={`${l.name} · ${l.pct}% (${l.loc.toLocaleString('es')} líneas)`}
+            title={`${l.name} · ${l.pct}% (${fmt.number(l.loc)} líneas)`}
           />
         ))}
       </div>
@@ -37,7 +38,7 @@ export function LanguageBar({
           <li
             key={l.name}
             className="inline-flex items-center gap-1.5 text-[11px]"
-            title={`${l.name}: ${l.loc.toLocaleString('es')} líneas de código`}
+            title={`${l.name}: ${fmt.number(l.loc)} líneas de código`}
           >
             <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: l.color }} aria-hidden />
             <span className="text-text-2">{l.name}</span>

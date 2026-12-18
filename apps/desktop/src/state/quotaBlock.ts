@@ -1,4 +1,5 @@
 import type { HubSettings, Provider, QuotaWindow } from '@hub/shared';
+import { fmt } from '../i18n';
 
 /** UI mirror of Routing.block (ADR-0017): why a provider can't run now, and when it resets. */
 export function quotaBlock(
@@ -18,8 +19,8 @@ export function quotaBlock(
 export function whenShort(iso?: string): string {
   if (!iso) return 'cuando haya cuota';
   const d = new Date(iso);
-  const time = d.toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' });
+  const time = fmt.time(d);
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((day(d) - day(new Date())) / 86_400_000);
-  return days <= 0 ? `a las ${time}` : days === 1 ? `mañana a las ${time}` : `el ${d.toLocaleDateString('es', { weekday: 'long' })} a las ${time}`;
+  return days <= 0 ? `a las ${time}` : days === 1 ? `mañana a las ${time}` : `el ${fmt.date(d, { weekday: 'long' })} a las ${time}`;
 }

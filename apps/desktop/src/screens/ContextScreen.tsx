@@ -5,6 +5,7 @@ import { Field, Select, TextArea, TextInput } from '../components/fields';
 import { MarkdownView } from '../components/MarkdownView';
 import { Count, Glass, Pill, cx } from '../components/primitives';
 import { useHub, type ContextTab } from '../state/store';
+import { fmt } from '../i18n';
 
 const PromptsTab = lazy(() => import('../components/PromptsTab').then((m) => ({ default: m.PromptsTab })));
 const RulesTab = lazy(() => import('../components/RulesTab').then((m) => ({ default: m.RulesTab })));
@@ -27,7 +28,7 @@ const DATE_OPTIONS: { days?: number; label: string }[] = [
 function fmtDate(iso: string): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return '—';
-  return new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
+  return fmt.date(t, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 /** Rich GFM Markdown preview for CONTEXT.md using shared XSS-safe MarkdownView. */

@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEven
 import type { Building, CityRoad } from '@hub/shared';
 import { color } from '@hub/ui';
 import { activeProvider } from './constants';
+import { fmt } from '../i18n';
 
 export type CityLayer = 'normal' | 'churn' | 'untested' | 'complexity' | 'failures';
 
@@ -205,7 +206,7 @@ export const Minimap = memo(function Minimap({
                 if (!draggedRef.current) onJump(b.module);
               }}
             >
-              <title>{`${b.module}${b.loc ? ` · ${b.loc.toLocaleString('es')} L` : ''}`}</title>
+              <title>{`${b.module}${b.loc ? ` · ${fmt.number(b.loc)} L` : ''}`}</title>
               <rect
                 x={cx - rw / 2}
                 y={cy - rh / 2}

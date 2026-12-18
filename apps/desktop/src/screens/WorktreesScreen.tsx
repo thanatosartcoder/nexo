@@ -5,16 +5,13 @@ import { openWorktree } from '../state/openWorktree';
 import { useHub } from '../state/store';
 import { Glass, Pill, ProviderBadge, cx } from '../components/primitives';
 import { StatusBadge } from '../components/TaskCard';
+import { fmt } from '../i18n';
 
 const fmtSize = (kb?: number) => (kb === undefined ? '—' : kb >= 1024 * 1024 ? `${(kb / 1024 / 1024).toFixed(1)} GB` : kb >= 1024 ? `${Math.round(kb / 1024)} MB` : `${kb} KB`);
 
 function ago(iso?: string): string {
   if (!iso) return '—';
-  const s = (Date.now() - Date.parse(iso)) / 1000;
-  if (s < 60) return 'ahora';
-  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
-  if (s < 86_400) return `hace ${Math.round(s / 3600)} h`;
-  return `hace ${Math.round(s / 86_400)} d`;
+  return fmt.relative(iso);
 }
 
 const KIND: Record<WorktreeView['kind'], { label: string; tone: string }> = {

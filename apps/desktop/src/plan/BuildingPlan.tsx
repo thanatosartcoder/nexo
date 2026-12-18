@@ -18,6 +18,7 @@ import { color, providerColor } from '@hub/ui';
 import { Glass, Pill, Toggle, cx } from '../components/primitives';
 import { useHub } from '../state/store';
 import { hueOf } from './hue';
+import { fmt } from '../i18n';
 
 const Constellation = lazy(() => import('./Constellation').then((m) => ({ default: m.Constellation })));
 /** The floor style draws only the top rooms (the core sends up to 3000 for the constellation, §8.13). */
@@ -110,11 +111,7 @@ function baseName(p: string): string {
 
 function ago(iso?: string): string {
   if (!iso) return '—';
-  const m = Math.round((Date.now() - Date.parse(iso)) / 60_000);
-  if (m < 1) return 'hace un momento';
-  if (m < 60) return `hace ${m} min`;
-  const h = Math.round(m / 60);
-  return h < 24 ? `hace ${h} h` : `hace ${Math.round(h / 24)} d`;
+  return fmt.relative(iso);
 }
 
 const RoomNode = memo(function RoomNode({ id, data }: NodeProps<Node<RoomData>>) {

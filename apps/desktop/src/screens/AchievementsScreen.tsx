@@ -5,6 +5,7 @@ import type { AchievementView, CosmeticId, CosmeticView, WeeklyGoalView } from '
 import { color } from '@hub/ui';
 import { Glass, Pill, Toggle, cx } from '../components/primitives';
 import { useHub } from '../state/store';
+import { fmt } from '../i18n';
 
 const COSMETIC_ICON: Record<CosmeticId, typeof Trophy> = {
   statue: Award,
@@ -144,7 +145,7 @@ function Detail({ a, cosmetic }: { a: AchievementView; cosmetic?: CosmeticView }
       <h3 className="mt-1 text-xl font-light text-text">{a.name}</h3>
       <p className="mt-1 text-sm text-text-2">{a.description}</p>
       <p className="mt-2 text-xs text-text-muted">
-        {a.unlockedAt ? `Desbloqueado el ${new Date(a.unlockedAt).toLocaleDateString('es')}` : `Progreso: ${a.progress} de ${a.target}`}
+        {a.unlockedAt ? `Desbloqueado el ${fmt.date(a.unlockedAt)}` : `Progreso: ${a.progress} de ${a.target}`}
       </p>
       {cosmetic && (
         <div className="mt-5 border-t border-line pt-4">

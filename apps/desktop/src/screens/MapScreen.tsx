@@ -33,6 +33,7 @@ import { LanguageBar } from '../components/LanguageBar';
 import { TaskList } from '../components/TaskList';
 import { Glass, Pill, cx } from '../components/primitives';
 import { useHub } from '../state/store';
+import { fmt } from '../i18n';
 
 const BuildingPlan = lazy(() => import('../plan/BuildingPlan').then((m) => ({ default: m.BuildingPlan })));
 
@@ -105,7 +106,7 @@ function RepoLanguagesPill() {
             <span className="label-mono inline-flex items-center gap-1.5">
               <Code2 size={12} /> Lenguajes · {projectName || 'Repo'}
             </span>
-            <span className="font-mono text-[10.5px] text-text-muted">{totalLoc.toLocaleString('es')} L</span>
+            <span className="font-mono text-[10.5px] text-text-muted">{fmt.number(totalLoc)} L</span>
           </div>
           <LanguageBar languages={langs} />
         </div>
@@ -237,7 +238,7 @@ function BuildingCard() {
   const inDeps = (b.externalDeps ?? []).filter((d) => d.direction === 'in').slice(0, 4);
   const totalTypedFiles = (b.codeFiles ?? 0) + (b.testFiles ?? 0);
   const rows: [string, string][] = [
-    ['Líneas de código', b.loc !== undefined ? b.loc.toLocaleString('es') : '—'],
+    ['Líneas de código', b.loc !== undefined ? fmt.number(b.loc) : '—'],
     ['Archivos', b.files !== undefined ? String(b.files) : '—'],
     ...(totalTypedFiles > 0
       ? ([['Tests', b.testFiles ? `${b.testFiles} / ${totalTypedFiles} arch` : 'Sin tests']] as [string, string][])
