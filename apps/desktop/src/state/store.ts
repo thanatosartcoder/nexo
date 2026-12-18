@@ -661,16 +661,18 @@ export const useHub = create<HubState>((set, get) => ({
         set({ profiles: e.profiles, repos: e.repos });
         break;
       case 'codeIndex.updated':
-        set({ codeIndex: e.status });
         {
           const s = get();
-          if (s.mapView === 'plan' && s.planModule && e.status.state === 'idle') {
+          const prev = s.codeIndex;
+          set({ codeIndex: e.status });
+          const finished = prev?.state === 'indexing' || prev?.indexedAt !== e.status.indexedAt;
+          if (s.mapView === 'plan' && s.planModule && e.status.state === 'idle' && finished) {
             s.send({ c: 'codeGraph.plan', module: s.planModule, ...(s.planTaskId ? { taskId: s.planTaskId } : {}) });
           }
         }
         break;
       case 'codeGraph.plan':
-        if (e.plan.module === get().planModule) set({ plan: e.plan, planError: undefined });
+        if (e.plan.module === get().planModule && e.plan.task?.id === get().planTaskId) set({ plan: e.plan, planError: undefined });
         break;
       case 'codeGraph.planError':
         if (e.module === get().planModule) set({ planError: e.error });

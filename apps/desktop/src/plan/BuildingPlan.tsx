@@ -43,16 +43,17 @@ const RoomNode = memo(function RoomNode({ data }: NodeProps<Node<RoomData>>) {
   return (
     <div
       title={room.path}
-      style={{ width: w, height: h, ...(edited ? { backgroundImage: STRIPES } : {}) }}
+      style={{
+        width: w,
+        height: h,
+        ...(edited ? { backgroundImage: STRIPES } : {}),
+        borderColor: state === 'focus' ? 'var(--color-text)' : state === 'out' ? 'var(--color-cta)' : state === 'in' || room.loadBearing ? 'var(--color-blueprint)' : 'var(--color-line)',
+        borderWidth: state === 'focus' || room.loadBearing ? 2 : 1,
+        opacity: state === 'dim' ? 0.3 : room.isTest && state !== 'focus' ? 0.6 : 1,
+        ...(delivered ? { outline: '2px solid var(--color-cta)' } : {}),
+      }}
       className={cx(
         'flex items-center gap-1.5 rounded-[10px] border bg-panel-solid px-2 text-[11px] text-text transition-opacity',
-        room.loadBearing ? 'border-2 border-blueprint' : 'border-line',
-        state === 'focus' && 'border-2 border-text',
-        state === 'out' && 'border-cta',
-        state === 'in' && 'border-blueprint',
-        state === 'dim' && 'opacity-30',
-        room.isTest && state !== 'focus' && 'opacity-60',
-        delivered && 'outline outline-2 outline-cta',
       )}
     >
       <Handle type="target" position={Position.Top} style={CENTER} isConnectable={false} />
@@ -60,7 +61,7 @@ const RoomNode = memo(function RoomNode({ data }: NodeProps<Node<RoomData>>) {
       {room.isEntry && <LogIn size={11} className="shrink-0 text-blueprint" />}
       {edited && <Construction size={11} className="shrink-0 text-warn" />}
       <span className="truncate">{baseName(room.path)}</span>
-      {offPlan && <span className="ml-auto shrink-0 text-[9px] text-warn">fuera del plano</span>}
+      {offPlan && <span className="ml-auto shrink-0 text-[9.5px] text-warn">fuera del plano</span>}
     </div>
   );
 });
@@ -152,8 +153,9 @@ export function BuildingPlan() {
       draggable: false,
       zIndex: -1,
     }));
-    const roomNodes: Node<RoomData>[] = rooms.map((room) => {
-      const box = layout.rooms[room.path]!;
+    const roomNodes: Node<RoomData>[] = rooms.flatMap((room) => {
+      const box = layout.rooms[room.path];
+      if (!box) return [];
       const state: RoomState = selected
         ? room.path === selected
           ? 'focus'
@@ -166,13 +168,15 @@ export function BuildingPlan() {
           ? 'dim'
           : 'idle';
       const isEdited = edited.has(room.path);
-      return {
-        id: room.path,
-        type: 'room',
-        position: { x: box.x, y: box.y },
-        draggable: false,
-        data: { room, w: box.w, h: box.h, state, delivered: delivered.has(room.path), edited: isEdited, offPlan: isEdited && !!plan.task?.delivered && !delivered.has(room.path) },
-      };
+      return [
+        {
+          id: room.path,
+          type: 'room',
+          position: { x: box.x, y: box.y },
+          draggable: false,
+          data: { room, w: box.w, h: box.h, state, delivered: delivered.has(room.path), edited: isEdited, offPlan: isEdited && !!plan.task?.delivered && !delivered.has(room.path) },
+        },
+      ];
     });
     const doorNodes: Node<DoorData>[] = plan.doors.flatMap((door) => {
       const p = layout.doors[door.module];
@@ -202,12 +206,19 @@ export function BuildingPlan() {
       });
   }, [plan, rooms, selected]);
 
-  const selectedRoom = plan?.rooms.find((r) => r.path === selected);
+  const selectedRoom = rooms.find((r) => r.path === selected);
+  useEffect(() => {
+    if (selected && !selectedRoom) setSelected(undefined);
+  }, [selected, selectedRoom]);
+
   const ordered = useMemo(() => [...neighbors.out, ...neighbors.inn], [neighbors]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      const st = useHub.getState();
+      if (e.defaultPrevented || st.paletteOpen || st.openTaskId || st.diffTaskId || st.arenaTaskId || st.doctorOpen) return;
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
       if (e.key === 'Escape') {
         e.preventDefault();
         if (typing) (e.target as HTMLElement).blur();
@@ -227,7 +238,10 @@ export function BuildingPlan() {
     return () => window.removeEventListener('keydown', onKey);
   }, [selected, ordered, closePlan]);
 
-  const refetch = () => planModule && send({ c: 'codeGraph.plan', module: planModule });
+  const refetch = () => {
+    const taskId = useHub.getState().planTaskId;
+    if (planModule) send({ c: 'codeGraph.plan', module: planModule, ...(taskId ? { taskId } : {}) });
+  };
 
   if (planError) {
     return (
@@ -248,7 +262,7 @@ export function BuildingPlan() {
     return (
       <div className="grid h-full place-items-center text-center text-[13px] text-text-muted">
         <div className="flex flex-col items-center gap-3">
-          <p>{indexState === 'indexing' ? 'Dibujando el plano…' : `«${plan.module}» aún no tiene plano.`}</p>
+          <p>{indexState === 'indexing' ? 'Dibujando el plano…' : `Este edificio aún no tiene plano.`}</p>
           {indexState !== 'indexing' && (
             <Pill onClick={() => send({ c: 'codeGraph.reindex' })}>
               <RotateCcw size={13} /> Reindexar

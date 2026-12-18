@@ -954,6 +954,15 @@ export function MapScreen() {
           onViewportChange={handleViewportChange}
         />
         )}
+        {mapView === 'plan' && (
+          <Pill
+            aria-label={listCollapsed ? 'Mostrar lista de tareas' : 'Ocultar lista de tareas'}
+            className="absolute bottom-5 left-5 z-20 w-11 !px-0"
+            onClick={toggleList}
+          >
+            {listCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </Pill>
+        )}
         {mapView === 'city' && (<>
         <div className="absolute left-5 top-5 z-20 flex max-w-[52%] flex-wrap items-center gap-2">
           <BreadcrumbBar />
