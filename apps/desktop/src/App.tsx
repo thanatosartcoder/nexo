@@ -115,9 +115,9 @@ function TrayBridge() {
   useEffect(() => {
     // Push on (re)connect and on our own language change only; not when the core's locale differs, or two
     // clients with different languages would keep overwriting each other.
-    const key = shouldSendLocale(lastLocaleSentRef.current, connected, coreLang);
-    if (key === null) return;
-    lastLocaleSentRef.current = key;
+    const { send: due, nextKey } = shouldSendLocale(lastLocaleSentRef.current, connected, coreLang);
+    lastLocaleSentRef.current = nextKey;
+    if (!due) return;
     send({ c: 'settings.update', patch: { locale: coreLang } });
   }, [connected, coreLang, send]);
 
