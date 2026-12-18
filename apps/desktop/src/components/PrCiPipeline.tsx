@@ -16,13 +16,14 @@ import {
 } from 'lucide-react';
 import type { PrCheckRun } from '@hub/shared';
 import { useT, type MessageKey } from '../i18n';
+import { uiText, type UiText } from '../state/uiText';
 import { cx } from './primitives';
 
 export interface PrCheckLogEntry {
   log: string;
   truncated: boolean;
   loading?: boolean;
-  error?: string;
+  error?: UiText;
 }
 
 export interface PrCiPipelineProps {
@@ -435,7 +436,7 @@ const CheckRow = memo(function CheckRow({
               ) : logEntry?.error ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2.5 text-danger">
                   <span className="min-w-0 flex-1 break-words font-sans text-xs">
-                    {t('prs.ci.logLoadFailed', { error: logEntry.error })}
+                    {t('prs.ci.logLoadFailed', { error: uiText(logEntry.error) })}
                   </span>
                   <button
                     type="button"

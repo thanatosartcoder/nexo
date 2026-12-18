@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { GitBranch, GitPullRequestCreate, Loader2, X } from 'lucide-react';
 import type { Task, WorktreeView } from '@hub/shared';
 import { useHub } from '../state/store';
+import { uiText, type UiText } from '../state/uiText';
 import { useT } from '../i18n';
 import { Toggle, cx } from './primitives';
 
@@ -42,7 +43,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [draft, setDraft] = useState(false);
-  const [submitError, setSubmitError] = useState<string | undefined>();
+  const [submitError, setSubmitError] = useState<UiText | undefined>();
   const autoFilledTaskRef = useRef<string | undefined>(undefined);
   const pendingSeqRef = useRef<number | undefined>(undefined);
 
@@ -388,7 +389,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
 
           {submitError && (
             <div className="rounded-[var(--radius-chip)] border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-              {submitError}
+              {uiText(submitError)}
             </div>
           )}
 

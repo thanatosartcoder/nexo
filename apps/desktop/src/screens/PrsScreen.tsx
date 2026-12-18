@@ -45,6 +45,7 @@ import { PrCreateModal } from '../components/PrCreateModal';
 import { MarkdownView } from '../components/MarkdownView';
 import { Glass, Pill, cx } from '../components/primitives';
 import { useHub } from '../state/store';
+import { uiText, type UiText } from '../state/uiText';
 import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
 
 type UiFilter = 'open' | 'mine' | 'review' | 'drafts' | 'closed';
@@ -280,7 +281,7 @@ const PrListCard = memo(function PrListCard({
   );
 });
 
-type PrLastAction = { seq: number; action: string; number?: number; ok: boolean; message: string; url?: string };
+type PrLastAction = { seq: number; action: string; number?: number; ok: boolean; message: UiText; url?: string };
 
 /** Solid Review popover isolated so toggling never re-renders the whole PR screen. */
 function ReviewPopover({
@@ -300,7 +301,7 @@ function ReviewPopover({
   const [open, setOpen] = useState(false);
   const [event, setEvent] = useState<ReviewChoice>('approve');
   const [body, setBody] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | undefined>();
+  const [errorMsg, setErrorMsg] = useState<UiText | undefined>();
   const rootRef = useRef<HTMLDivElement>(null);
   const pendingSeqRef = useRef<number | undefined>(undefined);
 
@@ -431,7 +432,7 @@ function ReviewPopover({
 
           {errorMsg && (
             <div className="mt-2.5 rounded-[var(--radius-chip)] border border-danger/40 bg-danger/10 px-2.5 py-2 text-[11.5px] text-danger">
-              {errorMsg}
+              {uiText(errorMsg)}
             </div>
           )}
 
@@ -802,7 +803,7 @@ export function PrsScreen() {
   const [detailTab, setDetailTab] = useState<DetailTab>('conversation');
   const [createOpen, setCreateOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
-  const [commentError, setCommentError] = useState<string | undefined>();
+  const [commentError, setCommentError] = useState<UiText | undefined>();
   const [fileFilter, setFileFilter] = useState('');
   const [collapsedFiles, setCollapsedFiles] = useState<Record<string, boolean>>({});
   const [copiedBranch, setCopiedBranch] = useState(false);
@@ -930,8 +931,11 @@ export function PrsScreen() {
   const activePr: PrSummary | undefined = selectedDetail ?? selectedSummary;
   const activeChecks = activePr?.checks ?? EMPTY_CHECKS;
   const activeDiff = prSelectedNumber !== undefined ? prDiffs[prSelectedNumber] : undefined;
-  const activeDiffError = prSelectedNumber !== undefined ? prDiffErrors[prSelectedNumber] : undefined;
-  const activeDetailError = prSelectedNumber !== undefined ? prDetailErrors[prSelectedNumber] : undefined;
+  // Stored untranslated; painted in the current language.
+  const diffError = prSelectedNumber !== undefined ? prDiffErrors[prSelectedNumber] : undefined;
+  const detailError = prSelectedNumber !== undefined ? prDetailErrors[prSelectedNumber] : undefined;
+  const activeDiffError = diffError === undefined ? undefined : uiText(diffError);
+  const activeDetailError = detailError === undefined ? undefined : uiText(detailError);
   const activeReviews = selectedDetail?.reviews ?? EMPTY_REVIEWS;
   const activeComments = selectedDetail?.comments ?? EMPTY_COMMENTS;
   const activeThreads = selectedDetail?.reviewThreads ?? EMPTY_THREADS;
@@ -1670,7 +1674,7 @@ export function PrsScreen() {
                     />
                     {commentError && (
                       <div className="mt-2 rounded-[var(--radius-chip)] border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-                        {commentError}
+                        {uiText(commentError)}
                       </div>
                     )}
                     <div className="mt-2.5 flex justify-end">

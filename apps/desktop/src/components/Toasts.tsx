@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useHub, type Toast } from '../state/store';
 import { Pill } from './primitives';
 import { useT } from '../i18n';
+import { uiText } from '../state/uiText';
 
 const LIFETIME: Record<Toast['kind'], number> = { xp: 1800, undo: 8000, info: 5000, warn: 8000, error: 8000 };
 
@@ -17,7 +18,7 @@ function ToastItem({ toast }: { toast: Toast }) {
   if (toast.kind === 'xp') {
     return (
       <div className="animate-[rise-fade_1800ms_ease-out_forwards] self-end font-mono text-2xl font-medium text-gold drop-shadow-[0_2px_12px_rgb(235_199_122/0.5)]">
-        {toast.text}
+        {uiText(toast.text)}
       </div>
     );
   }
@@ -26,7 +27,7 @@ function ToastItem({ toast }: { toast: Toast }) {
       role="status"
       className="flex items-center gap-3 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid py-2.5 pl-4 pr-2.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
     >
-      <p className={`max-w-[340px] text-[13px] ${toast.kind === 'error' ? 'text-danger' : toast.kind === 'warn' ? 'text-warning' : 'text-text-2'}`}>{toast.text}</p>
+      <p className={`max-w-[340px] text-[13px] ${toast.kind === 'error' ? 'text-danger' : toast.kind === 'warn' ? 'text-warning' : 'text-text-2'}`}>{uiText(toast.text)}</p>
       {toast.kind === 'undo' && toast.taskId && (
         <Pill
           variant="cta"
@@ -48,7 +49,7 @@ function ToastItem({ toast }: { toast: Toast }) {
             dismiss(toast.id);
           }}
         >
-          {toast.actionLabel}
+          {uiText(toast.actionLabel)}
         </Pill>
       )}
     </div>

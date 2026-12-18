@@ -8,6 +8,7 @@ import { notifySystem } from './notifications';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, t } from '../i18n';
 import { achievementName } from './gameLabels';
+import { uiText, type UiText } from './uiText';
 import { applyTheme, loadSavedTheme } from './theme';
 import { isThemeId } from '@hub/ui';
 import type {
@@ -96,9 +97,10 @@ export interface SwitchProposal {
 export interface Toast {
   id: number;
   kind: 'xp' | 'undo' | 'info' | 'warn' | 'error';
-  text: string;
+  /** Translated when painted (see uiText). */
+  text: UiText;
   taskId?: string;
-  actionLabel?: string;
+  actionLabel?: UiText;
   onAction?: () => void;
 }
 
@@ -192,11 +194,11 @@ interface HubState {
   prSelectedNumber?: number;
   prDetails: Record<number, PrDetail>;
   prDiffs: Record<number, FileDiff[]>;
-  prDiffErrors: Record<number, string | undefined>;
-  prDetailErrors: Record<number, string | undefined>;
-  prCheckLogs: Record<string, { log: string; truncated: boolean; loading?: boolean; error?: string }>;
+  prDiffErrors: Record<number, UiText | undefined>;
+  prDetailErrors: Record<number, UiText | undefined>;
+  prCheckLogs: Record<string, { log: string; truncated: boolean; loading?: boolean; error?: UiText }>;
   prActionBusy?: string;
-  prLastAction?: { seq: number; action: string; number?: number; ok: boolean; message: string; url?: string };
+  prLastAction?: { seq: number; action: string; number?: number; ok: boolean; message: UiText; url?: string };
   setPrStateFilter: (state: PrStateFilter) => void;
   selectPr: (number?: number) => void;
   loadPrDiff: (number: number) => void;
@@ -653,23 +655,20 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       }
       case 'handoff.written':
-        pushToast({ kind: 'info', text: t('toasts.handoffReady') });
+        pushToast({ kind: 'info', text: { key: 'toasts.handoffReady' } });
         break;
       case 'error':
         set({ generating: false, organizingCity: false, prLoading: false, prActionBusy: undefined });
-        pushToast({ kind: 'error', text: describeMsg(e.msg, e.message) });
+        pushToast({ kind: 'error', text: { msg: e.msg, fallback: e.message } });
         break;
       case 'notice': {
-        const body = describeMsg(e.msg, e.message);
         // Forwarded notices: message is already `[repo] `-prefixed, msg is not.
-        const text = e.repo && e.msg ? `[${e.repo}] ${body}` : body;
-        pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text });
+        const shown: UiText = e.repo && e.msg ? [`[${e.repo}] `, { msg: e.msg, fallback: e.message }] : { msg: e.msg, fallback: e.message };
+        pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text: shown });
+        const text = uiText(shown);
         const code = e.msg?.code;
-        // i18n-ignore: regex fallbacks match legacy Spanish core messages that carry no code
-        if (code === 'tests.failed' || (!code && /Tests del proyecto en rojo/.test(e.message)))
-          notifySystem('testsFailed', t('toasts.testsFailedTitle'), text);
-        // i18n-ignore: regex fallback for legacy Spanish core messages without a code
-        else if (code === 'pr.flowApplied' || code === 'ci.flowApplied' || (!code && /^(PR #|CI falló)/.test(e.message)))
+        if (code === 'tests.failed') notifySystem('testsFailed', t('toasts.testsFailedTitle'), text);
+        else if (code === 'pr.flowApplied' || code === 'ci.flowApplied')
           notifySystem('prOrCi', t('toasts.githubActivityTitle'), text);
         break;
       }
@@ -685,11 +684,12 @@ export const useHub = create<HubState>((set, get) => ({
         });
         pushToast({
           kind: e.warnings.length ? 'warn' : 'info',
-          text:
-            (e.source
-              ? t('toasts.flowGeneratedFrom', { source: e.source, model: e.model })
-              : t('toasts.flowGenerated', { model: e.model })) +
-            (e.warnings.length ? t('toasts.warningsSuffix', { warnings: e.warnings.join('; ') }) : ''),
+          text: [
+            e.source
+              ? { key: 'toasts.flowGeneratedFrom', params: { source: e.source, model: e.model } }
+              : { key: 'toasts.flowGenerated', params: { model: e.model } },
+            e.warnings.length ? { key: 'toasts.warningsSuffix', params: { warnings: e.warnings.join('; ') } } : '',
+          ],
         });
         break;
       case 'permission.requested':
@@ -719,7 +719,7 @@ export const useHub = create<HubState>((set, get) => ({
             seq: (s.ticketImport?.seq ?? 0) + 1,
           },
         }));
-        if (e.error) pushToast({ kind: 'warn', text: describeMsg(e.errorMsg, e.error) });
+        if (e.error) pushToast({ kind: 'warn', text: { msg: e.errorMsg, fallback: e.error } });
         break;
       case 'shell.opened':
       case 'shell.output':
@@ -814,13 +814,13 @@ export const useHub = create<HubState>((set, get) => ({
       }
       case 'pr.detailError':
         set((s) => ({
-          prDetailErrors: { ...s.prDetailErrors, [e.number]: describeMsg(e.msg, e.message) },
+          prDetailErrors: { ...s.prDetailErrors, [e.number]: { msg: e.msg, fallback: e.message } },
         }));
         break;
       case 'pr.diff':
         if (e.error) {
           set((s) => ({
-            prDiffErrors: { ...s.prDiffErrors, [e.number]: describeMsg(e.msg, e.error ?? '') },
+            prDiffErrors: { ...s.prDiffErrors, [e.number]: { msg: e.msg, fallback: e.error ?? '' } },
           }));
         } else {
           set((s) => ({
@@ -833,12 +833,12 @@ export const useHub = create<HubState>((set, get) => ({
         set({
           prCheckLogs: {
             ...get().prCheckLogs,
-            [`${e.number}:${e.runId}`]: { log: e.log, truncated: e.truncated, loading: false, error: e.error ? describeMsg(e.msg, e.error) : undefined },
+            [`${e.number}:${e.runId}`]: { log: e.log, truncated: e.truncated, loading: false, error: e.error ? { msg: e.msg, fallback: e.error } : undefined },
           },
         });
         break;
       case 'pr.actionResult': {
-        const text = describeMsg(e.msg, e.message);
+        const text: UiText = { msg: e.msg, fallback: e.message };
         set((s) => ({
           prActionBusy: undefined,
           prLastAction: {
@@ -856,8 +856,8 @@ export const useHub = create<HubState>((set, get) => ({
       case 'workflow.finished':
         pushToast({
           kind: 'info',
-          text: t('toasts.workflowFinished'),
-          actionLabel: t('toasts.viewChanges'),
+          text: { key: 'toasts.workflowFinished' },
+          actionLabel: { key: 'toasts.viewChanges' },
           onAction: () => get().openDiff(e.taskId),
         });
         notifySystem(
@@ -918,7 +918,7 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'game.reward': {
         if (e.achievement) {
-          pushToast({ kind: 'info', text: t('toasts.achievementUnlocked', { name: achievementName(e.achievement.id, e.achievement.name) }) });
+          pushToast({ kind: 'info', text: { key: 'toasts.achievementUnlocked', params: { name: achievementName(e.achievement.id, e.achievement.name) } } });
           break;
         }
         pushToast({ kind: 'xp', text: `+${e.amount} XP` });
@@ -1001,7 +1001,7 @@ export const useHub = create<HubState>((set, get) => ({
         pushToast({
           kind: 'undo',
           taskId: e.taskId,
-          text: p ? t('toasts.switchConfirmed', { label: p.to.label }) : t('toasts.switchConfirmedPlain'),
+          text: p ? { key: 'toasts.switchConfirmed', params: { label: p.to.label } } : { key: 'toasts.switchConfirmedPlain' },
         });
         break;
       }
@@ -1009,7 +1009,7 @@ export const useHub = create<HubState>((set, get) => ({
         set({ proposal: undefined });
         break;
       case 'switch.undone':
-        pushToast({ kind: 'info', text: t('toasts.switchUndone') });
+        pushToast({ kind: 'info', text: { key: 'toasts.switchUndone' } });
         break;
       case 'xp.gained': {
         const p = get().player;

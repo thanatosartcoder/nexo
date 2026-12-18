@@ -1,10 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
-import { t } from '../i18n';
 import { useHub } from './store';
+import type { UiText } from './uiText';
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-function toast(kind: 'info' | 'error', text: string) {
+function toast(kind: 'info' | 'error', text: UiText) {
   useHub.setState((s) => ({
     toasts: [...s.toasts.slice(-3), { id: Date.now() + Math.random(), kind, text }],
   }));
@@ -18,9 +18,9 @@ export async function openWorktree(path: string, target: 'editor' | 'terminal'):
   if (!isTauri()) {
     try {
       await navigator.clipboard.writeText(path);
-      toast('info', t('toasts.pathCopied', { path }));
+      toast('info', { key: 'toasts.pathCopied', params: { path } });
     } catch {
-      toast('info', t('toasts.worktreeAt', { path }));
+      toast('info', { key: 'toasts.worktreeAt', params: { path } });
     }
     return;
   }
