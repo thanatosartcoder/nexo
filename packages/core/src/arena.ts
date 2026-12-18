@@ -1,5 +1,5 @@
 import { newId, now, type HubDb } from '@hub/db';
-import type { ArenaView, HubEvent, ModelRef, Run, TaskDiff } from '@hub/shared';
+import { msg, noticeEvent, type ArenaView, type HubEvent, type ModelRef, type Run, type TaskDiff } from '@hub/shared';
 import { adoptArenaWorktree, headOf, removeTaskWorktree, taskDiff } from './git';
 import type { CoreRepo } from './repo';
 import type { StepContext } from './workflow-engine';
@@ -165,11 +165,7 @@ export class Arenas {
     if (!anyOk) await this.cleanup(row);
     this.h.repo.updateTask(row.task_id, { status: anyOk ? 'review' : 'todo' });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
-    this.h.emit({
-      t: 'notice',
-      tone: anyOk ? 'info' : 'warn',
-      message: anyOk ? 'Arena lista: compara las propuestas y elige la ganadora.' : 'Ninguna propuesta de la Arena terminó bien.',
-    });
+    this.h.emit(noticeEvent(anyOk ? 'info' : 'warn', msg(anyOk ? 'arena.ready' : 'arena.allFailed')));
     this.emitView(id);
   }
 
@@ -202,7 +198,7 @@ export class Arenas {
     const winner = this.h.repo.run(runId)!;
     this.h.repo.updateTask(row.task_id, { status: 'review', model: winner.model.model });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
-    this.h.emit({ t: 'notice', tone: 'info', message: `Ganó ${winner.model.label}: su propuesta es ahora el trabajo de la tarea.` });
+    this.h.emit(noticeEvent('info', msg('arena.picked', { model: winner.model.label })));
     this.emitView(id);
     this.h.onPicked({ workflowRunId: row.workflow_run_id ?? undefined, step: row.step ?? undefined, taskId: row.task_id });
   }

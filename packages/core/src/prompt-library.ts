@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { newId, now, type GlobalDb } from '@hub/db';
-import { isValidLibrarySlug, slugifyLibraryName, type HubCommand, type LibraryScope, type ReusablePrompt, type ReusableRule } from '@hub/shared';
+import { isValidLibrarySlug, msg, slugifyLibraryName, type HubCommand, type Msg, type LibraryScope, type ReusablePrompt, type ReusableRule } from '@hub/shared';
 
 /** Hard cap for the `## Reglas activas` block appended to systemAppend (Plan 5, Fase 16). */
 export const MAX_RULES_BLOCK_CHARS = 12_000;
@@ -438,7 +438,7 @@ export function isLibraryCommand(cmd: HubCommand): cmd is LibraryCommand {
 }
 
 /** Applies one library command; the caller broadcasts `library.updated` afterwards. */
-export function applyLibraryCommand(lib: PromptLibrary, cmd: LibraryCommand): { notice?: string } {
+export function applyLibraryCommand(lib: PromptLibrary, cmd: LibraryCommand): { notice?: Msg } {
   switch (cmd.c) {
     case 'library.list':
       return {};
@@ -447,8 +447,8 @@ export function applyLibraryCommand(lib: PromptLibrary, cmd: LibraryCommand): { 
       return {
         notice:
           rulesAdded || promptsAdded
-            ? `Plantillas añadidas: ${rulesAdded} reglas y ${promptsAdded} prompts.`
-            : 'Las plantillas ya estaban en tu librería.',
+            ? msg('library.templatesAdded', { rules: rulesAdded, prompts: promptsAdded })
+            : msg('library.templatesPresent'),
       };
     }
     case 'rule.save':

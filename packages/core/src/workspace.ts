@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { newId, now, openDb, type GlobalDb, type HubDb } from '@hub/db';
 import type { Embedder } from '@hub/context-hub';
-import type { HubCommand, HubEvent, ProviderAdapter, RepoRef, Snapshot, WorkspaceProfile } from '@hub/shared';
+import { errorEvent, msg, noticeEvent, type HubCommand, type HubEvent, type ProviderAdapter, type RepoRef, type Snapshot, type WorkspaceProfile } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { PromptLibrary, applyLibraryCommand, isLibraryCommand } from './prompt-library';
 import { weeklyReportMulti } from './report';
@@ -201,7 +201,7 @@ export class Workspace implements CoreTarget {
     } else if (e.t === 'notice') {
       this.emit({ ...e, message: `[${name}] ${e.message}` });
     } else if (e.t === 'workflow.finished') {
-      this.emit({ t: 'notice', tone: 'info', message: `[${name}] Flujo «${e.slug}» terminado.` });
+      this.emit(noticeEvent('info', msg('workspace.flowFinished', { repo: name, flow: e.slug })));
     }
   }
 
@@ -369,7 +369,7 @@ export class Workspace implements CoreTarget {
     this.setActiveRow(resolved);
     this.emit({ t: 'snapshot', snapshot: this.snapshot() });
     if (!already) {
-      this.emit({ t: 'notice', tone: 'info', message: `Repositorio «${entry.name}» añadido al espacio de trabajo.` });
+      this.emit(noticeEvent('info', msg('workspace.repoAdded', { repo: entry.name })));
     }
   }
 
@@ -402,7 +402,7 @@ export class Workspace implements CoreTarget {
       this.setActiveRow(next);
     }
     this.emit({ t: 'snapshot', snapshot: this.snapshot() });
-    this.emit({ t: 'notice', tone: 'info', message: `Repositorio «${entry.name}» quitado del espacio de trabajo.` });
+    this.emit(noticeEvent('info', msg('workspace.repoRemoved', { repo: entry.name })));
   }
 
   async handle(cmd: HubCommand): Promise<void> {
@@ -431,11 +431,7 @@ export class Workspace implements CoreTarget {
             const target = this.entries.get(resolve(cmd.repoPath));
             if (target && target.path !== this.activePath) {
               await target.orchestrator.handle({ ...cmd, repoPath: undefined });
-              this.emit({
-                t: 'notice',
-                tone: 'info',
-                message: `Tarea «${cmd.title.trim()}» creada en ${target.name}.`,
-              });
+              this.emit(noticeEvent('info', msg('workspace.taskCreated', { title: cmd.title.trim(), repo: target.name })));
               return;
             }
           }
@@ -454,14 +450,14 @@ export class Workspace implements CoreTarget {
         default:
           if (isLibraryCommand(cmd)) {
             const res = applyLibraryCommand(this.promptLibrary, cmd);
-            if (res.notice) this.emit({ t: 'notice', tone: 'info', message: res.notice });
+            if (res.notice) this.emit(noticeEvent('info', res.notice));
             this.emit({ t: 'library.updated', rules: this.promptLibrary.listRules(), prompts: this.promptLibrary.listPrompts() });
             return;
           }
           await this.active().orchestrator.handle(cmd);
       }
     } catch (err) {
-      this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+      this.emit(errorEvent(err));
     }
   }
 

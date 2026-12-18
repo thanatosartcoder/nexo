@@ -40,7 +40,7 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { renderPromptTemplate } from '@hub/shared';
+import { noticeEvent, renderPromptTemplate } from '@hub/shared';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
@@ -920,8 +920,13 @@ export class Orchestrator {
     const lib = this.promptLibrary;
     if (!lib) throw new Error('La librería de prompts y reglas no está disponible.');
     const res = applyLibraryCommand(lib, cmd);
-    if (res.notice) this.emit({ t: 'notice', tone: 'info', message: res.notice });
+    if (res.notice) this.emit(noticeEvent('info', res.notice));
     this.emit({ t: 'library.updated', rules: lib.listRules(), prompts: lib.listPrompts() });
+  }
+
+  /** UI language mirrored from the desktop (Fase 18 §4.4); Spanish until the desktop says otherwise. */
+  locale(): 'es' | 'en' {
+    return this.routing.settings().locale ?? 'es';
   }
 
   private libraryContext() {

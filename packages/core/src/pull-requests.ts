@@ -1,5 +1,5 @@
 import { now, type HubDb } from '@hub/db';
-import type { HubEvent } from '@hub/shared';
+import { msg, noticeEvent, toErrorMsg, type HubEvent } from '@hub/shared';
 import { probe } from '@hub/adapters';
 import type { LoadedFlow } from './flow-library';
 import { ensureTaskWorktree, fetchPullRequest } from './git';
@@ -98,11 +98,7 @@ export class PullRequestWatcher {
       if (!prs) {
         if (!this.warned) {
           this.warned = true;
-          this.h.emit({
-            t: 'notice',
-            tone: 'warn',
-            message: 'Hay flujos con disparador de pull request, pero no puedo leer los PR: revisa que `gh` esté instalado, con sesión (`gh auth login`) y que el repo tenga un remoto en GitHub.',
-          });
+          this.h.emit(noticeEvent('warn', msg('pr.triggerUnavailable')));
         }
         return;
       }
@@ -133,11 +129,11 @@ export class PullRequestWatcher {
       const task = this.h.createTask(`PR #${pr.number}: ${pr.title}`, prTaskDescription(pr, forkPoint));
       await ensureTaskWorktree(this.h.repoPath, task.id, head);
       this.remember(pr, task.id, entry.slug);
-      this.h.emit({ t: 'notice', tone: 'info', message: `PR #${pr.number}: se aplica el flujo «${entry.flow.name}».` });
+      this.h.emit(noticeEvent('info', msg('pr.flowApplied', { number: pr.number, flow: entry.flow.name })));
       await this.h.apply(task.id, entry.slug);
     } catch (err) {
       this.remember(pr);
-      this.h.emit({ t: 'notice', tone: 'warn', message: String(err instanceof Error ? err.message : err) });
+      this.h.emit(noticeEvent('warn', toErrorMsg(err)));
     }
   }
 }

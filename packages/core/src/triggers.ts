@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { now, type HubDb } from '@hub/db';
-import type { HubEvent } from '@hub/shared';
+import { msg, noticeEvent, toErrorMsg, type HubEvent } from '@hub/shared';
 import { probe } from '@hub/adapters';
 import type { LoadedFlow } from './flow-library';
 import { ensureTaskWorktree } from './git';
@@ -193,10 +193,10 @@ export class TriggerWatcher {
         .join('\n\n');
       try {
         const task = this.h.createTask(`Commit ${short}: ${cleanSubject || 'sin mensaje'}`, desc);
-        this.h.emit({ t: 'notice', tone: 'info', message: `Commit ${short} en ${branch}: se aplica el flujo «${match.flow.name}».` });
+        this.h.emit(noticeEvent('info', msg('commit.flowApplied', { sha: short, branch, flow: match.flow.name })));
         await this.h.apply(task.id, match.slug);
       } catch (err) {
-        this.h.emit({ t: 'notice', tone: 'warn', message: String(err instanceof Error ? err.message : err) });
+        this.h.emit(noticeEvent('warn', toErrorMsg(err)));
       }
     }
     this.h.setSetting(key, tip);
@@ -243,11 +243,7 @@ export class TriggerWatcher {
       if (!runs) {
         if (!this.ciWarned) {
           this.ciWarned = true;
-          this.h.emit({
-            t: 'notice',
-            tone: 'warn',
-            message: 'Hay flujos con disparador de fallo de CI, pero no puedo leer GitHub Actions: revisa que `gh` esté instalado y con sesión (`gh auth login`).',
-          });
+          this.h.emit(noticeEvent('warn', msg('ci.triggerUnavailable')));
         }
         return;
       }
@@ -276,10 +272,10 @@ export class TriggerWatcher {
           const task = this.h.createTask(`CI falló: ${run.name} en ${run.headBranch}`, desc);
           const startPoint = await this.resolveCommit(run.headSha);
           await ensureTaskWorktree(this.h.repoPath, task.id, startPoint);
-          this.h.emit({ t: 'notice', tone: 'info', message: `CI falló (${run.name}): se aplica el flujo «${match.flow.name}».` });
+          this.h.emit(noticeEvent('info', msg('ci.flowApplied', { run: run.name, flow: match.flow.name })));
           await this.h.apply(task.id, match.slug);
         } catch (err) {
-          this.h.emit({ t: 'notice', tone: 'warn', message: String(err instanceof Error ? err.message : err) });
+          this.h.emit(noticeEvent('warn', toErrorMsg(err)));
         }
       }
     } finally {
