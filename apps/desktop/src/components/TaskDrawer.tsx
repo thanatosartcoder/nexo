@@ -461,7 +461,7 @@ export function TaskDrawer() {
         <div className="min-w-0 flex-1">
           <p className="label-mono flex items-center gap-2">
             <span>
-              {task.module} · N{task.level}
+              {task.module} · {t('tasks.card.level', { level: task.level })}
             </span>
             {task.baseBranch && (
               <span className="inline-flex items-center gap-1 rounded-full border border-blueprint/40 bg-blueprint/10 px-2 py-0.5 text-[10px] normal-case tracking-normal text-blueprint">

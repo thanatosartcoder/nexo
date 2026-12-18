@@ -123,7 +123,7 @@ export function TaskCard({
           </p>
           <p className="mt-1 flex items-center gap-2 font-mono text-[11px] text-text-muted">
             <span>
-              N{task.level} · {task.tokens ? t('tasks.card.tokens', { n: (task.tokens / 1000).toFixed(1) }) : t('tasks.card.notStarted')}
+              {t('tasks.card.level', { level: task.level })} · {task.tokens ? t('tasks.card.tokens', { n: (task.tokens / 1000).toFixed(1) }) : t('tasks.card.notStarted')}
             </span>
             {checklist.total > 0 && (
               <span

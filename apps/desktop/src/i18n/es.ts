@@ -508,6 +508,7 @@ export const es = {
     languagesLabel: 'Lenguajes: {list}',
     languageSlice: '{name} · {pct}% ({loc} líneas)',
     languageLoc: '{name}: {loc} líneas de código',
+    otherLanguages: 'Otros',
     root: '(raíz)',
   },
   plan: {
@@ -640,6 +641,7 @@ export const es = {
       waitingQuota: '· espera cuota',
       tokens: '{n}k tokens',
       notStarted: 'sin iniciar',
+      level: 'N{level}',
       subtasksDone: 'Subtareas: {done} de {total} completadas',
       baseBranchTitle: 'Rama base: {branch}',
     },
@@ -1272,6 +1274,13 @@ export const es = {
     },
   },
   canvas: {
+    a11y: {
+      controls: 'Controles del canvas',
+      zoomIn: 'Acercar',
+      zoomOut: 'Alejar',
+      fitView: 'Ajustar a la vista',
+      edge: 'Conexión',
+    },
     parallel: 'En paralelo',
     view: 'Ver',
     editorOption: 'Editor · {name}',

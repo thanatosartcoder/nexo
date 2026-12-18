@@ -34,7 +34,7 @@ export function opencodeLabel(id: string): string {
     .split('-')
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
-  const free = id.endsWith('-free') ? ' (gratis)' : '';
+  const free = id.endsWith('-free') ? ' (free)' : '';
   return `${name}${free} · ${GROUPS[group] ?? group}`;
 }
 

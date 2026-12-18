@@ -508,6 +508,7 @@ export const en: EnMessages = {
     languagesLabel: 'Languages: {list}',
     languageSlice: '{name} · {pct}% ({loc} lines)',
     languageLoc: '{name}: {loc} lines of code',
+    otherLanguages: 'Other',
     root: '(root)',
   },
   plan: {
@@ -639,6 +640,7 @@ export const en: EnMessages = {
       waitingQuota: '· waiting for quota',
       tokens: '{n}k tokens',
       notStarted: 'not started',
+      level: 'L{level}',
       subtasksDone: 'Subtasks: {done} of {total} completed',
       baseBranchTitle: 'Base branch: {branch}',
     },
@@ -1271,6 +1273,13 @@ export const en: EnMessages = {
     },
   },
   canvas: {
+    a11y: {
+      controls: 'Canvas controls',
+      zoomIn: 'Zoom in',
+      zoomOut: 'Zoom out',
+      fitView: 'Fit view',
+      edge: 'Connection',
+    },
     parallel: 'In parallel',
     view: 'View',
     editorOption: 'Editor · {name}',

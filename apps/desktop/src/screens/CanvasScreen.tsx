@@ -725,6 +725,18 @@ function Pipeline({ target }: { target: Target }) {
     add(role, Math.max(0, Math.min(stepData.length, Math.round(pos.x / GAP_X))));
   };
 
+  // React Flow's built-in labels (control tooltips, edge names) in the UI language.
+  const ariaLabelConfig = useMemo(
+    () => ({
+      'controls.ariaLabel': t('canvas.a11y.controls'),
+      'controls.zoomIn.ariaLabel': t('canvas.a11y.zoomIn'),
+      'controls.zoomOut.ariaLabel': t('canvas.a11y.zoomOut'),
+      'controls.fitView.ariaLabel': t('canvas.a11y.fitView'),
+    }),
+    [t],
+  );
+  const defaultEdgeOptions = useMemo(() => ({ ariaLabel: t('canvas.a11y.edge') }), [t]);
+
   const timelineSteps = stepData.map((d) => ({ label: d.label, tokens: wf ? d.tokens : undefined, estimate: d.estimate, provider: providerOf(d.model, d.modelId) }));
   const budget = wf ? wf.budget : (draft?.flow.budget?.tokens as number | undefined);
 
@@ -756,6 +768,8 @@ function Pipeline({ target }: { target: Target }) {
               }}
               nodesConnectable={false}
               proOptions={{ hideAttribution: true }}
+              ariaLabelConfig={ariaLabelConfig}
+              defaultEdgeOptions={defaultEdgeOptions}
               minZoom={0.3}
               maxZoom={1.6}
               fitView

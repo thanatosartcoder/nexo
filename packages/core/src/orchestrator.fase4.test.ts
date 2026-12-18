@@ -299,7 +299,7 @@ describe('OpenCode models (ADR-0014)', () => {
       isAuthenticated: async () => true,
       listModels: async () => [
         { id: 'minimax-coding-plan/MiniMax-M3', label: 'MiniMax M3 · MiniMax', provider: 'opencode' },
-        { id: 'opencode/deepseek-v4.1-flash-free', label: 'Deepseek V4.1 Flash (gratis) · OpenCode Zen', provider: 'opencode' },
+        { id: 'opencode/deepseek-v4.1-flash-free', label: 'Deepseek V4.1 Flash (free) · OpenCode Zen', provider: 'opencode' },
       ],
       run: async function* () {},
       cancel: async () => {},
