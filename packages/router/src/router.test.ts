@@ -147,7 +147,7 @@ describe('select', () => {
       candidates: [state('gemini-4-neon', 96), state('claude-sonnet-5-5', 20)],
     });
     expect(r.chosen?.model).toBe('claude-sonnet-5-5');
-    expect(r.ranked.find((x) => x.model.model === 'gemini-4-neon')?.discarded).toEqual({ code: 'router.discard.session', params: { pct: 96 }, message: 'session at 96 %' });
+    expect(r.ranked.find((x) => x.model.model === 'gemini-4-neon')?.discarded).toEqual({ code: 'router.discard.session', params: { pct: 96 }, message: 'session at 96%' });
     // Heavily used (not exhausted) also loses against a fresh provider.
     const r2 = select({ level: 3, defaultModel: 'gemini-4-neon', candidates: [state('gemini-4-neon', 88), state('claude-sonnet-5-5', 10)] });
     expect(r2.chosen?.model).toBe('claude-sonnet-5-5');

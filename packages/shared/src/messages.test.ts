@@ -32,7 +32,7 @@ describe('messages', () => {
     const reason = msg('quota.reason.autoBudget', { cap: 80 });
     const m = msg('flow.noQuota', nestMsg('reason', reason));
     expect(m.params).toEqual({ reason: reason.message, reasonCode: 'quota.reason.autoBudget', 'reason.cap': 80 });
-    expect(m.message).toBe('No quota: reached its weekly budget for automatic work (80 %)');
+    expect(m.message).toBe('No quota: reached its weekly budget for automatic work (80%)');
   });
   it('namespaces inner params so they never collide with the outer ones', () => {
     const inner = msg('quota.switch.sessionAt', { model: 'Opus', pct: 96 });
