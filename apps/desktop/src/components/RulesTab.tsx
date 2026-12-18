@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Copy, Plus, Save, ScrollText, Sparkles, Trash2 } from 'lucide-react';
 import type { LibraryScope, ReusableRule } from '@hub/shared';
 import { slugifyLibraryName } from '@hub/shared';
+// Load-bearing for chunking: dropping this value import moves ~48 kB of workflows code into the entry chunk.
 import { ROLES } from '@hub/workflows';
 import { Field, TextInput } from './fields';
 import { BodyEditor, LibrarySearch, ScopeChips, ScopeFields, copyText, parseTags, useLibraryFilter, useScopeContext } from './LibraryParts';
