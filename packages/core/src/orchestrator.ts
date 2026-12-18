@@ -2280,8 +2280,8 @@ export class Orchestrator {
       const files = await this.prPanel.diff(number);
       this.emit({ t: 'pr.diff', number, files });
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      this.emit({ t: 'pr.diff', number, files: [], error });
+      const m = toErrorMsg(err);
+      this.emit({ t: 'pr.diff', number, files: [], error: m.message, msg: m });
     }
   }
 
@@ -2290,8 +2290,8 @@ export class Orchestrator {
       const { log, truncated } = await this.prPanel.checkLog(runId);
       this.emit({ t: 'pr.checkLog', number, runId, log, truncated });
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      this.emit({ t: 'pr.checkLog', number, runId, log: '', truncated: false, error });
+      const m = toErrorMsg(err);
+      this.emit({ t: 'pr.checkLog', number, runId, log: '', truncated: false, error: m.message, msg: m });
     }
   }
 

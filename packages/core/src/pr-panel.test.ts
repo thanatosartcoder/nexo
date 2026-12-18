@@ -1392,11 +1392,13 @@ describe('Orchestrator PR panel integration', () => {
     expect(diffEv).toBeDefined();
     expect(diffEv?.files).toEqual([]);
     expect(diffEv?.error).toContain('HTTP 502');
+    expect(diffEv?.msg?.code).toBeDefined();
 
     const logEv = events.find((e): e is Extract<HubEvent, { t: 'pr.checkLog' }> => e.t === 'pr.checkLog');
     expect(logEv).toBeDefined();
     expect(logEv?.log).toBe('');
     expect(logEv?.truncated).toBe(false);
     expect(logEv?.error).toContain('HTTP 502');
+    expect(logEv?.msg?.code).toBeDefined();
   });
 });

@@ -262,7 +262,7 @@ const CheckRow = memo(function CheckRow({
         className={cx(
           'flex items-center gap-3 px-4 py-2.5 transition-colors',
           // i18n-ignore scanner false positive: className, no text
-        canExpand && 'cursor-pointer hover:bg-glass-hover',
+          canExpand && 'cursor-pointer hover:bg-glass-hover',
           bucket === 'failed' && 'border-l-2 border-l-danger bg-danger/10',
           bucket === 'running' && 'border-l-2 border-l-warning bg-warning/10',
         )}

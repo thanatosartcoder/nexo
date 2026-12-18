@@ -820,7 +820,7 @@ export const useHub = create<HubState>((set, get) => ({
       case 'pr.diff':
         if (e.error) {
           set((s) => ({
-            prDiffErrors: { ...s.prDiffErrors, [e.number]: e.error },
+            prDiffErrors: { ...s.prDiffErrors, [e.number]: describeMsg(e.msg, e.error ?? '') },
           }));
         } else {
           set((s) => ({
@@ -833,7 +833,7 @@ export const useHub = create<HubState>((set, get) => ({
         set({
           prCheckLogs: {
             ...get().prCheckLogs,
-            [`${e.number}:${e.runId}`]: { log: e.log, truncated: e.truncated, loading: false, error: e.error },
+            [`${e.number}:${e.runId}`]: { log: e.log, truncated: e.truncated, loading: false, error: e.error ? describeMsg(e.msg, e.error) : undefined },
           },
         });
         break;

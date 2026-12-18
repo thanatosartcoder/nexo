@@ -145,8 +145,8 @@ export type HubEvent =
     }
   | { t: 'pr.detailed'; detail: PrDetail; updatedAt: string }
   | { t: 'pr.detailError'; number: number; message: string; msg?: Msg }
-  | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string }
-  | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string }
+  | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string; msg?: Msg }
+  | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string; msg?: Msg }
   | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; message: string; url?: string; msg?: Msg }
   | { t: 'library.updated'; rules: ReusableRule[]; prompts: ReusablePrompt[] }
   | { t: 'codeIndex.updated'; status: CodeIndexStatus }

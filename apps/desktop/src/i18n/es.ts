@@ -1518,7 +1518,7 @@ export const es = {
       closed: 'Cerrados',
     },
     state: {
-      merged: 'Mergeado',
+      merged: 'Fusionado',
       closed: 'Cerrado',
       draft: 'Borrador',
       open: 'Abierto',
