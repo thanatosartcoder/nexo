@@ -139,3 +139,56 @@ Cada tanda: un PR a `main`, typecheck + tests + build dentro de presupuesto, rev
 
 Idiomas distintos de español e inglés; traducir lo que escribe la persona; documentación interna (planes, specs,
 decisiones).
+
+## 9. Notas de implementación
+
+Tanda 1 (base): hecha. Lo que cambió respecto al diseño original y lo que se decidió durante la ejecución.
+
+### Enmiendas decididas al planificar
+
+1. **§4.4:** el idioma del core es el campo `HubSettings.locale?: 'es' | 'en'` y viaja por el comando existente
+   `settings.update`. No se crea `settings.setLocale`: los ajustes ya son globales (`routing.updateSettings`), se
+   persisten y se difunden con `settings.updated`.
+2. **§4.5:** hay un `agent-text.ts` por paquete que escribe texto para agentes (`core`, `workflows`, `context-hub`,
+   `router`, `city`), porque esos paquetes no pueden depender de `@hub/core`. La regla y el test son los mismos.
+3. **§4.1 / §3.1:** el inglés de los mensajes del core tiene una sola fuente, `MSG_EN` en `@hub/shared`. `en.ts` no lleva
+   la zona `core`; en inglés el escritorio muestra `msg.message`. `es.ts` sí lleva `core.*`. La regla «cada `MsgCode`
+   tiene `core.<code>` en `es.ts`» se comprueba en typecheck (aserción de tipos), no en el script.
+4. **Alcance del core en la tanda 1:** se migran a `Msg` los avisos de `arena.ts`, `workspace.ts`,
+   `pull-requests.ts`, `triggers.ts`, `prompt-library.ts` y `orchestrator.ts`. Quedan con `message` en español (sin
+   `msg`) hasta su tanda: los avisos de `workflow-engine.ts` (tanda 4), `quota.noProvider` y las razones de cambio de
+   proveedor (tanda 5), y los `throw new Error('…')` en español (cada uno en la tanda de su zona). La tanda 1 crea
+   `HubError` y envuelve todo error no previsto en `error.raw`.
+
+### Control de textos (`check:i18n`)
+
+Línea base: 874 hallazgos con la primera heurística; 923 tras reforzarla (texto JSX alrededor de `{expr}` y atributos
+con template literal). Al cierre de la tanda 1 quedan 840. Archivos migrados, ya en `MIGRATED` (el script falla si
+reaparece texto sin traducir en ellos): `state/store.ts`, `state/openWorktree.ts`, `components/TopBar.tsx`,
+`components/IconRail.tsx`, `components/fields.tsx`, `components/primitives.tsx`, `components/Toasts.tsx`,
+`components/SwitchNotice.tsx`, `components/CoreGate.tsx` y `state/core.ts` (10 archivos).
+
+### Decisiones tomadas durante la ejecución
+
+- El evento `notice` ganó un `repo?: string` opcional. Los avisos reenviados desde un repo inactivo lo rellenan y el
+  escritorio pinta `[repo] ` antes del texto traducido.
+- Los prompts del router y de la ciudad están en inglés, con el parámetro `replyLanguage` (`'es' | 'en'`, por defecto
+  `'es'`). Pide al modelo que la salida visible para la persona (razones del clasificador, nombres de módulos) vaya en
+  el idioma de la interfaz.
+- Los handoffs se guardan ahora como «Handoff for task X». `similar.ts` acepta tanto el prefijo español antiguo como el
+  nuevo en inglés.
+- El prompt del generador de flujos (`workflows` `generate.ts`) sigue en español hasta la tanda 4, junto con las
+  plantillas de flujo.
+- Las notas de flujo guardadas, las razones de cuota y los `throw new Error` en español se difieren a la tanda de su
+  zona.
+
+### Rust (Tauri)
+
+La bandeja, el menú, los títulos de ventana y los errores de comandos/estado viven en tablas `es`/`en` en
+`apps/desktop/src-tauri/src/i18n.rs`. El valor inicial sale de `sys-locale`; después el escritorio llama a
+`set_locale` y reenvía `tray_update`.
+
+### Tamaños de bundle (medidos al cierre)
+
+`index-*.js` 150,96 kB (42,75 kB gzip; presupuesto 450 kB), `index-*.css` 89,19 kB (presupuesto 90 kB, sin cambio) y
+bloque `en-*.js` 5,18 kB (2,30 kB gzip), cargado bajo demanda.

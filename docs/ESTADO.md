@@ -47,6 +47,7 @@ Lista de fases de Nexo (antes «Hub IA») y lo que se verificó al cerrar cada u
 - [x] Fase 16 · Librería de prompts y reglas reutilizables ([diseño](superpowers/specs/2026-12-17-prompts-and-rules-library-design.md))
 - [x] Fase 17 · Grafo de código por edificio: archivos clave para los agentes y herramientas MCP `key_files`, `find_files`, `related_files` ([diseño](superpowers/specs/2026-12-17-code-graph-design.md))
 - [x] Fase 17b · Plano del edificio: vistas Constelación y Planta ([diseño](superpowers/specs/2026-12-17-building-plan-design.md))
+- [x] Fase 18 · Interfaz en inglés, tanda 1 (base): infraestructura i18n, selector de idioma, bandeja y mensajes del core bilingües; navegación, barra superior y avisos traducidos. El inglés está en beta ([diseño](superpowers/specs/2026-12-18-i18n-english-design.md))
 
 ## Pendiente
 
