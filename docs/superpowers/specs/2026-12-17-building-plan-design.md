@@ -51,7 +51,7 @@ interface PlanDoor { module: string; out: number; in: number; edits?: number }
 interface BuildingPlan {
   module: string;
   totalFiles: number;      // files of the building in the index (before the cap)
-  rooms: PlanRoom[];       // ≤ 150, by rank desc
+  rooms: PlanRoom[];       // ≤ 3000 (§8.13; was 150), by rank desc
   corridors: PlanCorridor[]; // only between rooms present
   doors: PlanDoor[];
   indexedAt?: string;
@@ -135,3 +135,4 @@ Prevalecen sobre las secciones anteriores.
 10. **«Fuera del plano»:** solo refleja la última ejecución; los archivos editados antes aparecen después como «ya editado».
 11. **Obras sin sala:** los archivos editados que no se dibujan como sala (tests ocultos, más allá del tope de 150, sin indexar) cuentan en «M obras» pero no llevan marca en una sala.
 12. **Cámara de la ciudad:** salir del plano vuelve a montar la ciudad, lo que reinicia el encuadre de la cámara (se conservan capa, selección y ámbito).
+13. **Constelación (estilo por defecto) y topes:** la vista del plano tiene dos estilos con un interruptor «Constelación | Planta», recordado en `localStorage` (`hub-ia:plan-style`), Constelación por defecto. El core envía hasta **3000** salas por rank (`PLAN_MAX_ROOMS`; `totalFiles` sigue siendo el total real) con los pasillos entre todas ellas; las salas más allá de las **600** primeras (`PLAN_DETAIL_ROOMS`) van sin `doc` (conservan hasta 4 símbolos, así la búsqueda local las sigue encontrando) y el panel lateral lo tolera. Los muros de carga se eligen entre las 150 primeras (`PLAN_FLOOR_ROOMS`), con el mismo significado que antes. **Planta** dibuja solo el top 150 (y sus pasillos) con `layoutPlan`. **Constelación** (`apps/desktop/src/plan/Constellation.tsx`, chunk lazy; `d3-force` en `vendor-flow`) pinta en `<canvas>` 2D: simula en vivo el top 600 y coloca el resto en órbita alrededor de su vecino más conectado, revelándolo por tramos al acercar el zoom. Comunidades por Louvain de un nivel (determinista) en el cliente; las diminutas van a un «otros» neutro.

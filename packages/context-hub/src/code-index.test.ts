@@ -224,6 +224,31 @@ describe('CodeIndex.plan and keyFilesBlock paths', () => {
     for (const c of p.corridors) expect(shown.has(c.from) && shown.has(c.to)).toBe(true);
   });
 
+  it('sends up to 3000 rooms, drops doc past the top 600 and picks load-bearing walls in the top 150', () => {
+    const db = openDb(':memory:');
+    const ins = db.prepare(
+      `INSERT INTO code_files (path, path_terms, module, loc, churn30d, is_entry, is_test, doc, symbols, symbol_terms, stamp, indexed_at)
+       VALUES (?, 'x', 'big', 10, 0, 0, 0, 'Some doc.', 'Sym', 'sym', '1:1', '2026-12-17T10:00:00Z')`,
+    );
+    const edge = db.prepare('INSERT INTO code_edges (from_path, to_path, weight) VALUES (?, ?, 1)');
+    const path = (i: number) => `big/src/f${String(i).padStart(4, '0')}.ts`;
+    db.exec('BEGIN');
+    for (let i = 0; i < 3100; i++) ins.run(path(i));
+    for (let i = 1; i < 3100; i++) edge.run(path(i), path(Math.floor(i / 4)));
+    db.exec('COMMIT');
+    const p = new CodeIndex(db).plan('big');
+    expect(p.totalFiles).toBe(3100);
+    expect(p.rooms).toHaveLength(3000);
+    expect(p.rooms.slice(0, 600).every((r) => r.doc === 'Some doc.')).toBe(true);
+    expect(p.rooms.slice(600).some((r) => r.doc)).toBe(false);
+    expect(p.rooms.slice(600).every((r) => r.symbols.length === 1)).toBe(true);
+    expect(p.rooms.filter((r) => r.loadBearing)).toHaveLength(15);
+    expect(p.rooms.findIndex((r) => r.loadBearing)).toBe(0);
+    const shown = new Set(p.rooms.map((r) => r.path));
+    expect(p.corridors.length).toBeGreaterThan(2000);
+    for (const c of p.corridors) expect(shown.has(c.from) && shown.has(c.to)).toBe(true);
+  });
+
   it('returns an empty plan for a building with no indexed files', () => {
     const db = openDb(':memory:');
     seed(db);

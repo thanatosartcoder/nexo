@@ -49,6 +49,8 @@ describe('Building plan', () => {
     expect(p.module).toBe('pagos');
     expect(p.rooms.map((r) => r.path).sort()).toEqual(['src/pagos/calc.ts', 'src/pagos/cobros/tarifa.ts', 'src/pagos/index.ts']);
     expect(p.rooms.find((r) => r.path === 'src/pagos/cobros/tarifa.ts')!.wing).toBe('cobros');
+    expect(p.totalFiles).toBe(p.rooms.length);
+    expect(p.rooms.find((r) => r.path === 'src/pagos/calc.ts')!.doc).toBe('Totals for payments.');
     expect(p.corridors).toContainEqual(expect.objectContaining({ from: 'src/pagos/index.ts', to: 'src/pagos/calc.ts' }));
     const door = p.doors.find((d) => d.module === 'reportes')!;
     expect(door).toMatchObject({ in: 1, out: 0 });

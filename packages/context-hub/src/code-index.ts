@@ -17,6 +17,10 @@ export interface RelatedFile {
 }
 
 export const KEY_FILES_MAX = 12;
+/** Building plan caps (Fase 17b §8): rooms sent, rooms with full detail (doc), rooms considered for load-bearing walls. */
+export const PLAN_MAX_ROOMS = 3000;
+export const PLAN_DETAIL_ROOMS = 600;
+export const PLAN_FLOOR_ROOMS = 150;
 /** Files already edited in the task listed first; capped so ranked files always fit. */
 const MAX_EDITED_LINES = 5;
 export const KEY_FILES_MAX_CHARS = 1500;
@@ -150,8 +154,12 @@ export class CodeIndex {
     };
   }
 
-  /** Building plan (Fase 17b): rooms by rank (capped), wings, corridors between shown rooms and doors to other buildings. */
-  plan(module: string, cap = 150): {
+  /**
+   * Building plan (Fase 17b): rooms by rank (capped), wings, corridors between shown rooms and doors to other buildings.
+   * Rooms past `detail` carry no `doc` (keeps the payload small); load-bearing walls are picked among the top
+   * PLAN_FLOOR_ROOMS so they mean the same whatever the cap.
+   */
+  plan(module: string, cap = PLAN_MAX_ROOMS, detail = PLAN_DETAIL_ROOMS): {
     module: string;
     totalFiles: number;
     rooms: PlanRoom[];
@@ -171,10 +179,10 @@ export class CodeIndex {
       root = i;
     }
     const ranked = this.ranked(module, true).filter((r) => !r.outside).slice(0, Math.max(1, cap));
-    const max = Math.max(...ranked.map((r) => r.score), 1e-12);
-    const nonTest = ranked.filter((r) => !r.isTest);
+    const max = ranked.reduce((m, r) => Math.max(m, r.score), 1e-12);
+    const nonTest = ranked.slice(0, PLAN_FLOOR_ROOMS).filter((r) => !r.isTest);
     const loadBearing = new Set(nonTest.slice(0, Math.max(1, Math.ceil(nonTest.length * 0.1))).map((r) => r.path));
-    const rooms: PlanRoom[] = ranked.map((r) => {
+    const rooms: PlanRoom[] = ranked.map((r, i) => {
       const segs = r.path.split('/');
       return {
         path: r.path,
@@ -182,7 +190,7 @@ export class CodeIndex {
         rank: Math.round((r.score / max) * 1000) / 1000,
         loadBearing: loadBearing.has(r.path),
         symbols: r.symbols.slice(0, 4),
-        ...(r.doc ? { doc: r.doc.length > 90 ? `${r.doc.slice(0, 89)}…` : r.doc } : {}),
+        ...(r.doc && i < detail ? { doc: r.doc.length > 90 ? `${r.doc.slice(0, 89)}…` : r.doc } : {}),
         isTest: !!r.isTest,
         isEntry: !!r.isEntry,
       };

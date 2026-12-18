@@ -1,8 +1,8 @@
-import type { CodeIndex } from '@hub/context-hub';
+import { PLAN_DETAIL_ROOMS, PLAN_MAX_ROOMS, type CodeIndex } from '@hub/context-hub';
 import type { HubDb } from '@hub/db';
 import type { BuildingPlan, PlanDoor } from '@hub/shared';
 
-/** Building plan (Fase 17b): the index's plan plus door directions from the city and the task overlay. */
+/** Building plan (Fase 17b, §8.13: up to 3000 rooms, doc only for the top 600): the index's plan plus door directions from the city and the task overlay. */
 export function buildingPlan(
   db: HubDb,
   index: CodeIndex,
@@ -10,7 +10,7 @@ export function buildingPlan(
   buildings: { module: string; position: { x: number; y: number } }[],
   taskId?: string,
 ): BuildingPlan {
-  const base = index.plan(module);
+  const base = index.plan(module, PLAN_MAX_ROOMS, PLAN_DETAIL_ROOMS);
   const me = buildings.find((b) => b.module === module)?.position;
   const dir = (other: string): { dx: number; dy: number } => {
     const o = buildings.find((b) => b.module === other)?.position;

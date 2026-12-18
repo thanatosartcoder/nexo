@@ -649,6 +649,7 @@ export interface PlanRoom {
   rank: number;
   loadBearing: boolean;
   symbols: string[];
+  /** Only sent for the top 600 rooms (PLAN_DETAIL_ROOMS) to keep the payload small. */
   doc?: string;
   isTest: boolean;
   isEntry: boolean;
