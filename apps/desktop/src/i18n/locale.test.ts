@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { msg } from '@hub/shared';
-import { describeMsg, detectLocale, getLocale, setLocale, t } from './locale';
+import { describeMsg, detectLocale, getLocale, setLocale, t, translatorFor } from './locale';
 
 describe('detectLocale', () => {
   it('prefers the stored value', () => expect(detectLocale('en', 'es-ES', false)).toBe('en'));
@@ -54,5 +54,17 @@ describe('t and describeMsg', () => {
   it('wraps text in the pseudo-locale', async () => {
     await setLocale('xx', { persist: false });
     expect(t('common.close')).toBe('⟦Cérrár⟧');
+  });
+});
+
+describe('translatorFor', () => {
+  it('is stable per locale and changes identity across locales', () => {
+    expect(translatorFor('es')).toBe(translatorFor('es'));
+    expect(translatorFor('es')).not.toBe(translatorFor('en'));
+  });
+  it('translates with the active locale', async () => {
+    await setLocale('en', { persist: false });
+    expect(translatorFor('en')('common.justNow')).toBe('just now');
+    await setLocale('es', { persist: false });
   });
 });

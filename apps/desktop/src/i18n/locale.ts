@@ -70,10 +70,21 @@ export function t(key: MessageKey, params?: MsgParams): string {
   return formatMessage(tpl, params, intlLocale());
 }
 
-/** Same `t`, plus a subscription so the component re-renders on a language change. */
+const bound = new Map<Locale, typeof t>();
+
+/** A `t` whose identity is fixed per locale, so memos and callbacks that list it in their deps recompute on a language change. */
+export function translatorFor(locale: Locale): typeof t {
+  let fn = bound.get(locale);
+  if (!fn) {
+    fn = (key, params) => t(key, params);
+    bound.set(locale, fn);
+  }
+  return fn;
+}
+
+/** Same `t`, plus a subscription so the component re-renders on a language change; its identity changes with the locale. */
 export function useT(): typeof t {
-  useLocale((s) => s.locale);
-  return t;
+  return translatorFor(useLocale((s) => s.locale));
 }
 
 /** Text for a core message: dictionary in Spanish, the core's English otherwise; error.raw verbatim. */

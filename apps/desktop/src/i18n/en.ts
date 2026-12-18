@@ -925,7 +925,7 @@ export const en: EnMessages = {
       removeStep: 'Remove step',
       removeStepTitle: 'Remove this step from the run',
       humanApproval: 'Human approval · uses no tokens',
-      parallelGroup: 'Parallel group ({n} branches)',
+      parallelGroup: 'Parallel group ({n} steps)',
       total: 'Total: {tokens} tokens · est. {estimate}',
       fallbackLabel: 'Fallback: {model}',
       tokensOf: '{tokens} tokens of {max} · est. {estimate}',

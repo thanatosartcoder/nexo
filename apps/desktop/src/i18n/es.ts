@@ -925,7 +925,7 @@ export const es = {
       removeStep: 'Quitar paso',
       removeStepTitle: 'Quitar este paso de la ejecución',
       humanApproval: 'Aprobación humana · sin consumo de tokens',
-      parallelGroup: 'Grupo en paralelo ({n} ramas)',
+      parallelGroup: 'Grupo en paralelo ({n} pasos)',
       total: 'Total: {tokens} tokens · est. {estimate}',
       fallbackLabel: 'Respaldo: {model}',
       tokensOf: '{tokens} tokens de {max} · est. {estimate}',
