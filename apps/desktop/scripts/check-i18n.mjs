@@ -49,6 +49,13 @@ export const MIGRATED = [
   'components/WeeklyReport.tsx',
   'screens/AchievementsScreen.tsx',
   'state/gameLabels.ts',
+  'screens/ContextScreen.tsx',
+  'components/PromptsTab.tsx',
+  'components/RulesTab.tsx',
+  'components/LibraryParts.tsx',
+  'components/PromptPicker.tsx',
+  'components/RuleChipsPicker.tsx',
+  'components/CodeGraphCard.tsx',
 ];
 
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;

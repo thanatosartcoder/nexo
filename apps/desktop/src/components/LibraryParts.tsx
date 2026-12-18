@@ -5,6 +5,7 @@ import { Field, Select, TextArea } from './fields';
 import { MarkdownView } from './MarkdownView';
 import { cx } from './primitives';
 import { useHub } from '../state/store';
+import { useT, type MessageKey } from '../i18n';
 
 /** Shared building blocks for the Prompts and Rules tabs of Context Hub (Plan 5, Fase 16). */
 
@@ -12,11 +13,11 @@ export type ScopeFilter = 'all' | LibraryScope;
 
 const EMPTY_PROFILES: WorkspaceProfile[] = [];
 
-const SCOPE_FILTERS: { id: ScopeFilter; label: string }[] = [
-  { id: 'all', label: 'Todos' },
-  { id: 'global', label: 'Global' },
-  { id: 'profile', label: 'Perfil' },
-  { id: 'repo', label: 'Este repo' },
+const SCOPE_FILTERS: { id: ScopeFilter; label: MessageKey }[] = [
+  { id: 'all', label: 'context.library.scopeAll' },
+  { id: 'global', label: 'context.library.scopeGlobal' },
+  { id: 'profile', label: 'context.library.scopeProfile' },
+  { id: 'repo', label: 'context.library.scopeRepo' },
 ];
 
 export interface LibraryItemLike {
@@ -36,14 +37,21 @@ function basename(p: string): string {
 
 /** Profiles and the active repo, for scope labels, filters and pickers. */
 export function useScopeContext() {
+  const t = useT();
   const profiles = useHub((s) => s.profiles) ?? EMPTY_PROFILES;
   const repoPath = useHub((s) => s.repoPath) ?? '';
   return useMemo(() => {
     const profileName = new Map(profiles.map((p) => [p.id, p.name]));
     const label = (scope: LibraryScope, scopeId: string) =>
-      scope === 'global' ? 'Global' : scope === 'profile' ? `Perfil · ${profileName.get(scopeId) ?? 'eliminado'}` : `Repo · ${basename(scopeId)}`;
+      scope === 'global'
+        ? t('context.library.scopeGlobal')
+        : scope === 'profile'
+          ? profileName.has(scopeId)
+            ? t('context.library.labelProfile', { name: profileName.get(scopeId)! })
+            : t('context.library.labelProfileGone')
+          : t('context.library.labelRepo', { name: basename(scopeId) });
     return { profiles, repoPath, label };
-  }, [profiles, repoPath]);
+  }, [profiles, repoPath, t]);
 }
 
 /** Search + scope filter, applied to any library list. */
@@ -65,6 +73,7 @@ export function useLibraryFilter<T extends LibraryItemLike>(items: T[], repoPath
 }
 
 export function LibrarySearch({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  const t = useT();
   return (
     <div className="relative">
       <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted" />
@@ -72,13 +81,13 @@ export function LibrarySearch({ value, onChange, label }: { value: string; onCha
         aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Buscar por título, slug, etiqueta o texto…"
+        placeholder={t('context.library.searchPlaceholder')}
         className="glass h-10 w-full rounded-full pl-9 pr-8 text-[13px] text-text placeholder:text-text-muted focus:outline-none"
       />
       {value && (
         <button
           type="button"
-          aria-label="Limpiar búsqueda"
+          aria-label={t('context.clearSearch')}
           onClick={() => onChange('')}
           className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text"
         >
@@ -90,6 +99,7 @@ export function LibrarySearch({ value, onChange, label }: { value: string; onCha
 }
 
 export function ScopeChips({ value, onChange, children }: { value: ScopeFilter; onChange: (v: ScopeFilter) => void; children?: ReactNode }) {
+  const t = useT();
   return (
     <div className="flex flex-wrap gap-1">
       {SCOPE_FILTERS.map((f) => (
@@ -100,7 +110,7 @@ export function ScopeChips({ value, onChange, children }: { value: ScopeFilter; 
           onClick={() => onChange(f.id)}
           className={cx('h-9 rounded-full px-3.5 text-[12.5px]', value === f.id ? 'bg-cta text-cta-text' : 'text-text-2 hover:bg-glass-hover')}
         >
-          {f.label}
+          {t(f.label)}
         </button>
       ))}
       {children}
@@ -118,10 +128,20 @@ export function ScopeFields({
   scopeId: string;
   onChange: (scope: LibraryScope, scopeId: string) => void;
 }) {
+  const t = useT();
   const { profiles, repoPath } = useScopeContext();
   return (
     <div className="grid grid-cols-2 gap-3">
-      <Field label="Alcance" hint={scope === 'repo' ? `Solo en ${basename(scopeId || repoPath)}` : scope === 'profile' ? 'Repos del perfil' : 'Todos los repos'}>
+      <Field
+        label={t('context.library.scopeField')}
+        hint={
+          scope === 'repo'
+            ? t('context.library.hintRepo', { name: basename(scopeId || repoPath) })
+            : scope === 'profile'
+              ? t('context.library.hintProfile')
+              : t('context.library.hintGlobal')
+        }
+      >
         <Select
           value={scope}
           onChange={(e) => {
@@ -129,15 +149,15 @@ export function ScopeFields({
             onChange(next, next === 'global' ? '' : next === 'repo' ? repoPath : (profiles[0]?.id ?? ''));
           }}
         >
-          <option value="global" className="bg-panel-solid">Global</option>
+          <option value="global" className="bg-panel-solid">{t('context.library.scopeGlobal')}</option>
           <option value="profile" className="bg-panel-solid" disabled={!profiles.length}>
-            Perfil{profiles.length ? '' : ' (no hay perfiles)'}
+            {profiles.length ? t('context.library.optionProfile') : t('context.library.optionProfileNone')}
           </option>
-          <option value="repo" className="bg-panel-solid">Este repo</option>
+          <option value="repo" className="bg-panel-solid">{t('context.library.scopeRepo')}</option>
         </Select>
       </Field>
       {scope === 'profile' && (
-        <Field label="Perfil">
+        <Field label={t('context.library.profileField')}>
           <Select value={scopeId} onChange={(e) => onChange('profile', e.target.value)}>
             {profiles.map((p) => (
               <option key={p.id} value={p.id} className="bg-panel-solid">
@@ -153,22 +173,23 @@ export function ScopeFields({
 
 /** Markdown body with Editar / Vista previa tabs. */
 export function BodyEditor({ value, onChange, placeholder, label }: { value: string; onChange: (v: string) => void; placeholder: string; label: string }) {
+  const t = useT();
   const [tab, setTab] = useState<'edit' | 'preview'>('edit');
   return (
     <div className="flex min-h-[240px] flex-1 flex-col gap-2">
       <div className="flex items-center justify-between">
         <span className="label-mono">{label}</span>
         <div role="tablist" className="flex gap-1">
-          {(['edit', 'preview'] as const).map((t) => (
+          {(['edit', 'preview'] as const).map((k) => (
             <button
-              key={t}
+              key={k}
               type="button"
               role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={cx('h-9 rounded-full px-3.5 text-[12.5px]', tab === t ? 'bg-cta text-cta-text' : 'text-text-2 hover:bg-glass-hover')}
+              aria-selected={tab === k}
+              onClick={() => setTab(k)}
+              className={cx('h-9 rounded-full px-3.5 text-[12.5px]', tab === k ? 'bg-cta text-cta-text' : 'text-text-2 hover:bg-glass-hover')}
             >
-              {t === 'edit' ? 'Editar' : 'Vista previa'}
+              {k === 'edit' ? t('common.edit') : t('context.preview')}
             </button>
           ))}
         </div>
@@ -177,7 +198,7 @@ export function BodyEditor({ value, onChange, placeholder, label }: { value: str
         <TextArea aria-label={label} spellCheck={false} rows={12} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="min-h-[220px] flex-1 font-mono text-[13px]" />
       ) : (
         <div className="min-h-[220px] flex-1 overflow-y-auto rounded-[14px] bg-bg-deep/60 p-5">
-          {value.trim() ? <MarkdownView content={value} /> : <p className="text-sm text-text-muted">Sin contenido todavía.</p>}
+          {value.trim() ? <MarkdownView content={value} /> : <p className="text-sm text-text-muted">{t('context.library.noContent')}</p>}
         </div>
       )}
     </div>
