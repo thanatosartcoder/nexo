@@ -197,7 +197,7 @@ function ThemePopover() {
                       </span>
                     )}
                   </div>
-                  <span className="text-xs font-medium text-text">{th.name}</span>
+                  <span className="text-xs font-medium text-text">{t(`settings.theme.${th.id}.name`)}</span>
                 </button>
               );
             })}

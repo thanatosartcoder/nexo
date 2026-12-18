@@ -89,6 +89,11 @@ export const es = {
       geminiAria: 'Gemini para nivel {levels}',
       neonNote: 'Nivel 3 usa Neon: «Gemini 4 Argon» no existe como modelo en Antigravity, solo como orquestador.',
       notInstalled: '{model} (no instalado)',
+      row: {
+        l1_2: 'Renombrar, tests simples, docs',
+        l3: 'Features normales',
+        l4_5: 'Arquitectura, bugs difíciles, tareas largas',
+      },
     },
     switching: {
       title: 'Cambio de suscripción',
@@ -503,6 +508,7 @@ export const es = {
     languagesLabel: 'Lenguajes: {list}',
     languageSlice: '{name} · {pct}% ({loc} líneas)',
     languageLoc: '{name}: {loc} líneas de código',
+    root: '(raíz)',
   },
   plan: {
     title: 'Plano',
@@ -632,6 +638,7 @@ export const es = {
       level: 'Nivel {level}: {reasons}',
       viewInPlan: 'Ver en el plano',
       simulated: 'Modo simulado: arranca el orquestador con {command} para ejecutar agentes de verdad.',
+      pathPlaceholder: 'ruta',
       description: 'Descripción',
       taskTitleAria: 'Título de la tarea',
       descMarkdown: 'Descripción (Markdown)',
@@ -1667,6 +1674,7 @@ export const es = {
       fixWithAgent: 'Arreglar CI con agente',
     },
   },
+
   core: {
     error: { raw: '{detail}' },
     arena: {

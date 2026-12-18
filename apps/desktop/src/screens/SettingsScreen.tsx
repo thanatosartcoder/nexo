@@ -4,6 +4,7 @@ import { Check, Compass, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, T
 import type { AssignmentTable, ModelPrice, ModelRef, NotificationPrefs, Provider, WorkspaceProfile } from '@hub/shared';
 import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
+import { routingRowLabel } from '../state/routingRows';
 import { askNotificationPermission, notificationPermission } from '../state/notifications';
 import { playSound } from '../state/sounds';
 import { describeMsg, useT, setLocale, useLocale } from '../i18n';
@@ -255,7 +256,7 @@ export function SettingsScreen() {
                 type="button"
                 aria-pressed={locale === l}
                 onClick={() => {
-                  setLocale(l).catch(() => showToast({ kind: 'error', text: t('settings.language.loadFailed') }));
+                  setLocale(l).catch(() => showToast({ kind: 'error', text: { key: 'settings.language.loadFailed' } }));
                 }}
                 className={cx(
                   'flex flex-col gap-2 rounded-[14px] border p-2.5 text-left transition-all',
@@ -424,7 +425,7 @@ export function SettingsScreen() {
               {settings.table.rows.map((r, i) => (
                 <tr key={r.label} className="border-t border-line">
                   <td className="py-2 pr-4 font-mono text-sm text-text">{r.levels.join('–')}</td>
-                  <td className="py-2 pr-4 text-sm text-text-2">{r.label}</td>
+                  <td className="py-2 pr-4 text-sm text-text-2">{routingRowLabel(r, t)}</td>
                   <td className="py-2 pr-4">
                     <ModelSelect label={t('settings.routing.claudeAria', { levels: r.levels.join('–') })} value={r.claude} models={byProvider('claude')} onChange={(m) => setRow(i, 'claude', m)} />
                   </td>

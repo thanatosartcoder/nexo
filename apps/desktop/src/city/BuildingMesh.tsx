@@ -13,6 +13,7 @@ import type { CityLayer } from './Minimap';
 import { xpLabel } from '../state/gameLabels';
 import { t, useT } from '../i18n';
 import type { MessageKey } from '../i18n';
+import { moduleLabel } from './moduleLabel';
 
 const IMPACT_HIT = new Color('#69B3F2');
 const IMPACT_DIM = new Color('#5A4D43');
@@ -324,7 +325,7 @@ export const BuildingMesh = memo(function BuildingMesh({
               selected ? '!text-text ring-1 ring-cta/60' : impactActive && impactCount > 0 ? '!text-[#DCEFFF] ring-1 ring-[#69B3F2]/70' : '!text-text-2'
             }`}
           >
-            <span>{building.module}</span>
+            <span>{moduleLabel(building.module, t)}</span>
             {building.hasChildren && !!building.childCount && (
               <span className="text-[10px] text-cta/90" title={t('city.submodulesTitle', { n: building.childCount })}>
                 ↳{building.childCount}

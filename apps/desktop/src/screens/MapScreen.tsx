@@ -35,6 +35,7 @@ import { TaskList } from '../components/TaskList';
 import { Glass, Pill, cx } from '../components/primitives';
 import { useHub } from '../state/store';
 import { fmt, useT, type MessageKey } from '../i18n';
+import { moduleLabel } from '../city/moduleLabel';
 
 const BuildingPlan = lazy(() => import('../plan/BuildingPlan').then((m) => ({ default: m.BuildingPlan })));
 
@@ -267,8 +268,8 @@ function BuildingCard() {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="label-mono">{inside ? t('map.kindSubmodule') : t('map.kindModule')}</p>
-          <h3 className="mt-0.5 truncate text-[15px] text-text" title={b.module}>
-            {b.module}
+          <h3 className="mt-0.5 truncate text-[15px] text-text" title={moduleLabel(b.module, t)}>
+            {moduleLabel(b.module, t)}
           </h3>
         </div>
         <div role="tablist" aria-label={t('map.viewLabel')} className="flex shrink-0 gap-1">
@@ -344,12 +345,12 @@ function BuildingCard() {
           {deps.length > 0 && <p className="text-xs text-text-muted">{t('map.connectedWith', { list: deps.join(', ') })}</p>}
           {outDeps.length > 0 && (
             <p className="text-xs text-text-muted">
-              {t('map.usesOutside', { list: outDeps.map((d) => `${d.module} (${d.weight})`).join(', ') })}
+              {t('map.usesOutside', { list: outDeps.map((d) => `${moduleLabel(d.module, t)} (${d.weight})`).join(', ') })}
             </p>
           )}
           {inDeps.length > 0 && (
             <p className="text-xs text-text-muted">
-              {t('map.usedBy', { list: inDeps.map((d) => `${d.module} (${d.weight})`).join(', ') })}
+              {t('map.usedBy', { list: inDeps.map((d) => `${moduleLabel(d.module, t)} (${d.weight})`).join(', ') })}
             </p>
           )}
         </div>
@@ -396,7 +397,7 @@ function BuildingCard() {
               <input
                 value={quickTask}
                 onChange={(e) => setQuickTask(e.target.value)}
-                placeholder={t('map.newTaskIn', { module: b.module })}
+                placeholder={t('map.newTaskIn', { module: moduleLabel(b.module, t) })}
                 className="h-8 min-w-0 flex-1 rounded-full border border-line-strong bg-glass px-3 text-xs text-text placeholder:text-text-muted focus:border-cta focus:outline-none"
               />
               <button
@@ -1067,7 +1068,7 @@ export function MapScreen() {
                         onClick={() => jumpToBuilding(b.module)}
                         className="flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs text-text-2 transition-colors hover:bg-glass-hover hover:text-text"
                       >
-                        <span className="truncate font-medium text-text">{b.module}</span>
+                        <span className="truncate font-medium text-text">{moduleLabel(b.module, t)}</span>
                         <span className="shrink-0 font-mono text-[10px] text-text-muted">
                           {b.churn30d > 0 ? `${b.churn30d}c · ` : ''}
                           {t('map.filesCount', { n: b.files ?? 0 })}

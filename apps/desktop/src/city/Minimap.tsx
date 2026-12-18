@@ -3,6 +3,7 @@ import type { Building, CityRoad } from '@hub/shared';
 import { color } from '@hub/ui';
 import { activeProvider } from './constants';
 import { fmt, useT } from '../i18n';
+import { moduleLabel } from './moduleLabel';
 
 export type CityLayer = 'normal' | 'churn' | 'untested' | 'complexity' | 'failures';
 
@@ -207,7 +208,7 @@ export const Minimap = memo(function Minimap({
                 if (!draggedRef.current) onJump(b.module);
               }}
             >
-              <title>{`${b.module}${b.loc ? ` · ${fmt.number(b.loc)} L` : ''}`}</title>
+              <title>{`${moduleLabel(b.module, t)}${b.loc ? ` · ${fmt.number(b.loc)} L` : ''}`}</title>
               <rect
                 x={cx - rw / 2}
                 y={cy - rh / 2}

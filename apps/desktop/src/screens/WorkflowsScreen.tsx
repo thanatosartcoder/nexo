@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Download, FileText, Loader2, Plus, Save, ShieldCheck, Sparkles, Trash2, Upload, Workflow, X } from 'lucide-react';
 import { parse } from 'yaml';
 import type { FlowEntry } from '@hub/shared';
-import { flowToYaml, isParallelStep, nextCopyName, parseFlowYaml, replaceFlowModel, slugify, validateImportYaml } from '@hub/workflows';
+import { flowToYaml, isParallelStep, issuePathLabel, nextCopyName, parseFlowYaml, replaceFlowModel, slugify, validateImportYaml } from '@hub/workflows';
 import { providerColor } from '@hub/ui';
 import { FlowSettings } from '../components/FlowSettings';
 import { StepFields } from '../components/StepFields';
@@ -10,7 +10,7 @@ import { ModelOptions, Select, TextArea, TextInput } from '../components/fields'
 import { Count, Glass, Pill, ProviderIcon, cx } from '../components/primitives';
 import { checkDraft, draftFromEntry, draftYaml, fmtTokens, issueFor, newDraft, stepLabel, stepPath, useDraftActions } from '../state/flowDraft';
 import { useHub } from '../state/store';
-import { describeMsg, useT } from '../i18n';
+import { describeMsg, intlLocale, useT } from '../i18n';
 
 function GenerateBox() {
   const t = useT();
@@ -120,7 +120,7 @@ function LibraryItem({ entry, active, onOpen }: { entry: FlowEntry; active: bool
         <span className="mt-1 block truncate font-mono text-[11px] text-text-muted">
           {entry.error
             ? firstIssue
-              ? `${firstIssue.path}: ${describeMsg(firstIssue.msg, firstIssue.message)}`
+              ? `${issuePathLabel(firstIssue, intlLocale())}: ${describeMsg(firstIssue.msg, firstIssue.message)}`
               : entry.error.split('\n')[0]
             : t('flows.library.summary', { steps: entry.steps, tokens: fmtTokens(entry.estimate), trigger: describeMsg(entry.triggerMsg, entry.trigger) })}
         </span>
@@ -158,13 +158,13 @@ function YamlTab({ flow }: { flow: Record<string, any> }) {
         {result.ok
           ? result.warnings.map((w) => (
               <li key={w.path + w.message} className="text-warning">
-                {w.path}: {describeMsg(w.msg, w.message)}
+                {issuePathLabel(w, intlLocale())}: {describeMsg(w.msg, w.message)}
               </li>
             ))
           : result.issues.map((i) => (
               <li key={i.path + i.message} className="text-danger">
                 {i.line ? t('flows.yaml.line', { line: i.line }) : ''}
-                {i.path}: {describeMsg(i.msg, i.message)}
+                {issuePathLabel(i, intlLocale())}: {describeMsg(i.msg, i.message)}
               </li>
             ))}
         {result.ok && result.warnings.length === 0 && <li className="text-gemini">{t('flows.yaml.valid')}</li>}
@@ -375,7 +375,7 @@ function Editor() {
               <ul className="mt-1.5 space-y-1 text-[12px] text-text-2">
                 {check.issues.map((i) => (
                   <li key={i.path + i.message}>
-                    <span className="font-mono text-text-muted">{i.path}</span> · {describeMsg(i.msg, i.message)}
+                    <span className="font-mono text-text-muted">{issuePathLabel(i, intlLocale())}</span> · {describeMsg(i.msg, i.message)}
                   </li>
                 ))}
               </ul>
@@ -475,7 +475,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
               {check.issues.map((i) => (
                 <li key={i.path + i.message}>
                   {i.line ? t('flows.yaml.line', { line: i.line }) : ''}
-                  <span className="font-mono text-text-muted">{i.path}</span>: {describeMsg(i.msg, i.message)}
+                  <span className="font-mono text-text-muted">{issuePathLabel(i, intlLocale())}</span>: {describeMsg(i.msg, i.message)}
                 </li>
               ))}
             </ul>

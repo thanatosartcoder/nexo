@@ -513,7 +513,7 @@ export function TaskDrawer() {
           <p className="rounded-[12px] border border-warning/40 px-3 py-2 text-[12px] text-warning">
             {simulatedBefore}
             {/* i18n-ignore shell command, not translatable */}
-            <code className="font-mono">pnpm core -- --repo &lt;ruta&gt;</code>
+            <code className="font-mono">{`pnpm core -- --repo <${t('tasks.drawer.pathPlaceholder')}>`}</code>
             {simulatedAfter}
           </p>
         )}

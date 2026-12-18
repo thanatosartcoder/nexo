@@ -89,6 +89,11 @@ export const en: EnMessages = {
       geminiAria: 'Gemini for level {levels}',
       neonNote: 'Level 3 uses Neon: "Gemini 4 Argon" does not exist as a model in Antigravity, only as an orchestrator.',
       notInstalled: '{model} (not installed)',
+      row: {
+        l1_2: 'Renames, simple tests, docs',
+        l3: 'Regular features',
+        l4_5: 'Architecture, hard bugs, long tasks',
+      },
     },
     switching: {
       title: 'Subscription switch',
@@ -503,6 +508,7 @@ export const en: EnMessages = {
     languagesLabel: 'Languages: {list}',
     languageSlice: '{name} · {pct}% ({loc} lines)',
     languageLoc: '{name}: {loc} lines of code',
+    root: '(root)',
   },
   plan: {
     title: 'Plan',
@@ -632,6 +638,7 @@ export const en: EnMessages = {
       level: 'Level {level}: {reasons}',
       viewInPlan: 'View in plan',
       simulated: 'Simulated mode: start the orchestrator with {command} to run real agents.',
+      pathPlaceholder: 'path',
       description: 'Description',
       taskTitleAria: 'Task title',
       descMarkdown: 'Description (Markdown)',
@@ -1667,4 +1674,5 @@ export const en: EnMessages = {
       fixWithAgent: 'Fix CI with agent',
     },
   },
+
 };
