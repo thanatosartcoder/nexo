@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HubError, MSG_EN, errorEvent, msg, noticeEvent, toErrorMsg } from './messages';
+import { HubError, MSG_EN, type MsgCode, errorEvent, msg, noticeEvent, toErrorMsg } from './messages';
 
 describe('messages', () => {
   it('builds an English fallback from the catalog', () => {
@@ -30,5 +30,14 @@ describe('messages', () => {
   });
   it('has English-only templates', () => {
     for (const tpl of Object.values(MSG_EN)) expect(tpl).not.toMatch(/[¿¡áéíóúñÁÉÍÓÚÑ«»]/);
+  });
+  it('renders every catalog template with no placeholder left over', () => {
+    for (const [code, tpl] of Object.entries(MSG_EN)) {
+      const params: Record<string, string | number> = {};
+      for (const m of tpl.matchAll(/\{(\w+),\s*plural/g)) params[m[1]!] = 2;
+      for (const m of tpl.matchAll(/\{(\w+)\}/g)) params[m[1]!] ??= 'x';
+      const { message } = msg(code as MsgCode, params);
+      expect(message, code).not.toMatch(/[{}]/);
+    }
   });
 });

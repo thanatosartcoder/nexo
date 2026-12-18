@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { formatMessage } from './format';
 
 describe('formatMessage', () => {
+  it('ignores inherited keys such as constructor', () => {
+    expect(formatMessage('{constructor}', {})).toBe('{constructor}');
+  });
   it('interpolates named params', () => {
     expect(formatMessage('Hola {name}, PR #{n}', { name: 'Ana', n: 42 })).toBe('Hola Ana, PR #42');
   });

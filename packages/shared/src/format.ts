@@ -69,7 +69,7 @@ export function formatMessage(template: string, params: MsgParams = {}, locale =
       out += Number.isFinite(n) ? plural(pm[2]!, n, params, locale) : template.slice(open, g.end);
     } else {
       const key = g.inner.trim();
-      out += key in params ? String(params[key]) : template.slice(open, g.end);
+      out += Object.hasOwn(params, key) ? String(params[key]) : template.slice(open, g.end);
     }
     i = g.end;
   }
