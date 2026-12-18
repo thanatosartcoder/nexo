@@ -9,6 +9,12 @@ export const en: EnMessages = {
     save: 'Save',
     undo: 'Undo',
   },
+  settings: {
+    language: {
+      hint: 'Applies right away across the app and the tray.',
+      loadFailed: 'Could not load the language. Try again.',
+    },
+  },
   toasts: {
     handoffReady: 'Handoff ready. The next agent starts with the Context Hub context.',
     flowGenerated: 'Flow generated with {model}. Review it and save it.',

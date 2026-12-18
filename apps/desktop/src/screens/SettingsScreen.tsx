@@ -6,6 +6,7 @@ import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
 import { askNotificationPermission, notificationPermission } from '../state/notifications';
 import { playSound } from '../state/sounds';
+import { useT, setLocale, useLocale } from '../i18n';
 import { useHub } from '../state/store';
 import { Glass, Pill, ProviderBadge, ProviderIcon, Toggle, cx } from '../components/primitives';
 
@@ -161,6 +162,9 @@ function OpenCodeSection() {
 }
 
 export function SettingsScreen() {
+  const t = useT();
+  const locale = useLocale((s) => s.locale);
+  const showToast = useHub((s) => s.showToast);
   const settings = useHub((s) => s.settings);
   const theme = useHub((s) => s.theme);
   const setTheme = useHub((s) => s.setTheme);
@@ -235,6 +239,32 @@ export function SettingsScreen() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl space-y-4 pb-8">
         <h1 className="px-1 text-3xl font-light tracking-tight text-text">Ajustes</h1>
+
+        <Section
+          title="Idioma / Language" // i18n-ignore: bilingual on purpose so it can be found in either language
+          hint={t('settings.language.hint')}
+        >
+          <div className="flex gap-2">
+            {(['es', 'en'] as const).map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={locale === l}
+                onClick={() => {
+                  setLocale(l).catch(() => showToast({ kind: 'error', text: t('settings.language.loadFailed') }));
+                }}
+                className={cx(
+                  'flex flex-col gap-2 rounded-[14px] border p-2.5 text-left transition-all',
+                  locale === l ? 'border-cta/70 bg-glass-hover ring-1 ring-cta/30' : 'border-line hover:border-line-strong hover:bg-glass',
+                )}
+              >
+                <span className="text-sm font-medium text-text">
+                  {l === 'es' ? 'Español' : 'English (beta)' /* i18n-ignore: endonyms */}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Section>
 
         <Section
           title="Gradiente de fondo"

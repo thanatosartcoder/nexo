@@ -9,6 +9,12 @@ export const es = {
     save: 'Guardar',
     undo: 'Deshacer',
   },
+  settings: {
+    language: {
+      hint: 'Se aplica al momento en toda la app y en la bandeja.',
+      loadFailed: 'No se pudo cargar el idioma. Inténtalo de nuevo.',
+    },
+  },
   toasts: {
     handoffReady: 'Traspaso listo. El siguiente agente arranca con el contexto del Context Hub.',
     flowGenerated: 'Flujo generado con {model}. Revísalo y guárdalo.',

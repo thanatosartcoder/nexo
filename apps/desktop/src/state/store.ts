@@ -243,6 +243,7 @@ interface HubState {
   enterCity: (scope: string[]) => void;
   openTask: (id?: string) => void;
   dismissToast: (id: number) => void;
+  showToast: (t: Omit<Toast, 'id'>) => void;
   setDraft: (d?: FlowDraft) => void;
   openDiff: (taskId?: string) => void;
   openMemory: (opts?: { module?: string; entryId?: string }) => void;
@@ -439,6 +440,7 @@ export const useHub = create<HubState>((set, get) => ({
     if (run && !get().output[run.id]) get().send({ c: 'run.backlog', runId: run.id });
   },
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  showToast: (toast) => set({ toasts: [...get().toasts, { ...toast, id: ++toastSeq }] }),
   setDraft: (draft) => set({ draft }),
   openArena: (arenaTaskId) => set({ arenaTaskId }),
   openDiff: (diffTaskId) => {

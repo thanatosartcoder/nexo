@@ -13,6 +13,7 @@ import { Glass, Pill } from './components/primitives';
 import { CommandPalette } from './components/CommandPalette';
 import { MapScreen } from './screens/MapScreen';
 import { useHub } from './state/store';
+import { useLocale } from './i18n';
 
 // Secondary screens and heavy overlays load on demand to keep initial startup & parse time small.
 const TaskDrawer = lazy(() => import('./components/TaskDrawer').then((m) => ({ default: m.TaskDrawer })));
@@ -79,6 +80,9 @@ function TrayBridge() {
   const minimizeToTray = useHub((s) => !!s.settings?.minimizeToTray);
   const quickShortcut = useHub((s) => s.settings?.quickCaptureShortcut);
   const send = useHub((s) => s.send);
+  const locale = useLocale((s) => s.locale);
+  const coreLocale = useHub((s) => s.settings?.locale);
+  const coreLang = locale === 'es' || locale === 'xx' ? 'es' : 'en';
   const lastPayloadRef = useRef('');
   const lastShortcutRef = useRef<string | undefined>(undefined);
 
@@ -102,6 +106,16 @@ function TrayBridge() {
       useHub.getState().openDoctor('onboarding');
     }
   }, [mode, connected]);
+
+  // Keep the Rust side (tray, menu, command errors) and the core on the UI language.
+  useEffect(() => {
+    if (inTauri()) void invoke('set_locale', { locale: coreLang }).catch(() => undefined);
+  }, [coreLang]);
+  useEffect(() => {
+    if ((connected === 'ws' || connected === 'in-process') && coreLocale !== coreLang) {
+      send({ c: 'settings.update', patch: { locale: coreLang } });
+    }
+  }, [connected, coreLocale, coreLang, send]);
 
   useEffect(() => {
     if (!inTauri()) return;
@@ -142,11 +156,11 @@ function TrayBridge() {
         activeTasks.push(`${t.title} (${t.model.label})`);
       }
     }
-    const payload = JSON.stringify({ quotas: providerLines, activeTasks, alert });
+    const payload = JSON.stringify({ quotas: providerLines, activeTasks, alert, locale });
     if (payload === lastPayloadRef.current) return;
     lastPayloadRef.current = payload;
     void invoke('tray_update', { quotas: providerLines, activeTasks, alert }).catch(() => undefined);
-  }, [quotas, tasks, workflows]);
+  }, [quotas, tasks, workflows, locale]);
 
   useEffect(() => {
     if (!inTauri()) return;
