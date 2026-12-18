@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { AGENT } from './agent-text';
 import { basename, join } from 'node:path';
 import { DEFAULT_ALLOWED_COMMANDS, commandVerdict, suggestCommandPrefix } from '@hub/adapters';
 
@@ -103,14 +104,7 @@ export function gatherRepoFlowContext(repoPath: string, currentAllowed: readonly
   }
 
   const repoName = basename(repoPath);
-  const promptDescription = [
-    `Diseña un flujo de trabajo para el repositorio «${repoName}» siguiendo exactamente las convenciones, pasos de verificación, tests y revisiones descritos en su documentación.`,
-    sources.length ? `Archivos analizados: ${sources.join(', ')}.` : '',
-    candidates.length ? `Comandos de verificación detectados: ${candidates.slice(0, 10).join(', ')}.` : '',
-    docText ? `\nDocumentación del repositorio:\n${docText}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const promptDescription = AGENT.flowAssistantPrompt({ repoName, sources, commands: candidates, docText });
 
   return { sources, promptDescription, suggestedCommands, repoName };
 }

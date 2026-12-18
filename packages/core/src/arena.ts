@@ -1,4 +1,5 @@
 import { newId, now, type HubDb } from '@hub/db';
+import { AGENT } from './agent-text';
 import { msg, noticeEvent, type ArenaView, type HubEvent, type ModelRef, type Run, type TaskDiff } from '@hub/shared';
 import { adoptArenaWorktree, headOf, removeTaskWorktree, taskDiff } from './git';
 import type { CoreRepo } from './repo';
@@ -98,7 +99,7 @@ export class Arenas {
     const prompt =
       opts.prompt ??
       [
-        'Arena: otros modelos resuelven esta misma tarea en paralelo y el usuario elegirá la mejor solución. Hazla completa y explica tus decisiones al final.',
+        AGENT.arenaNote,
         '',
         task.title,
         task.description,

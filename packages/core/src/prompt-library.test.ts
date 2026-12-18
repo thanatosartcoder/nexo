@@ -125,7 +125,7 @@ describe('PromptLibrary service', () => {
       expect(res.rules.map((r) => r.slug)).toEqual(['grande-1']);
       expect(res.missingSlugs).toEqual(['inexistente']);
       expect(res.truncated).toBe(true);
-      expect(res.formattedBlock.startsWith('## Reglas activas')).toBe(true);
+      expect(res.formattedBlock.startsWith('## Active rules')).toBe(true);
       expect(res.formattedBlock.length).toBeLessThanOrEqual(12_000);
 
       const tester = lib.resolveEffectiveRules({ repoPath: '/tmp/r', profileIds: [], role: 'tester' });
@@ -243,7 +243,9 @@ steps:
       expect(run.prompt).toContain(`Analiza APP-204 en el repo `);
       expect(run.prompt).toContain(`(rama hub/${task.id})`);
       expect(run.prompt).toContain('Enfócate en riesgos.');
-      expect(run.systemAppend).toContain('## Reglas activas');
+      expect(run.prompt).toMatch(/^Step 1\/1 of flow "/);
+      expect(run.systemAppend).toContain('Flow "');
+      expect(run.systemAppend).toContain('## Active rules');
       expect(run.systemAppend).toContain('Siempre valida entradas.');
       expect(run.systemAppend).toContain('Responde con checklist.');
       expect(run.systemAppend).toContain('No modifiques migraciones existentes.');
@@ -263,7 +265,7 @@ steps:
       const task = orch.createTask('Tarea simple', undefined, 'gemini-4-neon');
       await orch.handle({ c: 'run.start', taskId: task.id, model: 'gemini-4-neon' });
       await orch.idle();
-      expect(captured[0]!.systemAppend).not.toContain('## Reglas activas');
+      expect(captured[0]!.systemAppend).not.toContain('## Active rules');
 
       await orch.handle({ c: 'task.update', taskId: task.id, ruleSlugs: ['no-existe'] });
       expect(orch.snapshot().tasks[0]!.ruleSlugs).toEqual(['no-existe']);

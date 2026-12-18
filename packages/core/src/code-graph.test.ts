@@ -59,7 +59,7 @@ describe('Code graph: injection and metrics', () => {
     const sys = captured[0]!.systemAppend!;
     expect(sys).toContain('## Archivos clave del edificio «pagos»');
     expect(sys).toContain('src/pagos/calc.ts');
-    expect(sys.indexOf('## Archivos clave')).toBeLessThan(sys.indexOf('## Reglas activas'));
+    expect(sys.indexOf('## Archivos clave')).toBeLessThan(sys.indexOf('## Active rules'));
     expect(db.prepare('SELECT graph_injected, module FROM run_metrics').get()).toEqual({ graph_injected: 1, module: 'pagos' });
   });
 

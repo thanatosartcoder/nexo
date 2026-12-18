@@ -1,4 +1,5 @@
 import { newId } from '@hub/db';
+import { AGENT } from './agent-text';
 import type { Handoff } from '@hub/context-hub';
 import type { HubEvent, ModelRef, Run, WorkflowStepView, WorkflowView } from '@hub/shared';
 import {
@@ -13,6 +14,7 @@ import {
   isParallelStep,
   resolveGoto,
   stepLabel,
+  agentStepLabel,
   stepSystemPrompt,
   validateFlow,
   type Flow,
@@ -257,7 +259,7 @@ export class WorkflowEngine {
   private contextFor(row: Record<string, any>, flow: Flow, i: number, branchIndex?: number): StepContext {
     const item = flow.steps[i]!;
     const step = isParallelStep(item) ? item.parallel[branchIndex ?? 0]! : item;
-    const guide = flow.options.saveDecisionsToHub ? '' : '\nEn este flujo no hace falta registrar decisiones con save_decision.';
+    const guide = flow.options.saveDecisionsToHub ? '' : AGENT.noDecisionsNote;
     return {
       workflow: { runId: row.id, slug: row.slug, step: i },
       role: step.role,
@@ -409,7 +411,7 @@ export class WorkflowEngine {
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
     const intro = WorkflowEngine.withPrompt(
-      `Paso ${i + 1}/${flow.steps.length} del flujo «${flow.name}»: ${stepLabel(step)}.${opts.note ? ` ${opts.note}` : ''}`,
+      AGENT.stepHeader({ n: i + 1, total: flow.steps.length, flowName: flow.name, label: agentStepLabel(step), note: opts.note }),
       await this.stepPromptText(row.task_id, step),
     );
 
@@ -460,7 +462,7 @@ export class WorkflowEngine {
         const model = models[b]!;
         const ctx = this.contextFor(row, flow, i, b);
         const intro = WorkflowEngine.withPrompt(
-          `Paso ${i + 1}/${flow.steps.length} (en paralelo ${b + 1}/${group.parallel.length}) del flujo «${flow.name}»: ${stepLabel(sub)}.${opts.note ? ` ${opts.note}` : ''}`,
+          AGENT.stepHeader({ n: i + 1, total: flow.steps.length, flowName: flow.name, label: agentStepLabel(sub), note: opts.note, parallel: { b: b + 1, of: group.parallel.length } }),
           await this.stepPromptText(row.task_id, sub),
         );
         const prompt = handoff
@@ -542,7 +544,7 @@ export class WorkflowEngine {
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
     const intro = WorkflowEngine.withPrompt(
-      `Paso ${i + 1}/${flow.steps.length} del flujo «${flow.name}»: Arena. Otros modelos resuelven este mismo paso en paralelo y el usuario elegirá la mejor propuesta.`,
+      AGENT.arenaStepHeader(i + 1, flow.steps.length, flow.name),
       await this.stepPromptText(row.task_id, step),
     );
     const prompt =
@@ -632,7 +634,7 @@ export class WorkflowEngine {
       this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
     }
     this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: ${stepLabel(step)} añadido; arranca ahora.` });
-    await this.startStep(wfId, index, { note: 'Paso añadido después de terminar el flujo: continúa sobre el trabajo ya hecho.' }).catch((err) => {
+    await this.startStep(wfId, index, { note: AGENT.stepNotes.addedAfterFinish }).catch((err) => {
       this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
       throw err;
     });
@@ -666,9 +668,8 @@ export class WorkflowEngine {
     }
     const last = this.h.repo.workflowStepRuns(row.id).filter((r) => r.step === row.step).at(-1);
     const model = last && this.h.routing.hasQuota(this.h.modelRef(last.model).provider, { auto: !!row.auto }) ? last.model : undefined;
-    const note = budgetStop ? 'Se reanuda con 50 % más de presupuesto.' : 'Se reanuda tras una pausa.';
     this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}» reanudado.${budgetStop ? ' Presupuesto +50 %.' : ''}` });
-    await this.startStep(row.id, row.step, { model, note: `${note} Continúa donde quedó.` });
+    await this.startStep(row.id, row.step, { model, note: AGENT.stepNotes.resumed(budgetStop) });
   }
 
   async approve(wfId: string, note?: string): Promise<void> {
@@ -685,7 +686,7 @@ export class WorkflowEngine {
         this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
       }
       this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: aprobado; sigue con ${stepLabel(nextStep)}.` });
-      await this.startStep(wfId, next, { note: note?.trim() ? `Nota de aprobación: ${note.trim()}` : undefined }).catch((err) => {
+      await this.startStep(wfId, next, { note: note?.trim() ? AGENT.stepNotes.approvalNote(note.trim()) : undefined }).catch((err) => {
         this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
         throw err;
       });
@@ -711,7 +712,7 @@ export class WorkflowEngine {
     this.h.repo.updateTask(row.task_id, { status: 'running' });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
     this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: se piden cambios; vuelve a ${stepLabel(flow.steps[prev]!)}.` });
-    await this.startStep(wfId, prev, { note: `Cambios pedidos en la aprobación: ${note.trim()}` }).catch((err) => {
+    await this.startStep(wfId, prev, { note: AGENT.stepNotes.changesRequested(note.trim()) }).catch((err) => {
       this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
       throw err;
     });
@@ -746,7 +747,7 @@ export class WorkflowEngine {
       });
       this.h.track(
         this.startStep(wfId, target, {
-          note: `Reintento tras fallo en ${stepLabel(step)} (intento ${used + 1}/${step.onFail.max}): ${reason}. Revisa el traspaso y corrige el problema.`,
+          note: AGENT.stepNotes.retry(agentStepLabel(step), used + 1, step.onFail.max, reason),
         }).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err))),
       );
       return true;
@@ -827,7 +828,7 @@ export class WorkflowEngine {
       if (fallback) {
         this.h.emit({ t: 'notice', tone: 'warn', message: `${stepLabel(step)} falló con ${run.model.label}; sigue con su respaldo ${this.h.modelRef(fallback).label}.` });
         this.h.track(
-          this.startStep(wfId, i, { model: fallback, note: `El modelo anterior falló (${outcome.error ?? 'sin detalle'}). Continúa el paso.` }).catch((err) =>
+          this.startStep(wfId, i, { model: fallback, note: AGENT.stepNotes.modelFailed(outcome.error) }).catch((err) =>
             this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err)),
           ),
         );
@@ -890,7 +891,7 @@ export class WorkflowEngine {
       if (useFallback) {
         this.h.repo.updateWorkflowRun(wfId, { boost: boost + BOOST_STEP });
         this.h.emit({ t: 'notice', tone: 'warn', message: `«${flow.name}» · ${c.scope} llegó a su presupuesto: sigue con el respaldo ${this.h.modelRef(stepFallback).label}.` });
-        this.h.track(this.switchStepModel(wfId, i, stepFallback, `Presupuesto del paso agotado con ${run.model.label}. Termina el paso de forma concisa.`));
+        this.h.track(this.switchStepModel(wfId, i, stepFallback, AGENT.stepNotes.stepBudgetExhausted(run.model.label)));
       } else {
         const note = `Presupuesto del ${c.scope} agotado (${fmt(c.used)} de ${fmt(c.limit!)} tokens).`;
         this.h.emit({ t: 'notice', tone: 'warn', message: `«${flow.name}» en pausa: ${note} Puedes reanudarlo con 50 % más.` });

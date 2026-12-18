@@ -1,0 +1,51 @@
+import type { FlowRole, FlowStep, FlowStepItem } from './schema';
+import { isParallelStep } from './schema';
+
+/** Text Nexo writes for agents is always English, whatever the UI language. */
+
+/** What each role does; prepended to the step's own instructions. */
+export const ROLE_GUIDE_EN: Record<FlowRole, string> = {
+  planner:
+    'You are the planner. Do not write production code. Read the project context and deliver a concrete plan by file: what changes, in what order and how it is verified. Save important decisions with save_decision.',
+  investigator:
+    'You are the investigator. Do not change code yet. Reproduce the problem, locate the root cause and explain the evidence (files, lines, commands).',
+  implementer:
+    'You are the implementer. Implement the plan or the fix with minimal changes that match the project style. Do not leave work half done.',
+  reviewer:
+    'You are the reviewer. Review the worktree changes (git diff) looking for bugs, edge cases and security problems. Fix what is clearly wrong and explain the rest.',
+  tester:
+    'You are the tester. Write or adjust the tests that cover the change, run them and fix whatever is needed until they pass. Report what ended up covered.',
+  docs: 'You are the documenter. Update the affected documentation (README, comments, CONTEXT.md) briefly and precisely.',
+  arena: 'Several models solve the same step in parallel; the user picks the best result.',
+  approval: 'Pause the flow until the user approves or asks for changes. Uses no tokens.',
+  custom: 'Follow the instructions of this step.',
+};
+
+export const ROLE_NAME_EN: Record<FlowRole, string> = {
+  planner: 'Planner',
+  investigator: 'Investigator',
+  implementer: 'Implementer',
+  reviewer: 'Reviewer',
+  tester: 'Tester',
+  docs: 'Docs',
+  arena: 'Arena',
+  approval: 'Approval',
+  custom: 'Custom',
+};
+
+/** Step name for agent-facing text: the person's own name if set, else the English role name. */
+export function agentStepLabel(step: Pick<FlowStep, 'role' | 'name'> | FlowStepItem): string {
+  if (isParallelStep(step)) return step.name ?? step.parallel.map((s) => agentStepLabel(s)).join(' + ');
+  return step.name ?? ROLE_NAME_EN[step.role];
+}
+
+export const STEP_PROMPT_EN = {
+  header: (flowName: string, n: number, total: number, label: string) => `Flow "${flowName}" · step ${n}/${total} · ${label}.`,
+  parallel: (others: string) =>
+    `You work in parallel with ${others} in a separate worktree. Avoid touching files that do not belong to your role so the merge stays clean.`,
+  instructions: (text: string) => `Step instructions: ${text}`,
+  onFail:
+    'If this step fails or does not meet the criteria, call report_step_result with { ok: false, reason } and save the details with write_handoff so the flow retries.',
+  next: (label: string) => `Next comes ${label}: before finishing, call write_handoff so it can continue without losing context.`,
+  last: 'This is the last step: before finishing, call write_handoff with the final summary.',
+};

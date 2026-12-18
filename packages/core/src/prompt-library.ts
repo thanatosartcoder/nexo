@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { AGENT } from './agent-text';
 import { newId, now, type GlobalDb } from '@hub/db';
 import { isValidLibrarySlug, msg, slugifyLibraryName, type HubCommand, type Msg, type LibraryScope, type ReusablePrompt, type ReusableRule } from '@hub/shared';
 
@@ -23,7 +24,7 @@ export interface EffectiveRules {
 type Row = Record<string, any>;
 
 const SCOPES: readonly LibraryScope[] = ['global', 'profile', 'repo'];
-const RULES_HEADER = '## Reglas activas\n\n';
+const RULES_HEADER = AGENT.rulesHeader;
 
 function parseList(raw: unknown): string[] {
   if (typeof raw !== 'string' || !raw) return [];

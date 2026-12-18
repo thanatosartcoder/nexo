@@ -1,4 +1,5 @@
 import { Cron } from 'croner';
+import { agentStepLabel, ROLE_GUIDE_EN, STEP_PROMPT_EN } from './agent-text';
 import { ROLE_LABEL, isParallelStep, type Flow, type FlowRole, type FlowStep, type FlowStepItem, type FlowTrigger } from './schema';
 
 /** What each role does; prepended to the step's own instructions. */
@@ -57,27 +58,18 @@ export function stepLabel(step: Pick<FlowStep, 'role' | 'name'> | FlowStepItem):
 export function stepSystemPrompt(flow: Pick<Flow, 'name' | 'steps'>, index: number, branchIndex?: number): string {
   const item = flow.steps[index]!;
   const step = isParallelStep(item) ? item.parallel[branchIndex ?? 0]! : item;
-  const lines = [
-    `Flujo «${flow.name}» · paso ${index + 1}/${flow.steps.length} · ${stepLabel(step)}.`,
-    ROLE_GUIDE[step.role],
-  ];
+  const lines = [STEP_PROMPT_EN.header(flow.name, index + 1, flow.steps.length, agentStepLabel(step)), ROLE_GUIDE_EN[step.role]];
   if (isParallelStep(item)) {
     const others = item.parallel
       .filter((_, j) => j !== (branchIndex ?? 0))
-      .map((s) => stepLabel(s))
+      .map((s) => agentStepLabel(s))
       .join(', ');
-    lines.push(`Trabajas en paralelo con ${others} en un worktree aparte. Evita tocar archivos que no correspondan a tu rol para que la fusión sea limpia.`);
+    lines.push(STEP_PROMPT_EN.parallel(others));
   }
-  if (step.instructions?.trim()) lines.push(`Instrucciones del paso: ${step.instructions.trim()}`);
-  if (item.onFail) {
-    lines.push('Si este paso falla o no cumple los criterios, llama a report_step_result con { ok: false, reason } y guarda el detalle con write_handoff para que el flujo reintente.');
-  }
+  if (step.instructions?.trim()) lines.push(STEP_PROMPT_EN.instructions(step.instructions.trim()));
+  if (item.onFail) lines.push(STEP_PROMPT_EN.onFail);
   const next = flow.steps[index + 1];
-  lines.push(
-    next
-      ? `Después sigue ${stepLabel(next)}: antes de terminar llama a write_handoff para que continúe sin perder contexto.`
-      : 'Es el último paso: antes de terminar llama a write_handoff con el resumen final.',
-  );
+  lines.push(next ? STEP_PROMPT_EN.next(agentStepLabel(next)) : STEP_PROMPT_EN.last);
   return lines.join('\n');
 }
 

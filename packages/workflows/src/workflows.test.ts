@@ -132,9 +132,9 @@ describe('planning helpers', () => {
 
   it('builds step instructions that ask for a handoff', () => {
     const p = stepSystemPrompt(flow, 1);
-    expect(p).toMatch(/paso 2\/4 · Implementer/);
-    expect(p).toMatch(/Después sigue Reviewer/);
-    expect(stepSystemPrompt(flow, 3)).toMatch(/último paso/);
+    expect(p).toMatch(/step 2\/4 · Implementer/);
+    expect(p).toMatch(/Next comes Reviewer/);
+    expect(stepSystemPrompt(flow, 3)).toMatch(/last step/);
   });
 
   it('budget levels: alert at 80 %, act at 100 %', () => {

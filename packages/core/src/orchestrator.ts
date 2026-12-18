@@ -86,6 +86,7 @@ import {
 import { WorkflowEngine, type StepContext } from './workflow-engine';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
+import { AGENT } from './agent-text';
 import { inferTaskModule } from './task-module';
 
 export interface OrchestratorConfig {
@@ -142,14 +143,7 @@ const PR_POLL_IDLE_MS = 60_000;
 const PR_LIST_FRESH_MS = 15_000;
 const PR_DETAIL_FRESH_MS = 10_000;
 
-const AGENT_GUIDE = [
-  'Trabajas desde Hub IA, junto con agentes de otros proveedores.',
-  'El servidor MCP "context-hub" es la fuente de verdad del proyecto:',
-  '- Al empezar, llama a get_project_context.',
-  '- Registra las decisiones técnicas con save_decision.',
-  '- Antes de terminar, llama a write_handoff con objetivo, hecho, pendiente, archivos y decisiones.',
-  '- Ejecuta un solo comando simple por llamada en terminal (sin encadenar con &&, ;, | ni redirecciones).',
-].join('\n');
+const AGENT_GUIDE = AGENT.guide;
 
 interface ActiveRun {
   run: Run;
@@ -1100,7 +1094,7 @@ export class Orchestrator {
 
     const prReview = step?.role === 'reviewer' && !!this.repo.prForTask(taskId);
     const prGuide = prReview
-      ? '\n\nEsta tarea revisa un pull request: al terminar tu revisión, llama a write_review_draft con summary y comments ([{ path, line, body }]) para dejar un borrador local listo para copiar. Nunca publiques nada en GitHub.'
+      ? AGENT.prReviewInstruction
       : '';
     const inherited = this.cfg.profileAllowedCommands?.() ?? [];
     const baseSystem = step ? `${AGENT_GUIDE}\n\n${step.system}${prGuide}` : AGENT_GUIDE;
@@ -1286,8 +1280,8 @@ export class Orchestrator {
       {
         taskId,
         goal: [row.title, row.description].filter(Boolean).join(' — '),
-        done: last ? [last.summary || (tail ? `Últimas líneas del agente anterior:\n${tail}` : 'Ejecución sin salida')] : [],
-        pending: [`Completar: ${row.title}`],
+        done: last ? [last.summary || AGENT.handoffFallback(tail || undefined)] : [],
+        pending: [AGENT.handoffPending(row.title)],
         files: this.store.listFilesTouched(taskId),
         decisions: this.store.recentDecisions(20).filter((d) => d.taskId === taskId).map((d) => d.title),
       },
@@ -1552,7 +1546,7 @@ export class Orchestrator {
     clearTimeout(p.timer);
     this.proposals.delete(taskId);
     this.emit({ t: 'switch.confirmed', taskId });
-    await this.passBaton(taskId, p.to.model, `Cambio automático de proveedor: ${p.from.label} se quedó sin cuota. Continúa la tarea.`);
+    await this.passBaton(taskId, p.to.model, AGENT.autoSwitchNote(p.from.label));
     this.repo.updateTask(taskId, { manual: false });
     this.lastSwitch.set(taskId, { from: p.from, to: p.to });
   }
@@ -1570,7 +1564,7 @@ export class Orchestrator {
     const s = this.lastSwitch.get(taskId);
     if (!s) return;
     this.lastSwitch.delete(taskId);
-    await this.passBaton(taskId, s.from.model, 'El usuario deshizo el cambio de proveedor: continúa tú la tarea.');
+    await this.passBaton(taskId, s.from.model, AGENT.undoSwitchNote);
     // The user chose to stay: don't propose again for this run.
     const running = this.runningFor(taskId);
     if (running) this.declined.add(running.run.id);
@@ -1646,14 +1640,7 @@ export class Orchestrator {
       return;
     }
     const handoff = await this.handoffFor(taskId).catch(() => undefined);
-    const intro = [
-      `Resolver conflictos de fusión al traer la rama \`${target}\` al worktree de la tarea «${row.title}».`,
-      `Archivos en conflicto:\n${conflicts.map((f) => `- ${f}`).join('\n')}`,
-      'Instrucciones:',
-      '- Edita cada archivo en conflicto para combinar correctamente los cambios de ambas ramas.',
-      '- Elimina TODOS los marcadores de conflicto (`<<<<<<<`, `=======`, `>>>>>>>`).',
-      '- No ejecutes `git merge --abort`. Cuando termines, Hub IA volverá a intentar la fusión automáticamente.',
-    ].join('\n\n');
+    const intro = AGENT.mergeConflictTask({ target, title: row.title, files: conflicts });
     const prompt = handoff
       ? buildHandoffPrompt(handoff, await this.store.getProjectContext(row.title), intro)
       : intro;
@@ -2546,25 +2533,18 @@ export class Orchestrator {
         ...failingChecks.map((c) => c.name),
       ].filter((name, idx, arr) => Boolean(name) && arr.indexOf(name) === idx);
 
-      const promptParts = [
-        `Corrige los fallos de CI del Pull Request #${detail.number}: «${detail.title}».`,
-        `Rama del PR: ${detail.headRefName} (base: ${detail.baseRefName}).`,
-        `URL: ${detail.url}`,
-        checkNames.length ? `Checks con fallo: ${checkNames.join(', ')}.` : 'Revisa los checks de CI que fallaron en este PR.',
-      ];
-      if (logExcerpt) {
-        const snippet = logExcerpt.length > 12_000 ? logExcerpt.slice(-12_000) : logExcerpt;
-        promptParts.push('', 'Extracto del log de CI:', '```', snippet, '```');
-      }
-      promptParts.push(
-        '',
-        'Instrucciones:',
-        '- Reproduce y diagnostica el fallo localmente en este worktree.',
-        '- Aplica la corrección mínima necesaria y verifica con los tests/linters del proyecto.',
-        '- No publiques nada en GitHub ni hagas push automático; deja los cambios listos en el worktree.',
-      );
+      const snippet = logExcerpt && logExcerpt.length > 12_000 ? logExcerpt.slice(-12_000) : logExcerpt;
+      const fixPrompt = AGENT.fixCiTask({
+        number: detail.number,
+        title: detail.title,
+        head: detail.headRefName,
+        base: detail.baseRefName,
+        url: detail.url,
+        checkNames,
+        logExcerpt: snippet || undefined,
+      });
 
-      await this.startRun(taskId, { prompt: promptParts.join('\n') });
+      await this.startRun(taskId, { prompt: fixPrompt });
       const m = msg('pr.fixCiStarted', { number: cmd.number, taskId });
       this.emit({ t: 'pr.actionResult', action: 'fixCi', number: cmd.number, ok: true, message: m.message, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
@@ -2589,36 +2569,31 @@ export class Orchestrator {
         const wanted = new Set(cmd.commentIds);
         for (const c of detail.reviewThreads.flat()) {
           if (!wanted.has(c.id)) continue;
-          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : 'comentario general';
+          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : AGENT.generalComment;
           items.push(`- [${loc}] @${c.author}: ${c.body.trim()}`);
         }
       } else {
         for (const c of detail.reviewThreads.flat()) {
-          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : 'comentario general';
+          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : AGENT.generalComment;
           items.push(`- [${loc}] @${c.author}: ${c.body.trim()}`);
         }
         for (const r of detail.reviews) {
           if (r.state === 'CHANGES_REQUESTED' || r.body.trim().length > 0) {
-            items.push(`- [Revisión ${r.state}] @${r.author}: ${r.body.trim() || '(cambios solicitados)'}`);
+            items.push(AGENT.reviewItem(r.state, r.author, r.body.trim()));
           }
         }
       }
 
-      const promptParts = [
-        `Atiende los comentarios de revisión del Pull Request #${detail.number}: «${detail.title}».`,
-        `Rama del PR: ${detail.headRefName} (base: ${detail.baseRefName}).`,
-        `URL: ${detail.url}`,
-        '',
-        items.length ? 'Comentarios de revisión a atender:' : 'Revisa el código del PR y atiende el feedback pendiente.',
-        ...items,
-        '',
-        'Instrucciones:',
-        '- Aplica los cambios solicitados en cada archivo/línea de este worktree.',
-        '- Verifica que los tests y tipos sigan pasando.',
-        '- No publiques nada en GitHub ni hagas push automático; deja los cambios listos en el worktree.',
-      ];
+      const reviewPrompt = AGENT.addressReviewTask({
+        number: detail.number,
+        title: detail.title,
+        head: detail.headRefName,
+        base: detail.baseRefName,
+        url: detail.url,
+        items,
+      });
 
-      await this.startRun(taskId, { prompt: promptParts.join('\n') });
+      await this.startRun(taskId, { prompt: reviewPrompt });
       const m = msg('pr.addressReviewStarted', { number: cmd.number, taskId });
       this.emit({ t: 'pr.actionResult', action: 'addressReview', number: cmd.number, ok: true, message: m.message, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
