@@ -142,7 +142,7 @@ decisiones).
 
 ## 9. Notas de implementación
 
-Tanda 1 (base): hecha. Lo que cambió respecto al diseño original y lo que se decidió durante la ejecución.
+Tandas 1 a 6: hechas (fase 18 cerrada). Lo que cambió respecto al diseño original y lo que se decidió durante la ejecución.
 
 ### Enmiendas decididas al planificar
 
@@ -204,3 +204,75 @@ bloque `en-*.js` 5,18 kB (2,30 kB gzip), cargado bajo demanda.
   lo pone el escritorio. Los tests del core pasan los eventos por `coded()` (`test-coded-events.ts`). Un `afterEach`
   falla si un evento con texto no trae `msg`, si su código no está en `MsgCode` o si aún lleva `message`.
 - Ajustes muestra «English» sin «(beta)».
+
+### Tandas 2–6: decisiones notables
+
+Todas las tandas van en la rama `feat/phase-18-i18n` y salen en un solo PR (decisión de la persona; sustituye «un PR
+por tanda» de §5). Fuente: el registro `.superpowers/sdd/2026-12-18-i18n-tandas-2-6/progress.md`.
+
+- **Identidad de `useT` por idioma.** `useT()` devuelve un `t` cuya identidad es fija para cada idioma
+  (`translatorFor(locale)`). Antes devolvía siempre el mismo `t` y los `useMemo`/`useCallback` con `[t]` en sus
+  dependencias no se recalculaban al cambiar de idioma. Hay test y se revisaron los memos de toda la app.
+- **`nestMsg`.** Un `Msg` puede llevar otro dentro: `{ <nombre>Code, '<nombre>.<clave>': valor }`. El escritorio lo
+  pinta en el idioma de la interfaz solo si la plantilla de fuera usa `{<nombre>}`. Tiene guarda contra colisiones de
+  claves. Se usa para la razón dentro de `quota.noProvider`, `flow.waitingQuota` y `flow.noQuota`.
+- **Traducir al pintar (`uiText`).** Los textos del store que vienen de eventos (avisos, toasts, errores de PRs,
+  `prLastAction`) se guardan como `UiText` (clave + parámetros o `Msg`) y se traducen al pintar, no al llegar, para que
+  sigan el idioma si se cambia después.
+- **Filas de la tabla del router.** Las etiquetas de las filas por defecto (1-2, 3, 4-5) se traducen por nivel solo si
+  `r.label` coincide con el texto español por defecto. Una etiqueta editada por la persona se muestra tal cual; no hubo
+  cambio de esquema en el core.
+- **`check:i18n` estricto.** Revisa todo `apps/desktop/src` y falla con cualquier hallazgo; ya no hay lista
+  `MIGRATED`. Las excepciones se marcan con `i18n-ignore` y un motivo. `pnpm test` del escritorio lo corre.
+- **Sin `message` en los eventos.** `notice`, `error`, `pr.actionResult` y `pr.detailError` llevan solo `msg`
+  (obligatorio); el inglés viaja en `msg.message`. Los tests del core pasan los eventos por `coded()`.
+- **turbo `dependsOn`.** `typecheck` y `test` dependen de `^typecheck`, para que un cambio de tipos en `@hub/shared`
+  invalide la caché de los paquetes que lo usan.
+- **Bloque `vendor-zod` e import de `RulesTab`.** En la tanda 5, `RulesTab → state/flowDraft → @hub/workflows` metió
+  zod en el bloque de entrada (`index` pasó de 152 a 287 kB). Se corrigió la cadena de imports y se añadió el grupo
+  `vendor-zod` en `vite.config.ts`. El import de valor `ROLES` desde `@hub/workflows` en `RulesTab.tsx` es
+  estructural: si se quita, unos 48 kB de código de workflows pasan al bloque de entrada. Lleva un comentario que lo
+  avisa; si se toca, hay que medir el bundle otra vez.
+- **Texto para agentes del escritorio.** `DiffView` construía el prompt de comentarios con `t()`. Ahora el escritorio
+  tiene su propio `agent-text.ts` en inglés, con test de idioma, igual que los paquetes del core (enmienda 2).
+- **Plantillas de flujo.** Las plantillas integradas se listan y se guardan en el idioma de la interfaz
+  (`templates(locale)`), con los mismos slugs.
+
+### Tandas 2–6: restos conocidos (aceptados)
+
+- `report.ts`: `tipsFor`/`tips` conserva el texto español de respaldo. Un escritorio actual usa `tipItems`; el
+  respaldo solo lo vería un escritorio antiguo. Se borra en un PR aparte.
+- La carpeta `.hub/flujos/` y el slug de respaldo `'flujo'` siguen en español: renombrar la carpeta es una migración de
+  datos fuera del alcance de i18n.
+- Las reglas y prompts iniciales (`library.seedDefaults`) son datos: se insertan en español y la persona los edita.
+  Las variables integradas de los prompts (`{{tarea}}`, `{{rama}}`…) son identificadores y no cambian con el idioma.
+- Las líneas de estado de las ejecuciones que escribe Nexo en la salida del agente (`▸`, `✖`, `✔`) van en inglés en los
+  dos idiomas: forman parte de la salida de terminal, que se guarda y no se traduce.
+- Las notificaciones del sistema operativo y el nombre del logro en su toast se resuelven al llegar; no cambian si
+  luego se cambia el idioma.
+
+### Barrido con el pseudo-idioma (tarea 16)
+
+Se recorrieron todas las pantallas con `xx` sobre un core real aislado y sobre el core simulado (ciudad, ficha de
+edificio, plano en los dos estilos, tareas con el panel abierto, worktrees, PRs, flujos, canvas, Context Hub con sus
+tres pestañas, cuotas con el informe semanal, logros, ajustes completos, paleta de comandos, Doctor y bienvenida,
+menús de la barra superior, captura rápida y vista de bandeja). Restos corregidos:
+
+- El nivel de la tarea (`N3`) se escribía a mano: ahora sale del diccionario (`N` en español, `L` en inglés).
+- La barra de lenguajes pintaba «Otros», que llega del paquete `city`: se traduce al pintar.
+- Los textos propios de React Flow en el canvas (tooltips de zoom y etiquetas de las conexiones) iban en inglés fijo:
+  ahora usan `ariaLabelConfig` y `defaultEdgeOptions` con claves del diccionario.
+- El adaptador de OpenCode añadía « (gratis)» al nombre de los modelos gratuitos: ahora es « (free)», como el resto
+  de datos del core en inglés.
+- El core simulado mandaba la razón del cambio de proveedor en español: ahora manda `reasonMsg`
+  (`quota.switch.sessionAt`) como el core real.
+
+Se aceptaron como datos: nombres de repo, rama, módulo y archivo, ids y nombres de modelo, títulos de tareas,
+prompts, reglas y flujos (los flujos llegan en el idioma del core: con `xx` el core está en español), comandos
+(`gh auth login`, `pnpm test`), atajos (`⌘K`, `Enter`), «Slug», «XP», las palabras clave sensibles por defecto
+(«pagos, payments…») y los datos de demostración en español del core simulado (`reservas-app`).
+
+### Tamaños de bundle (cierre de la fase)
+
+`index-*.js` 152,42 kB (41,91 kB gzip; presupuesto 450 kB), `index-*.css` 89,22 kB (presupuesto 90 kB) y bloque
+`en-*.js` 61,75 kB (22,31 kB gzip), cargado bajo demanda.
