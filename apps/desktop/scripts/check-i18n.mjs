@@ -7,7 +7,18 @@ import { fileURLToPath } from 'node:url';
 const SRC = fileURLToPath(new URL('../src', import.meta.url));
 
 /** Files already migrated: any finding here fails the check. Later batches append to this list. */
-export const MIGRATED = ['state/store.ts', 'state/openWorktree.ts', 'components/TopBar.tsx'];
+export const MIGRATED = [
+  'state/store.ts',
+  'state/openWorktree.ts',
+  'components/TopBar.tsx',
+  'components/IconRail.tsx',
+  'components/fields.tsx',
+  'components/primitives.tsx',
+  'components/Toasts.tsx',
+  'components/SwitchNotice.tsx',
+  'components/CoreGate.tsx',
+  'state/core.ts',
+];
 
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;
 const INLINE_TEXT = />\s*([^<>{}]*[A-Za-zÀ-ÿ]{2,}[^<>{}]*)\s*</;

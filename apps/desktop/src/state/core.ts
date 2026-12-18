@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
+import { t } from '../i18n';
 
 /** Mirrors src-tauri/src/core.rs. */
 export interface CoreStatus {
@@ -41,13 +42,13 @@ export function restartCore(): Promise<CoreStatus> {
 
 /** Folder picker → saves the project and (re)starts the orchestrator on it. */
 export async function chooseProject(): Promise<CoreStatus | undefined> {
-  const dir = await open({ directory: true, multiple: false, title: 'Elige la carpeta del proyecto' });
+  const dir = await open({ directory: true, multiple: false, title: t('coreDialog.chooseProject') });
   if (typeof dir !== 'string') return undefined;
   return invoke<CoreStatus>('core_set_repo', { repo: dir });
 }
 
 /** Folder picker for adding a repository to the live multi-repo Workspace without restarting core (Fase 9.4). */
-export async function pickFolder(title = 'Añadir repositorio al espacio de trabajo'): Promise<string | undefined> {
+export async function pickFolder(title = t('coreDialog.addRepo')): Promise<string | undefined> {
   const dir = await open({ directory: true, multiple: false, title });
   return typeof dir === 'string' ? dir : undefined;
 }

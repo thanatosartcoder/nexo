@@ -17,17 +17,18 @@ import {
 import { THEME_LIST, color, themeGradientCss } from '@hub/ui';
 import { useHub, type Section } from '../state/store';
 import { cx } from './primitives';
+import { useT, type MessageKey } from '../i18n';
 
-const ITEMS: { id: Section; label: string; icon: LucideIcon }[] = [
-  { id: 'tasks', label: 'Tareas', icon: ListTodo },
-  { id: 'canvas', label: 'Canvas de agentes', icon: Workflow },
-  { id: 'map', label: 'Mapa del código', icon: Building2 },
-  { id: 'workflows', label: 'Flujos de trabajo', icon: Route },
-  { id: 'worktrees', label: 'Worktrees', icon: FolderGit2 },
-  { id: 'prs', label: 'PRs y CI', icon: GitPullRequest },
-  { id: 'achievements', label: 'Logros', icon: Trophy },
-  { id: 'context', label: 'Context Hub', icon: BrainCircuit },
-  { id: 'quotas', label: 'Cuotas y uso', icon: Gauge },
+const ITEMS: { id: Section; label: MessageKey; icon: LucideIcon }[] = [
+  { id: 'tasks', label: 'nav.tasks', icon: ListTodo },
+  { id: 'canvas', label: 'nav.canvas', icon: Workflow },
+  { id: 'map', label: 'nav.map', icon: Building2 },
+  { id: 'workflows', label: 'nav.workflows', icon: Route },
+  { id: 'worktrees', label: 'nav.worktrees', icon: FolderGit2 },
+  { id: 'prs', label: 'nav.prs', icon: GitPullRequest },
+  { id: 'achievements', label: 'nav.achievements', icon: Trophy },
+  { id: 'context', label: 'nav.context', icon: BrainCircuit },
+  { id: 'quotas', label: 'nav.quotas', icon: Gauge },
 ];
 
 type PrCiBadgeState = 'running' | 'failed' | 'none';
@@ -69,6 +70,7 @@ function RailButton({ id, label, icon: Icon }: { id: Section; label: string; ico
       aria-current={active ? 'page' : undefined}
       className={cx(
         'group relative grid h-11 w-11 place-items-center rounded-[14px] transition-colors',
+        // i18n-ignore: CSS class names, not text
         active ? 'bg-cta text-cta-text' : 'text-text-muted hover:bg-glass-hover hover:text-text',
       )}
     >
@@ -85,6 +87,7 @@ function RailButton({ id, label, icon: Icon }: { id: Section; label: string; ico
 }
 
 function XpAvatar() {
+  const t = useT();
   const { xp, level, levelXp, levelSize = 500 } = useHub((s) => s.player);
   const setSection = useHub((s) => s.setSection);
   const into = levelXp ?? xp % levelSize;
@@ -95,7 +98,7 @@ function XpAvatar() {
     <button
       type="button"
       onClick={() => setSection('achievements')}
-      aria-label={`Nivel ${level}, ${into} de ${levelSize} XP. Abrir Logros`}
+      aria-label={t('nav.levelAria', { level, into, size: levelSize })}
       className="relative grid h-12 w-12 place-items-center"
     >
       <svg width="48" height="48" className="-rotate-90">
@@ -119,6 +122,7 @@ function XpAvatar() {
 }
 
 function ThemePopover() {
+  const t = useT();
   const theme = useHub((s) => s.theme);
   const setTheme = useHub((s) => s.setTheme);
   const [open, setOpen] = useState(false);
@@ -141,11 +145,12 @@ function ThemePopover() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        aria-label="Cambiar gradiente de fondo"
+        aria-label={t('nav.themeChange')}
         aria-expanded={open}
         aria-haspopup="menu"
         className={cx(
           'group relative grid h-11 w-11 place-items-center rounded-[14px] transition-colors',
+          // i18n-ignore: CSS class names, not text
           open ? 'bg-cta text-cta-text' : 'text-text-muted hover:bg-glass-hover hover:text-text',
         )}
       >
@@ -155,35 +160,36 @@ function ThemePopover() {
             role="tooltip"
             className="glass pointer-events-none absolute left-[calc(100%+12px)] z-50 whitespace-nowrap rounded-[var(--radius-chip)] px-3 py-1.5 text-xs text-text opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
           >
-            Tema de fondo
+            {t('nav.themeTooltip')}
           </span>
         )}
       </button>
       {open && (
         <div
           role="menu"
-          aria-label="Temas de gradiente"
+          aria-label={t('nav.themeMenu')}
           className="absolute bottom-0 left-[calc(100%+12px)] z-50 w-64 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-2.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
-          <p className="label-mono px-2 pb-2 pt-0.5">Gradiente de fondo</p>
+          <p className="label-mono px-2 pb-2 pt-0.5">{t('nav.themeHeader')}</p>
           <div className="grid grid-cols-2 gap-2">
-            {THEME_LIST.map((t) => {
-              const active = t.id === theme;
+            {THEME_LIST.map((th) => {
+              const active = th.id === theme;
               return (
                 <button
-                  key={t.id}
+                  key={th.id}
                   type="button"
                   role="menuitemradio"
                   aria-checked={active}
-                  onClick={() => setTheme(t.id)}
+                  onClick={() => setTheme(th.id)}
                   className={cx(
                     'group flex flex-col gap-1.5 rounded-[12px] border p-2 text-left transition-all',
+                    // i18n-ignore: CSS class names, not text
                     active ? 'border-cta/70 bg-glass-hover' : 'border-line hover:border-line-strong hover:bg-glass',
                   )}
                 >
                   <div
                     className="relative h-10 w-full rounded-[8px] border border-white/10"
-                    style={{ background: themeGradientCss(t) }}
+                    style={{ background: themeGradientCss(th) }}
                   >
                     {active && (
                       <span className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-cta text-cta-text">
@@ -191,7 +197,7 @@ function ThemePopover() {
                       </span>
                     )}
                   </div>
-                  <span className="text-xs font-medium text-text">{t.name}</span>
+                  <span className="text-xs font-medium text-text">{th.name}</span>
                 </button>
               );
             })}
@@ -203,27 +209,28 @@ function ThemePopover() {
 }
 
 function CliDots() {
+  const t = useT();
   const cliTools = useHub((s) => s.cliTools);
   const openDoctor = useHub((s) => s.openDoctor);
   const mode = useHub((s) => s.mode);
   if (mode !== 'live' || cliTools.length === 0) return null;
-  const shown = cliTools.filter((t) => t.id === 'claude-code' || t.id === 'antigravity' || t.id === 'opencode' || t.id === 'gh');
+  const shown = cliTools.filter((c) => c.id === 'claude-code' || c.id === 'antigravity' || c.id === 'opencode' || c.id === 'gh');
   const summary = shown
-    .map((t) => `${t.label}: ${!t.installed ? 'no instalado' : t.authenticated === false ? 'sin sesión' : 'listo'}`)
+    .map((tool) => `${tool.label}: ${!tool.installed ? t('nav.cliNotInstalled') : tool.authenticated === false ? t('nav.cliNoSession') : t('nav.cliReady')}`)
     .join(' · ');
   return (
     <button
       type="button"
       onClick={() => openDoctor('doctor')}
-      aria-label={`Abrir Nexo Doctor · ${summary}`}
+      aria-label={t('nav.openDoctor', { summary })}
       className="group relative flex h-7 items-center gap-1 rounded-full border border-line bg-glass px-2 transition-colors hover:border-line-strong hover:bg-glass-hover"
     >
-      {shown.map((t) => (
+      {shown.map((tool) => (
         <span
-          key={t.id}
+          key={tool.id}
           className="h-1.5 w-1.5 rounded-full"
           style={{
-            background: !t.installed ? 'rgb(255 236 214 / 0.22)' : t.authenticated === false ? color.warning : color.gemini,
+            background: !tool.installed ? 'rgb(255 236 214 / 0.22)' : tool.authenticated === false ? color.warning : color.gemini,
           }}
         />
       ))}
@@ -231,16 +238,17 @@ function CliDots() {
         role="tooltip"
         className="glass pointer-events-none absolute left-[calc(100%+12px)] z-50 whitespace-nowrap rounded-[var(--radius-chip)] px-3 py-1.5 text-xs text-text opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
       >
-        Doctor · {summary}
+        {t('nav.doctorTooltip', { summary })}
       </span>
     </button>
   );
 }
 
 export function IconRail() {
+  const t = useT();
   return (
     <nav
-      aria-label="Secciones"
+      aria-label={t('nav.sections')}
       className="flex w-[72px] shrink-0 flex-col items-center gap-2 pb-4 pt-11"
       data-tauri-drag-region
     >
@@ -248,11 +256,11 @@ export function IconRail() {
         <Logo />
       </div>
       {ITEMS.map((it) => (
-        <RailButton key={it.id} {...it} />
+        <RailButton key={it.id} id={it.id} label={t(it.label)} icon={it.icon} />
       ))}
       <div className="mt-auto flex flex-col items-center gap-3">
         <ThemePopover />
-        <RailButton id="settings" label="Ajustes" icon={Settings} />
+        <RailButton id="settings" label={t('nav.settings')} icon={Settings} />
         <CliDots />
         <XpAvatar />
       </div>
@@ -263,6 +271,7 @@ export function IconRail() {
 /** Nexo interlocking knot mark in warm ivory & champagne gold with central spark. */
 function Logo() {
   return (
+    // i18n-ignore: aria-label is the product name
     <svg width="30" height="30" viewBox="0 0 36 36" fill="none" aria-label="Nexo">
       <defs>
         <linearGradient id="nexo-gold" x1="14" y1="6" x2="32" y2="30" gradientUnits="userSpaceOnUse">

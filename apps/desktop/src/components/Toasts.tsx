@@ -1,12 +1,14 @@
 import { useEffect } from 'react';
 import { useHub, type Toast } from '../state/store';
 import { Pill } from './primitives';
+import { useT } from '../i18n';
 
 const LIFETIME: Record<Toast['kind'], number> = { xp: 1800, undo: 8000, info: 5000, warn: 8000, error: 8000 };
 
 function ToastItem({ toast }: { toast: Toast }) {
   const dismiss = useHub((s) => s.dismissToast);
   const send = useHub((s) => s.send);
+  const t = useT();
   useEffect(() => {
     const id = setTimeout(() => dismiss(toast.id), LIFETIME[toast.kind]);
     return () => clearTimeout(id);
@@ -34,7 +36,7 @@ function ToastItem({ toast }: { toast: Toast }) {
             dismiss(toast.id);
           }}
         >
-          Deshacer
+          {t('common.undo')}
         </Pill>
       )}
       {toast.actionLabel && toast.onAction && (
@@ -57,8 +59,8 @@ export function Toasts() {
   const toasts = useHub((s) => s.toasts);
   return (
     <div aria-live="polite" className="pointer-events-none fixed bottom-6 right-6 z-50 flex flex-col gap-2 [&>*]:pointer-events-auto">
-      {toasts.map((t) => (
-        <ToastItem key={t.id} toast={t} />
+      {toasts.map((toast) => (
+        <ToastItem key={toast.id} toast={toast} />
       ))}
     </div>
   );
