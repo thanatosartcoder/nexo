@@ -6,6 +6,7 @@ import { probe } from '@hub/adapters';
 import type { LoadedFlow } from './flow-library';
 import { ensureTaskWorktree } from './git';
 import { TASK_TEXT, type TaskLocale } from './task-text';
+import { COMMIT } from './agent-text';
 
 const execFileAsync = promisify(execFile);
 
@@ -97,7 +98,10 @@ export function flowForCiRun(flows: LoadedFlow[], run: Pick<GhCiRun, 'name' | 'h
     });
 }
 
-function isHubCommit(subject: string, body: string): boolean {
+/** Commits Nexo made itself; the Spanish forms are commits written before Fase 18. */
+export function isHubCommit(subject: string, body: string): boolean {
+  if (subject.startsWith(COMMIT.prefix) || /Made with Nexo \(task /.test(body)) return true;
+  // i18n-ignore: legacy commit messages already in people's git history
   return /^Hub IA:\s/.test(subject) || /Hecho con Hub IA \(tarea /.test(body);
 }
 

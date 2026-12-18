@@ -60,7 +60,7 @@ describe('ClaudeStreamParser', () => {
 
   it('surfaces failed tool calls in the output', () => {
     const line = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', is_error: true, content: 'Permission denied' }] } });
-    expect(new ClaudeStreamParser('/repo').push(line)).toEqual([{ type: 'text', chunk: '✖ herramienta falló: Permission denied\n' }]);
+    expect(new ClaudeStreamParser('/repo').push(line)).toEqual([{ type: 'text', chunk: '✖ tool failed: Permission denied\n' }]);
   });
 
   it('keeps non-JSON stdout as text', () => {

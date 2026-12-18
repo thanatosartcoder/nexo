@@ -89,7 +89,7 @@ import {
 import { WorkflowEngine, type StepContext } from './workflow-engine';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
-import { AGENT } from './agent-text';
+import { AGENT, RUN_LINES } from './agent-text';
 import { inferTaskModule } from './task-module';
 
 export interface OrchestratorConfig {
@@ -1349,17 +1349,17 @@ export class Orchestrator {
     if (ok && !cancelled && !run.arenaId && testCmd) {
       const changed = !!entry.lastFile || (await this.hasWorktreeDiff(input.cwd));
       if (this.workflows.shouldRunTests(run.id, changed)) {
-        out(`\n▸ Ejecutando tests: ${testCmd}\n`);
+        out(`\n${RUN_LINES.runningTests(testCmd)}\n`);
         const tr = await runProjectTests(testCmd, input.cwd);
         this.repo.insertTestRun({ runId: run.id, ...tr });
         if (!tr.ok) {
           ok = false;
           reportedFailure = true;
           error = AGENT.projectTestsFailed;
-          out(`\n\x1b[31m✖ Tests en rojo (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
+          out(`\n\x1b[31m${RUN_LINES.testsFailed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
           this.emit(noticeEvent('warn', msg('tests.failed', { seconds: (tr.durationMs / 1000).toFixed(1) })));
         } else {
-          out(`\n\x1b[32m✔ Tests en verde (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n`);
+          out(`\n\x1b[32m${RUN_LINES.testsPassed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n`);
         }
       }
     }
@@ -1418,7 +1418,7 @@ export class Orchestrator {
     switch (ev.type) {
       case 'session':
         this.repo.setRunSession(run.id, ev.sessionId);
-        out(`\x1b[2m● ${ev.model} · sesión ${ev.sessionId.slice(0, 8)}\x1b[0m\n`);
+        out(`\x1b[2m${RUN_LINES.session(ev.model, ev.sessionId.slice(0, 8))}\x1b[0m\n`);
         break;
       case 'text':
         out(ev.chunk.endsWith('\n') ? ev.chunk : ev.chunk + '\n');
@@ -1456,7 +1456,7 @@ export class Orchestrator {
         out(`\n\x1b[31m✖ ${ev.message}\x1b[0m\n`);
         break;
       case 'done':
-        out(`\x1b[2m${ev.ok ? '✓ terminado' : '✖ terminado con errores'}\x1b[0m\n`);
+        out(`\x1b[2m${RUN_LINES.done(ev.ok)}\x1b[0m\n`);
         break;
     }
   }

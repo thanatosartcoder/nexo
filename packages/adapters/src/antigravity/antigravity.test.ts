@@ -81,7 +81,7 @@ describe('AntigravityAdapter (fake agy acp)', () => {
     expect(events).toContainEqual(expect.objectContaining({ type: 'tool', name: 'mcp__context-hub__get_project_context' }));
     expect(events).toContainEqual({ type: 'file_changed', path: 'src/reportes/pdf.ts' });
     expect(events.filter((e) => e.type === 'file_changed')).toHaveLength(1);
-    expect(events.some((e) => e.type === 'text' && e.chunk.includes('permiso denegado (Run npm test)'))).toBe(true);
+    expect(events.some((e) => e.type === 'text' && e.chunk.includes('permission denied (Run npm test)'))).toBe(true);
     expect(events.some((e) => e.type === 'text' && e.chunk.includes("path outside the task's worktree"))).toBe(true);
     expect(events).toContainEqual({ type: 'usage', input: 27373, output: 246, reasoning: 159, cached: 10663 });
     expect(events.at(-1)).toEqual({ type: 'done', ok: true, summary: 'Creé src/reportes/pdf.ts con aPdf(filas).' });

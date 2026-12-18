@@ -1,5 +1,6 @@
 import { isAbsolute, relative } from 'node:path';
 import type { AdapterEvent } from '@hub/shared';
+import { RUN_LINES } from '../agent-text';
 
 /** Tools whose input.file_path means the agent changed that file. */
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -86,7 +87,7 @@ export class ClaudeStreamParser {
       .filter((b) => b?.type === 'tool_result' && b.is_error)
       .map((b) => {
         const raw = typeof b.content === 'string' ? b.content : JSON.stringify(b.content);
-        return { type: 'text' as const, chunk: `✖ herramienta falló: ${raw.slice(0, 300)}\n` };
+        return { type: 'text' as const, chunk: `${RUN_LINES.toolFailed(raw.slice(0, 300))}\n` };
       });
   }
 

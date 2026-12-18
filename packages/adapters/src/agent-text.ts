@@ -20,3 +20,15 @@ export const AGENT = {
     outsideWorktree: "path outside the task's worktree",
   },
 } as const;
+
+/**
+ * Status lines the adapters add to the run output. They reach the next agent through the handoff tail
+ * (AGENT.handoffFallback in the core), so they are English like the rest of the raw run output.
+ */
+export const RUN_LINES = {
+  toolFailed: (what: string): string => `✖ tool failed: ${what}`,
+  awaitingApproval: (cmd: string): string => `⏸ waiting for your approval to run: ${cmd}`,
+  approved: (always: boolean, cmd: string): string => `✓ permission approved (${always ? 'always in this repo' : 'once'}): ${cmd}`,
+  denied: (what: string, reason: string | undefined): string => `✖ permission denied (${what}): ${reason}`,
+  continuing: '↻ the agent stopped after a blocked action; Nexo asks it to continue',
+} as const;

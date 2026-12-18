@@ -116,3 +116,33 @@ export const AGENT = {
     stepBudgetExhausted: (model: string): string => `Step budget exhausted with ${model}. Finish the step concisely.`,
   },
 };
+
+/**
+ * Status lines the orchestrator adds to the run output. The next agent reads them through the handoff tail
+ * (AGENT.handoffFallback), so they are English like the rest of the raw run output.
+ */
+export const RUN_LINES = {
+  runningTests: (cmd: string): string => `▸ Running tests: ${cmd}`,
+  testsFailed: (seconds: string): string => `✖ Tests failed (${seconds} s)`,
+  testsPassed: (seconds: string): string => `✔ Tests passed (${seconds} s)`,
+  session: (model: string, id: string): string => `● ${model} · session ${id}`,
+  done: (ok: boolean): string => (ok ? '✓ done' : '✖ finished with errors'),
+} as const;
+
+/**
+ * Commit and reflog messages Nexo writes in the person's repo. Always English, never localized: they live in git,
+ * which the person's team reads. Titles and branch names are interpolated untouched. isHubCommit matches the prefix.
+ */
+export const COMMIT = {
+  prefix: 'Nexo: ',
+  taskCommit: (title: string, taskId: string): string => `${title}\n\nMade with Nexo (task ${taskId}).`,
+  merge: (title: string): string => `Nexo: ${title}`,
+  integrateBeforeMerge: (target: string): string => `Nexo: integrate ${target} before merging`,
+  beforeConflicts: (taskId: string): string => `Nexo: changes before resolving conflicts (${taskId})`,
+  bringTarget: (target: string): string => `Nexo: bring ${target} into the worktree`,
+  conflictsResolved: (target: string): string => `Nexo: conflicts resolved with ${target}`,
+  arenaStart: 'Nexo: Arena starting point',
+  beforeParallel: 'Nexo: changes before the parallel group',
+  parallelStep: (key: string): string => `Nexo: parallel step ${key}`,
+  mergeParallel: (key: string): string => `Nexo: merge ${key}`,
+} as const;

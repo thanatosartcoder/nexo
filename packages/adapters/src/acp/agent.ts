@@ -4,7 +4,7 @@ import type { AdapterEvent, AdapterId, ModelInfo, Provider, ProviderAdapter, Run
 import { suggestCommandPrefix } from '../commands';
 import { AcpClient } from './client';
 import { msg, type Msg } from '@hub/shared';
-import { AGENT, RUN_CANCELLED } from '../agent-text';
+import { AGENT, RUN_CANCELLED, RUN_LINES } from '../agent-text';
 
 const NOT_IN_LIST = msg('permission.notInList');
 
@@ -195,7 +195,7 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
             }
           } else if (u.status === 'failed') {
             flushText(true);
-            q.push({ type: 'text', chunk: `✖ herramienta falló: ${info.title ?? info.name}\n` });
+            q.push({ type: 'text', chunk: `${RUN_LINES.toolFailed(info.title ?? info.name)}\n` });
           }
           break;
         }
@@ -219,7 +219,7 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
         if (cmd) {
           const suggestedPrefix = verdict.canAlwaysAllow ? suggestCommandPrefix(cmd) : undefined;
           flushText(true);
-          q.push({ type: 'text', chunk: `⏸ esperando tu aprobación para ejecutar: ${cmd}\n` });
+          q.push({ type: 'text', chunk: `${RUN_LINES.awaitingApproval(cmd)}\n` });
           const decision = await input.approveCommand({
             command: cmd,
             reason: verdict.reason ?? NOT_IN_LIST.message,
@@ -231,7 +231,7 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
             verdict = { allow: true };
             q.push({
               type: 'text',
-              chunk: `✓ permiso aprobado (${decision === 'always' ? 'siempre en este repo' : 'una vez'}): ${cmd}\n`,
+              chunk: `${RUN_LINES.approved(decision === 'always', cmd)}\n`,
             });
           }
         }
@@ -241,7 +241,7 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
       if (!verdict.allow) {
         deniedSinceText.push(`${info.title ?? info.name} (${verdict.reason})`);
         flushText(true);
-        q.push({ type: 'text', chunk: `✖ permiso denegado (${info.title ?? info.name}): ${verdict.reason}\n` });
+        q.push({ type: 'text', chunk: `${RUN_LINES.denied(info.title ?? info.name, verdict.reason)}\n` });
       }
       return pick ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
     };
@@ -287,7 +287,7 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
           }
           const stalled = res.stopReason === 'end_turn' && deniedSinceText.length > 0 && !active.cancelled;
           if (!stalled || turn >= MAX_CONTINUATIONS) break;
-          q.push({ type: 'text', chunk: '↻ el agente se detuvo tras una acción bloqueada; Hub IA le pide continuar\n' });
+          q.push({ type: 'text', chunk: `${RUN_LINES.continuing}\n` });
           text = AGENT.continueAfterBlock(deniedSinceText);
         }
         if (Object.keys(total).length) q.push({ ...usageEvent(total), ...(costUsd !== undefined ? { costUsd } : {}) });

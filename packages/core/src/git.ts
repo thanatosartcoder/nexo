@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, stat
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { HubError, msg, type FileDiff, type Msg, type TaskDiff } from '@hub/shared';
+import { COMMIT } from './agent-text';
 
 const exec = promisify(execFile);
 
@@ -346,7 +347,7 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
   const id = await identityArgs(repo);
   await git(path, ['add', '--all']);
   if ((await git(path, ['status', '--porcelain'])).trim()) {
-    await git(path, [...id, 'commit', '-q', '-m', `${title}\n\nHecho con Hub IA (tarea ${taskId}).`]);
+    await git(path, [...id, 'commit', '-q', '-m', COMMIT.taskCommit(title, taskId)]);
   }
 
   // Merge into a branch that is NOT currently checked out in the main repo (without touching user's HEAD).
@@ -369,7 +370,7 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
     );
     if (!isAncestor) {
       try {
-        await git(path, [...id, 'merge', '--no-ff', '-q', '-m', `Hub IA: integrar ${target} antes de fusionar`, target]);
+        await git(path, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.integrateBeforeMerge(target), target]);
       } catch (err) {
         const conflicts = (await git(path, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
         await git(path, ['merge', '--abort']).catch(() => undefined);
@@ -378,7 +379,7 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
       }
     }
     const newSha = (await git(path, ['rev-parse', 'HEAD'])).trim();
-    await git(repo, ['update-ref', '-m', `Hub IA: ${title}`, targetRef, newSha, oldTargetSha]);
+    await git(repo, ['update-ref', '-m', COMMIT.merge(title), targetRef, newSha, oldTargetSha]);
     await removeTaskWorktree(repo, taskId);
     return { target, files };
   }
@@ -391,7 +392,7 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
   }
   const files = (await git(repo, ['diff', '--name-only', `${target}...${branch}`])).split('\n').filter(Boolean).length;
   try {
-    await git(repo, [...id, 'merge', '--no-ff', '-q', '-m', `Hub IA: ${title}`, branch]);
+    await git(repo, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.merge(title), branch]);
   } catch (err) {
     const conflicts = (await git(repo, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
     await git(repo, ['merge', '--abort']).catch(() => undefined);
@@ -419,10 +420,10 @@ export async function prepareConflictWorktree(repo: string, taskId: string, base
 
   await git(path, ['add', '--all']);
   if ((await git(path, ['status', '--porcelain'])).trim()) {
-    await git(path, [...id, 'commit', '-q', '-m', `Hub IA: cambios antes de resolver conflictos (${taskId})`]);
+    await git(path, [...id, 'commit', '-q', '-m', COMMIT.beforeConflicts(taskId)]);
   }
   try {
-    await git(path, [...id, 'merge', '--no-ff', '-q', '-m', `Hub IA: traer ${target} al worktree`, targetRef]);
+    await git(path, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.bringTarget(target), targetRef]);
     return { target, conflicts: [], path };
   } catch {
     const conflicts = (await git(path, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
@@ -460,7 +461,7 @@ export async function finalizeConflictWorktree(repo: string, taskId: string, tar
   const id = await identityArgs(repo);
   await git(path, ['add', '--all']);
   if ((await git(path, ['status', '--porcelain'])).trim()) {
-    await git(path, [...id, 'commit', '-q', '-m', `Hub IA: conflictos resueltos con ${target}`]);
+    await git(path, [...id, 'commit', '-q', '-m', COMMIT.conflictsResolved(target)]);
   }
 }
 
@@ -492,7 +493,7 @@ export async function ensureArenaWorktree(repo: string, taskId: string, key: str
   if (existsSync(taskPath)) {
     await git(taskPath, ['add', '--all']);
     if ((await git(taskPath, ['status', '--porcelain'])).trim()) {
-      await git(taskPath, [...(await identityArgs(repo)), 'commit', '-q', '-m', 'Hub IA: punto de partida de la Arena']);
+      await git(taskPath, [...(await identityArgs(repo)), 'commit', '-q', '-m', COMMIT.arenaStart]);
     }
   }
   const base = (await branchExists(repo, `hub/${taskId}`)) ? `hub/${taskId}` : 'HEAD';
@@ -529,7 +530,7 @@ export async function mergeParallelWorktrees(
   // Make sure the task worktree itself has a clean working tree before merging branches in.
   await git(taskPath, ['add', '--all']);
   if ((await git(taskPath, ['status', '--porcelain'])).trim()) {
-    await git(taskPath, [...id, 'commit', '-q', '-m', 'Hub IA: cambios previos al grupo paralelo']);
+    await git(taskPath, [...id, 'commit', '-q', '-m', COMMIT.beforeParallel]);
   }
 
   for (const key of keys) {
@@ -537,12 +538,12 @@ export async function mergeParallelWorktrees(
     if (!existsSync(branchPath)) continue;
     await git(branchPath, ['add', '--all']);
     if ((await git(branchPath, ['status', '--porcelain'])).trim()) {
-      await git(branchPath, [...id, 'commit', '-q', '-m', `Hub IA: paso paralelo ${key}`]);
+      await git(branchPath, [...id, 'commit', '-q', '-m', COMMIT.parallelStep(key)]);
     }
     const ahead = Number((await git(repo, ['rev-list', '--count', `hub/${taskId}..hub/${key}`])).trim()) || 0;
     if (!ahead) continue;
     try {
-      await git(taskPath, [...id, 'merge', '--no-ff', '-q', '-m', `Hub IA: fusionar ${key}`, `hub/${key}`]);
+      await git(taskPath, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.mergeParallel(key), `hub/${key}`]);
     } catch {
       const conflicts = (await git(taskPath, ['diff', '--name-only', '--diff-filter=U']).catch(() => ''))
         .split('\n')
