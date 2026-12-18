@@ -57,7 +57,7 @@
 **Interfaces:**
 - Produce: tipos `PlanRoom`, `PlanCorridor`, `PlanDoor`, `BuildingPlan`; comando `{ c: 'codeGraph.plan'; module: string; taskId?: string }`; eventos `{ t: 'codeGraph.plan'; plan: BuildingPlan }` y `{ t: 'codeGraph.planError'; module: string; error: string }`; columna `run_metrics.graph_paths TEXT`.
 
-- [ ] **Paso 1: test de la migración** — en `packages/db/src/db.test.ts`, cambia el recuento esperado de `_migrations` de `15` a `16` y añade dentro del `describe` principal:
+- [x] **Paso 1: test de la migración** — en `packages/db/src/db.test.ts`, cambia el recuento esperado de `_migrations` de `15` a `16` y añade dentro del `describe` principal:
 
 ```ts
   it('v16 adds run_metrics.graph_paths', () => {
@@ -67,19 +67,19 @@
   });
 ```
 
-- [ ] **Paso 2: verlo fallar**
+- [x] **Paso 2: verlo fallar**
 
 Run: `pnpm --filter @hub/db test`
 Expected: FAIL (`n: 15` y falta `graph_paths`).
 
-- [ ] **Paso 3: migración** — añade al final del array `MIGRATIONS` en `packages/db/src/schema.ts` (tras la entrada 15):
+- [x] **Paso 3: migración** — añade al final del array `MIGRATIONS` en `packages/db/src/schema.ts` (tras la entrada 15):
 
 ```ts
   // 16 — Fase 17b: key-file paths injected into each run (building plan overlay).
   `ALTER TABLE run_metrics ADD COLUMN graph_paths TEXT;`,
 ```
 
-- [ ] **Paso 4: tipos** — añade en `packages/shared/src/types.ts`, después de `CodeGraphStats`:
+- [x] **Paso 4: tipos** — añade en `packages/shared/src/types.ts`, después de `CodeGraphStats`:
 
 ```ts
 /** One file in a building plan (Fase 17b). */
@@ -120,7 +120,7 @@ export interface BuildingPlan {
 }
 ```
 
-- [ ] **Paso 5: eventos y comando** — en `packages/shared/src/events.ts`, importa `BuildingPlan` junto a los demás tipos y añade tras `| { t: 'codeGraph.stats'; stats: CodeGraphStats }`:
+- [x] **Paso 5: eventos y comando** — en `packages/shared/src/events.ts`, importa `BuildingPlan` junto a los demás tipos y añade tras `| { t: 'codeGraph.stats'; stats: CodeGraphStats }`:
 
 ```ts
   | { t: 'codeGraph.plan'; plan: BuildingPlan }
@@ -133,12 +133,12 @@ y tras `| { c: 'codeGraph.setControl'; enabled: boolean }`:
   | { c: 'codeGraph.plan'; module: string; taskId?: string }
 ```
 
-- [ ] **Paso 6: verde y tipos**
+- [x] **Paso 6: verde y tipos**
 
 Run: `pnpm --filter @hub/db test && pnpm typecheck`
 Expected: PASS. Si el typecheck falla por un `switch` exhaustivo de comandos en `orchestrator.ts` o `workspace.ts`, añade `case 'codeGraph.plan': break;` provisional junto a `codeGraph.stats` (la Tarea 4 lo implementa) y, en el store del escritorio, ignora los dos eventos nuevos (`case 'codeGraph.plan': case 'codeGraph.planError': break;`) si hay un `switch` exhaustivo de eventos.
 
-- [ ] **Paso 7: commit**
+- [x] **Paso 7: commit**
 
 ```bash
 git add packages/shared/src/types.ts packages/shared/src/events.ts packages/db/src/schema.ts packages/db/src/db.test.ts
@@ -163,7 +163,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `keyFilesBlock(...)` devuelve `{ text: string; count: number; paths: string[] } | undefined` (`paths` = rutas de las líneas incluidas, en orden).
   - `CodeIndex.plan(module: string, cap = 150): { module: string; totalFiles: number; rooms: PlanRoom[]; corridors: PlanCorridor[]; doors: { module: string; out: number; in: number }[]; indexedAt?: string }` — nunca lanza por un edificio vacío: devuelve `totalFiles: 0` y arrays vacíos.
 
-- [ ] **Paso 1: tests** — añade al final de `packages/context-hub/src/code-index.test.ts` (usa la función `seed` existente del archivo):
+- [x] **Paso 1: tests** — añade al final de `packages/context-hub/src/code-index.test.ts` (usa la función `seed` existente del archivo):
 
 ```ts
 describe('CodeIndex.plan and keyFilesBlock paths', () => {
@@ -218,12 +218,12 @@ describe('CodeIndex.plan and keyFilesBlock paths', () => {
 
 Nota sobre `out: 5` en el primer test: las puertas suman el peso de todos los imports del edificio hacia `shared` (`orchestrator → types` 4 + `prompt-library → types` 1).
 
-- [ ] **Paso 2: verlo fallar**
+- [x] **Paso 2: verlo fallar**
 
 Run: `pnpm --filter @hub/context-hub test`
 Expected: FAIL (`paths` indefinido, `plan` no existe).
 
-- [ ] **Paso 3: `paths` en `keyFilesBlock`** — sustituye en `keyFilesBlock` la construcción de `lines`, el bucle y el `return` por:
+- [x] **Paso 3: `paths` en `keyFilesBlock`** — sustituye en `keyFilesBlock` la construcción de `lines`, el bucle y el `return` por:
 
 ```ts
   const lines = [
@@ -249,7 +249,7 @@ Expected: FAIL (`paths` indefinido, `plan` no existe).
 
 y cambia la firma a `): { text: string; count: number; paths: string[] } | undefined {`.
 
-- [ ] **Paso 4: `CodeIndex.plan`** — importa los tipos al principio del archivo:
+- [x] **Paso 4: `CodeIndex.plan`** — importa los tipos al principio del archivo:
 
 ```ts
 import type { PlanCorridor, PlanRoom } from '@hub/shared';
@@ -318,12 +318,12 @@ import type { PlanCorridor, PlanRoom } from '@hub/shared';
 
 Comprueba que `RankNode` (en `rank.ts`) expone `isTest` e `isEntry` como en `toFile`; si los nombres difieren, usa los reales.
 
-- [ ] **Paso 5: verde**
+- [x] **Paso 5: verde**
 
 Run: `pnpm --filter @hub/context-hub test && pnpm --filter @hub/context-hub typecheck && pnpm --filter @hub/core typecheck`
 Expected: PASS (el core sigue compilando: `paths` es un campo añadido).
 
-- [ ] **Paso 6: commit**
+- [x] **Paso 6: commit**
 
 ```bash
 git add packages/context-hub
@@ -349,12 +349,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
     `PlanLayoutInput = { rooms: { path: string; wing: string; rank: number }[]; corridors: { from: string; to: string; weight: number }[]; doors: { module: string; dx: number; dy: number }[] }` y
     `PlanLayout = { rooms: Record<string, { x: number; y: number; w: number; h: number }>; wings: { wing: string; x: number; y: number; w: number; h: number }[]; doors: Record<string, { x: number; y: number; side: DoorSide }>; bounds: { x: number; y: number; w: number; h: number } }` (coordenadas de esquina superior izquierda para salas y alas; centro del borde para puertas).
 
-- [ ] **Paso 1: dependencias y export** — en `packages/city/package.json` añade a `"exports"` la entrada `"./plan-layout": "./src/plan-layout.ts"`, a `"dependencies"` `"d3-force": "^3.0.0"` y a `"devDependencies"` `"@types/d3-force": "^3.0.10"`. Luego:
+- [x] **Paso 1: dependencias y export** — en `packages/city/package.json` añade a `"exports"` la entrada `"./plan-layout": "./src/plan-layout.ts"`, a `"dependencies"` `"d3-force": "^3.0.0"` y a `"devDependencies"` `"@types/d3-force": "^3.0.10"`. Luego:
 
 Run: `pnpm install`
 Expected: instala `d3-force` (licencia ISC) sin errores.
 
-- [ ] **Paso 2: tests** — crea `packages/city/src/plan-layout.test.ts`:
+- [x] **Paso 2: tests** — crea `packages/city/src/plan-layout.test.ts`:
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -420,12 +420,12 @@ describe('plan layout', () => {
 });
 ```
 
-- [ ] **Paso 3: verlo fallar**
+- [x] **Paso 3: verlo fallar**
 
 Run: `pnpm --filter @hub/city exec vitest run src/plan-layout.test.ts`
 Expected: FAIL («Cannot find module './plan-layout'»).
 
-- [ ] **Paso 4: implementación** — crea `packages/city/src/plan-layout.ts` (sin imports de Node: se usa desde el navegador):
+- [x] **Paso 4: implementación** — crea `packages/city/src/plan-layout.ts` (sin imports de Node: se usa desde el navegador):
 
 ```ts
 import {
@@ -564,12 +564,12 @@ export function layoutPlan(input: PlanLayoutInput, seed = 1): PlanLayout {
 
 Si `forceSimulation(...).randomSource` no existe en la versión instalada (`d3-force` < 3), sube la versión a `^3.0.0`; no sustituyas el generador.
 
-- [ ] **Paso 5: verde y rendimiento**
+- [x] **Paso 5: verde y rendimiento**
 
 Run: `pnpm --filter @hub/city test && pnpm --filter @hub/city typecheck`
 Expected: PASS. Añade temporalmente (no lo commitees) un caso con 150 salas y 400 pasillos aleatorios deterministas y mide `performance.now()`; anota el tiempo en el informe (objetivo 20–40 ms; si supera 80 ms, baja `ITERATIONS` a 200 y anótalo).
 
-- [ ] **Paso 6: commit**
+- [x] **Paso 6: commit**
 
 ```bash
 git add packages/city pnpm-lock.yaml
@@ -594,7 +594,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - `RunMetricsTracker` acepta `{ graphInjected; graphFiles; graphPaths?: string[] }` y `row()` incluye `graphPaths`; `writeRunMetrics` guarda `graph_paths` (JSON o `NULL`).
   - `Orchestrator.handle({ c: 'codeGraph.plan', module, taskId? })` emite `codeGraph.plan` o `codeGraph.planError`.
 
-- [ ] **Paso 1: tests** — crea `packages/core/src/building-plan.test.ts`:
+- [x] **Paso 1: tests** — crea `packages/core/src/building-plan.test.ts`:
 
 ```ts
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -697,12 +697,12 @@ describe('Building plan', () => {
 });
 ```
 
-- [ ] **Paso 2: verlo fallar**
+- [x] **Paso 2: verlo fallar**
 
 Run: `pnpm --filter @hub/core exec vitest run src/building-plan.test.ts`
 Expected: FAIL (no se emite `codeGraph.plan`; `graph_paths` es `NULL`).
 
-- [ ] **Paso 3: `blockFor` y el tracker** — en `packages/core/src/code-index-service.ts`, cambia el tipo de retorno de `blockFor` a `{ block?: { text: string; count: number; paths: string[] }; eligible: boolean }` (el cuerpo no cambia: `keyFilesBlock` ya devuelve `paths`). En `packages/core/src/run-metrics.ts`:
+- [x] **Paso 3: `blockFor` y el tracker** — en `packages/core/src/code-index-service.ts`, cambia el tipo de retorno de `blockFor` a `{ block?: { text: string; count: number; paths: string[] }; eligible: boolean }` (el cuerpo no cambia: `keyFilesBlock` ya devuelve `paths`). En `packages/core/src/run-metrics.ts`:
   - constructor: `constructor(private readonly init: { graphInjected: boolean; graphFiles: number; graphPaths?: string[] }) {}`
   - `row()`: añade `graphPaths: this.init.graphPaths,`
   - `writeRunMetrics`: sustituye la sentencia por
@@ -735,7 +735,7 @@ En `orchestrator.ts` (donde se crea el tracker, ~línea 1100):
     entry.metrics = new RunMetricsTracker({ graphInjected: !!graphBlock, graphFiles: graphBlock?.count ?? 0, graphPaths: graphBlock?.paths });
 ```
 
-- [ ] **Paso 4: `buildingPlan`** — crea `packages/core/src/building-plan.ts`:
+- [x] **Paso 4: `buildingPlan`** — crea `packages/core/src/building-plan.ts`:
 
 ```ts
 import type { CodeIndex } from '@hub/context-hub';
@@ -789,7 +789,7 @@ export function buildingPlan(
 }
 ```
 
-- [ ] **Paso 5: comando** — en `orchestrator.ts` importa `import { buildingPlan } from './building-plan';` y, en `handle`, junto a `case 'codeGraph.stats':` (sustituyendo el `case` provisional si lo añadiste en la Tarea 1):
+- [x] **Paso 5: comando** — en `orchestrator.ts` importa `import { buildingPlan } from './building-plan';` y, en `handle`, junto a `case 'codeGraph.stats':` (sustituyendo el `case` provisional si lo añadiste en la Tarea 1):
 
 ```ts
         case 'codeGraph.plan':
@@ -805,12 +805,12 @@ export function buildingPlan(
 
 Si `codeIndex.index` es privado en `CodeIndexService`, hazlo `readonly index` público (ya lo usan los tests de la Fase 17). Comprueba que `Workspace` reenvía los eventos nuevos del orquestador activo igual que `codeIndex.updated` (si filtra por lista blanca, añade `codeGraph.plan` y `codeGraph.planError`).
 
-- [ ] **Paso 6: verde**
+- [x] **Paso 6: verde**
 
 Run: `pnpm --filter @hub/core test && pnpm --filter @hub/core typecheck`
 Expected: PASS (incluidos los tests de la Fase 17 de `code-graph.test.ts` y `run-metrics.test.ts`).
 
-- [ ] **Paso 7: commit**
+- [x] **Paso 7: commit**
 
 ```bash
 git add packages/core
@@ -831,9 +831,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Consume: `BuildingPlan`, eventos y comando (Tarea 1); `layoutPlan`, `roomSize` desde `@hub/city/plan-layout` (Tarea 3); `codeGraph.plan` del core (Tarea 4).
 - Produce (store): `mapView: 'city' | 'plan'`, `plan?: BuildingPlan`, `planModule?: string`, `planTaskId?: string`, `planError?: string`, `planHistory: string[]`, `openPlan(module: string, opts?: { taskId?: string; viaDoor?: boolean }): void`, `backPlan(): void`, `closePlan(): void`.
 
-- [ ] **Paso 1: dependencia** — en `apps/desktop/package.json` añade `"@hub/city": "workspace:*"` a `dependencies` y ejecuta `pnpm install`. El escritorio solo importa `@hub/city/plan-layout` (nunca `@hub/city` a secas, que usa `node:fs`).
+- [x] **Paso 1: dependencia** — en `apps/desktop/package.json` añade `"@hub/city": "workspace:*"` a `dependencies` y ejecuta `pnpm install`. El escritorio solo importa `@hub/city/plan-layout` (nunca `@hub/city` a secas, que usa `node:fs`).
 
-- [ ] **Paso 2: store** — en `apps/desktop/src/state/store.ts`:
+- [x] **Paso 2: store** — en `apps/desktop/src/state/store.ts`:
   - importa `BuildingPlan` de `@hub/shared`;
   - en la interfaz del estado, junto a `codeGraphStats?`:
 
@@ -903,7 +903,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
         }
 ```
 
-- [ ] **Paso 3: componente** — crea `apps/desktop/src/plan/BuildingPlan.tsx`:
+- [x] **Paso 3: componente** — crea `apps/desktop/src/plan/BuildingPlan.tsx`:
 
 ```tsx
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -1290,7 +1290,7 @@ export function BuildingPlan() {
 
 Ajustes permitidos al implementar (anótalos en el informe): nombres reales de las variables CSS del tema si `--color-cta`, `--color-blueprint` o `--color-line` no existen (búscalas en `apps/desktop/src/*.css`); la firma real de `Pill` y `Toggle` en `components/primitives.tsx`; el tipo genérico de `NodeProps` según la versión instalada de `@xyflow/react`. No añadas clases de Tailwind que no existan ya en `apps/desktop/src` salvo que sea imprescindible, y mide el CSS.
 
-- [ ] **Paso 4: integración en el mapa** — en `apps/desktop/src/screens/MapScreen.tsx`:
+- [x] **Paso 4: integración en el mapa** — en `apps/desktop/src/screens/MapScreen.tsx`:
   - importa `lazy`, `Suspense` de `react` y declara junto a los imports:
 
 ```ts
@@ -1331,12 +1331,12 @@ const BuildingPlan = lazy(() => import('../plan/BuildingPlan').then((m) => ({ de
 
     con `const openPlan = useHub((s) => s.openPlan);` junto a los demás selectores de `BuildingCard` (`LayoutGrid` ya está importado).
 
-- [ ] **Paso 5: tipos y build**
+- [x] **Paso 5: tipos y build**
 
 Run: `pnpm typecheck && pnpm --filter @hub/desktop build`
 Expected: PASS. Anota en el informe: tamaño del chunk de `BuildingPlan-*.js`, que `d3-force` cae en `vendor-flow` (ya regla `/(@xyflow|d3-)/` en `vite.config.ts`), JS de `index-*.js` (≤ 450 kB) y CSS (≤ 90 kB, hoy 88.888 B). Si el CSS pasa de 90 kB, sustituye clases nuevas por existentes o por `style` en línea antes de seguir.
 
-- [ ] **Paso 6: commit**
+- [x] **Paso 6: commit**
 
 ```bash
 git add apps/desktop pnpm-lock.yaml
@@ -1355,7 +1355,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Interfaces:**
 - Consume: `openPlan(module, { taskId })`, `openTask(undefined)` (store).
 
-- [ ] **Paso 1: «Ver en el plano» en el detalle de tarea** — en `TaskDrawer.tsx`, lee `const openPlan = useHub((s) => s.openPlan);` y, en la cabecera, dentro de la columna derecha (junto a `StatusBadge`/cerrar, antes del botón que depende de `live && latest`), añade:
+- [x] **Paso 1: «Ver en el plano» en el detalle de tarea** — en `TaskDrawer.tsx`, lee `const openPlan = useHub((s) => s.openPlan);` y, en la cabecera, dentro de la columna derecha (junto a `StatusBadge`/cerrar, antes del botón que depende de `live && latest`), añade:
 
 ```tsx
           {live && task.module && task.module !== '—' && (
@@ -1374,7 +1374,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 (importa `LayoutGrid` de `lucide-react` si no está.)
 
-- [ ] **Paso 2: paleta** — en `CommandPalette.tsx`, lee `const buildings = useHub((s) => s.buildings);`, `const cityScope = useHub((s) => s.cityScope);` y `const openPlan = useHub((s) => s.openPlan);`; donde se construyen los items de «Acciones» (y en las dependencias del `useMemo` que los construye), añade:
+- [x] **Paso 2: paleta** — en `CommandPalette.tsx`, lee `const buildings = useHub((s) => s.buildings);`, `const cityScope = useHub((s) => s.cityScope);` y `const openPlan = useHub((s) => s.openPlan);`; donde se construyen los items de «Acciones» (y en las dependencias del `useMemo` que los construye), añade:
 
 ```ts
     if (live && cityScope.length === 0) {
@@ -1393,12 +1393,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 (Dentro de un submódulo los edificios del store son submódulos; por eso solo se ofrecen en el nivel raíz.)
 
-- [ ] **Paso 3: tipos y build**
+- [x] **Paso 3: tipos y build**
 
 Run: `pnpm typecheck && pnpm --filter @hub/desktop build`
 Expected: PASS; JS de `index` y CSS dentro de presupuesto (anótalos).
 
-- [ ] **Paso 4: commit**
+- [x] **Paso 4: commit**
 
 ```bash
 git add apps/desktop/src/components/TaskDrawer.tsx apps/desktop/src/components/CommandPalette.tsx
@@ -1414,16 +1414,16 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Archivos:**
 - Modificar: `docs/superpowers/plans/2026-12-17-building-plan.md` (casillas), `docs/superpowers/specs/2026-12-17-building-plan-design.md` (estado)
 
-- [ ] **Paso 1: gate completo**
+- [x] **Paso 1: gate completo**
 
 Run: `pnpm test && pnpm typecheck && pnpm --filter @hub/desktop build`
 Expected: todo en verde; registra JS de `index`, CSS y el chunk de `BuildingPlan` frente a la línea base (JS `index` 148,4 kB, CSS 88.888 B).
 
-- [ ] **Paso 2: prueba sin interfaz** — con el mismo montaje de la Fase 17 (core real en un puerto libre distinto de 4317, repo temporal con dos edificios, `--global-db` temporal, CLI falso), envía `codeGraph.plan` para un edificio y comprueba salas, alas, pasillos y puertas; crea y ejecuta una tarea y comprueba que `codeGraph.plan` con `taskId` trae `delivered` y `edited`.
+- [x] **Paso 2: prueba sin interfaz** — con el mismo montaje de la Fase 17 (core real en un puerto libre distinto de 4317, repo temporal con dos edificios, `--global-db` temporal, CLI falso), envía `codeGraph.plan` para un edificio y comprueba salas, alas, pasillos y puertas; crea y ejecuta una tarea y comprueba que `codeGraph.plan` con `taskId` trae `delivered` y `edited`.
 
 - [ ] **Paso 3: prueba en la app real** (la hace el controlador con el usuario): abrir el mapa → seleccionar `core` → «Plano»; pulsar una sala (vecinos resaltados, panel lateral), una puerta (plano del otro edificio, «Volver»), Escape (vuelve a la ciudad); abrir una tarea ejecutada → «Ver en el plano» (banda, plano entregado y obras).
 
-- [ ] **Paso 4: cierre** — marca las casillas de este plan, cambia el estado de la spec a `Implementado` y commitea:
+- [x] **Paso 4: cierre** — marca las casillas de este plan, cambia el estado de la spec a `Implementado` y commitea:
 
 ```bash
 git add docs/superpowers/plans/2026-12-17-building-plan.md docs/superpowers/specs/2026-12-17-building-plan-design.md

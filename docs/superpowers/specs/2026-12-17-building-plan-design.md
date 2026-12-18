@@ -1,6 +1,6 @@
 # Fase 17b — Plano del edificio (grafo de archivos)
 
-**Estado:** Borrador
+**Estado:** Implementado
 **Fecha:** 2026-12-17
 **Depende de:** Fase 17 (grafo de código: `code_files`, `code_edges`, `CodeIndex`, `run_metrics`)
 
