@@ -12,6 +12,7 @@ import {
 } from 'd3-force';
 import type { PlanCorridor, PlanDoor, PlanRoom } from '@hub/shared';
 import { hueOf } from './hue';
+import { moduleLabel } from '../city/moduleLabel';
 import { t, useLocale } from '../i18n';
 
 /**
@@ -932,8 +933,8 @@ export function Constellation(props: ConstellationProps) {
         ctx.arc(sx, sy, over ? 12 : 10, 0, Math.PI * 2);
         ctx.stroke();
         const text = d.edits
-          ? t('plan.doorLabelEdits', { module: d.module, count: d.out + d.in, edits: d.edits })
-          : t('plan.doorLabel', { module: d.module, count: d.out + d.in });
+          ? t('plan.doorLabelEdits', { module: moduleLabel(d.module, t), count: d.out + d.in, edits: d.edits })
+          : t('plan.doorLabel', { module: moduleLabel(d.module, t), count: d.out + d.in });
         const tw = ctx.measureText(text).width;
         const ux = ds.x! - cx;
         const uy = ds.y! - cy;

@@ -3,6 +3,8 @@ import {
   EXCLUSIVE_TEMPLATES,
   TEMPLATES,
   budgetLevel,
+  resolveGoto,
+  stepLabel,
   estimateFlow,
   extractFlowObject,
   flowForLevel,
@@ -377,5 +379,24 @@ steps:
         message: 'at most 20 rules per step',
       }),
     );
+  });
+});
+
+describe('onFail goto by role name', () => {
+  const steps = [{ role: 'investigator' }, { role: 'approval' }, { role: 'custom' }, { role: 'implementer' }];
+  it.each([
+    ['investigator', 0],
+    ['Investigator', 0],
+    ['Investigador', 0], // i18n-ignore: legacy Spanish label kept in saved flows
+    ['Approval', 1],
+    ['Aprobación', 1], // i18n-ignore: legacy Spanish label kept in saved flows
+    ['Personalizado', 2], // i18n-ignore: legacy Spanish label kept in saved flows
+    ['Custom', 2],
+  ])('resolves %s', (goto, index) => {
+    expect(resolveGoto(steps, 3, goto)).toBe(index);
+  });
+  it('labels unnamed steps with the English role name', () => {
+    expect(stepLabel({ role: 'investigator' })).toBe('Investigator');
+    expect(stepLabel({ role: 'approval' })).toBe('Approval');
   });
 });

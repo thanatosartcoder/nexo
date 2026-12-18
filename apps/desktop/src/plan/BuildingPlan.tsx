@@ -18,6 +18,7 @@ import { color, providerColor } from '@hub/ui';
 import { Glass, Pill, Toggle, cx } from '../components/primitives';
 import { useHub } from '../state/store';
 import { hueOf } from './hue';
+import { moduleLabel } from '../city/moduleLabel';
 import { fmt, useT, type MessageKey } from '../i18n';
 
 const Constellation = lazy(() => import('./Constellation').then((m) => ({ default: m.Constellation })));
@@ -183,7 +184,7 @@ const DoorNode = memo(function DoorNode({ data }: NodeProps<Node<DoorData>>) {
     <div
       onMouseEnter={() => setOver(true)}
       onMouseLeave={() => setOver(false)}
-      title={door.links?.length ? t('plan.goToLinked', { module: door.module, n: door.links.length }) : t('plan.goTo', { module: door.module })}
+      title={door.links?.length ? t('plan.goToLinked', { module: moduleLabel(door.module, t), n: door.links.length }) : t('plan.goTo', { module: moduleLabel(door.module, t) })}
       style={{
         height: DOOR_H,
         minWidth: DOOR_W,
@@ -201,7 +202,7 @@ const DoorNode = memo(function DoorNode({ data }: NodeProps<Node<DoorData>>) {
     >
       <Handle type="target" position={Position.Top} style={CENTER} isConnectable={false} />
       <Arrow size={14} className="shrink-0" />
-      <span className="font-medium">{door.module}</span>
+      <span className="font-medium">{moduleLabel(door.module, t)}</span>
       <span className="text-text-muted">· {door.out + door.in}</span>
       {door.edits ? <span className="text-warn">{t('plan.doorEdits', { n: door.edits })}</span> : null}
     </div>
@@ -561,7 +562,7 @@ export function BuildingPlan() {
           <div className="min-w-0 flex-1">
             <p className="label-mono">{t('plan.title')}</p>
             <h3 className="truncate text-[15px] text-blueprint" style={{ borderLeft: `3px solid ${buildingColor}`, paddingLeft: 6 }}>
-              {plan.module}
+              {moduleLabel(plan.module, t)}
             </h3>
           </div>
           <button type="button" aria-label={t('plan.backToCity')} onClick={closePlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">

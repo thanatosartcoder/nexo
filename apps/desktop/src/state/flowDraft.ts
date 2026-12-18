@@ -3,9 +3,8 @@ import type { FlowEntry } from '@hub/shared';
 import { estimateFlow, flowToYaml, validateFlow, type FlowIssue, type FlowRole } from '@hub/workflows';
 import { describeMsg, t } from '../i18n';
 import { useHub, type FlowDraft } from './store';
-import { roleName } from './roleLabels';
 
-export { roleGuide, roleName } from './roleLabels';
+export { roleGuide, roleName, stepLabel } from './roleLabels';
 
 type Obj = Record<string, any>;
 
@@ -48,21 +47,6 @@ export function issueFor(check: DraftCheck, path: string): string | undefined {
   return issue ? describeMsg(issue.msg, issue.message) : undefined;
 }
 
-interface StepLike {
-  role?: string;
-  name?: string;
-  parallel?: StepLike[];
-  branches?: StepLike[];
-}
-
-/** `step.name`, else the translated role; an unnamed parallel group joins its branches with " + ". */
-export function stepLabel(step: StepLike): string {
-  if (step.name) return step.name;
-  const group = step.parallel ?? step.branches;
-  if (group) return group.map(stepLabel).join(' + ');
-  if (step.role === 'parallel') return t('canvas.parallel');
-  return roleName(String(step.role ?? ''));
-}
 
 /** YAML for saving: normalized when valid, as-is otherwise (the core reports the errors). */
 export function draftYaml(flow: Obj): string {

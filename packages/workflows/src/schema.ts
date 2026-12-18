@@ -5,16 +5,15 @@ import { z } from 'zod';
 /** SPEC §9.1 + Plan 2 Fase 6.2 (approval). */
 export const ROLES = ['planner', 'investigator', 'implementer', 'reviewer', 'tester', 'docs', 'arena', 'approval', 'custom'] as const;
 
-export const ROLE_LABEL: Record<(typeof ROLES)[number], string> = {
-  planner: 'Planner',
-  investigator: 'Investigador',
-  implementer: 'Implementer',
-  reviewer: 'Reviewer',
-  tester: 'Tester',
-  docs: 'Docs',
-  arena: 'Arena',
-  approval: 'Aprobación',
-  custom: 'Personalizado',
+/**
+ * `onFail.goto` may name a role by its label. English labels are the role ids (ROLE_NAME_EN), and saved flows
+ * may still use the old Spanish labels of the three roles whose label differed from the id.
+ */
+const LEGACY_GOTO_ROLE: Record<string, (typeof ROLES)[number]> = {
+  investigador: 'investigator',
+  aprobación: 'approval',
+  aprobacion: 'approval',
+  personalizado: 'custom',
 };
 
 /**
@@ -216,8 +215,8 @@ export function resolveGoto(steps: readonly ({ role?: string; name?: string; par
     const s = steps[j]!;
     if (s.name?.toLowerCase() === needle) return j;
     if (s.role) {
-      const label = ROLE_LABEL[s.role as (typeof ROLES)[number]]?.toLowerCase();
-      if (s.role.toLowerCase() === needle || label === needle) return j;
+      const legacy = Object.hasOwn(LEGACY_GOTO_ROLE, needle) ? LEGACY_GOTO_ROLE[needle] : undefined;
+      if (s.role.toLowerCase() === needle || s.role === legacy) return j;
     } else if (s.parallel && (needle === 'parallel' || needle === 'paralelo')) {
       return j;
     }

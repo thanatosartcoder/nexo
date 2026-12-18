@@ -32,3 +32,22 @@ export function roleName(role: string): string {
 export function roleGuide(role: FlowRole): string {
   return t(`roles.guide.${role}`);
 }
+
+interface StepLike {
+  role?: string;
+  name?: string;
+  parallel?: StepLike[];
+  branches?: StepLike[];
+}
+
+/**
+ * `step.name`, else the role in the UI language; an unnamed parallel group joins its branches with " + ".
+ * Use it instead of the engine's `label` (English) for draft steps and live workflow steps alike.
+ */
+export function stepLabel(step: StepLike): string {
+  if (step.name) return step.name;
+  const group = step.parallel ?? step.branches;
+  if (group) return group.map(stepLabel).join(' + ');
+  if (step.role === 'parallel') return t('canvas.parallel');
+  return roleName(String(step.role ?? ''));
+}

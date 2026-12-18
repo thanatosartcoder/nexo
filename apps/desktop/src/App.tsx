@@ -13,6 +13,7 @@ import { Glass, Pill } from './components/primitives';
 import { CommandPalette } from './components/CommandPalette';
 import { MapScreen } from './screens/MapScreen';
 import { useHub } from './state/store';
+import { stepLabel } from './state/roleLabels';
 import { t, useLocale, useT } from './i18n';
 import { shouldSendLocale } from './i18n/localeSync';
 
@@ -161,7 +162,7 @@ function TrayBridge() {
             title: t.title,
             n: (wf.step ?? 0) + 1,
             total: wf.steps.length,
-            step: cur?.label ?? cur?.role ?? tr('tray.stepFallback'),
+            step: cur ? stepLabel(cur) : tr('tray.stepFallback'),
           }),
         );
       } else {

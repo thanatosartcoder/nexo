@@ -342,7 +342,7 @@ function BuildingCard() {
               {b.paths.length <= 2 ? b.paths.join(' · ') : `${b.paths.slice(0, 2).join(' · ')} +${b.paths.length - 2}`}
             </p>
           )}
-          {deps.length > 0 && <p className="text-xs text-text-muted">{t('map.connectedWith', { list: deps.join(', ') })}</p>}
+          {deps.length > 0 && <p className="text-xs text-text-muted">{t('map.connectedWith', { list: deps.map((d) => moduleLabel(d, t)).join(', ') })}</p>}
           {outDeps.length > 0 && (
             <p className="text-xs text-text-muted">
               {t('map.usesOutside', { list: outDeps.map((d) => `${moduleLabel(d.module, t)} (${d.weight})`).join(', ') })}

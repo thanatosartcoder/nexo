@@ -1,7 +1,7 @@
 import { msg, type Msg } from '@hub/shared';
 import { Cron } from 'croner';
 import { agentStepLabel, ROLE_GUIDE_EN, STEP_PROMPT_EN } from './agent-text';
-import { ROLE_LABEL, isParallelStep, type Flow, type FlowRole, type FlowStep, type FlowStepItem, type FlowTrigger } from './schema';
+import { isParallelStep, type Flow, type FlowRole, type FlowStep, type FlowStepItem, type FlowTrigger } from './schema';
 
 /** Typical tokens a role spends on a level-3 task; scaled by the task level. */
 const ROLE_TOKENS: Record<FlowRole, number> = {
@@ -32,11 +32,11 @@ export function estimateFlow(flow: Pick<Flow, 'steps'>, level = 3): { steps: num
   return { steps, total: steps.reduce((a, b) => a + b, 0) };
 }
 
-/** Step label for the desktop's view rows (Spanish role label): kept until Task 6 renders `name ?? roles.<id>`. */
-export function stepLabel(step: Pick<FlowStep, 'role' | 'name'> | FlowStepItem): string {
-  if (isParallelStep(step)) return step.name ?? step.parallel.map((s) => stepLabel(s)).join(' + ');
-  return step.name ?? ROLE_LABEL[step.role];
-}
+/**
+ * Step label in the engine's view rows: the person's name, else the English role name. The desktop does not
+ * paint it for unnamed steps; it names the role in the UI language from `role` (state/roleLabels.ts).
+ */
+export const stepLabel = agentStepLabel;
 
 /** System instructions for one step (or one branch of a parallel step) of a flow. */
 export function stepSystemPrompt(flow: Pick<Flow, 'name' | 'steps'>, index: number, branchIndex?: number): string {

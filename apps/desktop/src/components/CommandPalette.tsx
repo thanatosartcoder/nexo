@@ -23,6 +23,7 @@ import {
 import { draftFromEntry } from '../state/flowDraft';
 import { useHub } from '../state/store';
 import { cx } from './primitives';
+import { moduleLabel } from '../city/moduleLabel';
 import { bothLanguages, preloadEnglish, useLocale, useT } from '../i18n';
 import { GROUP_LABEL, matchItems, sectionItems, type PaletteItem } from './paletteSearch';
 
@@ -342,7 +343,7 @@ export function CommandPalette() {
         items.push({
           id: `plan:${b.module}`,
           group: 'actions',
-          title: t('palette.plan', { module: b.module }),
+          title: t('palette.plan', { module: moduleLabel(b.module, t) }),
           keywords: bothLanguages('palette.keywords.plan'),
           icon: MapIcon,
           run: () => openPlan(b.module),
