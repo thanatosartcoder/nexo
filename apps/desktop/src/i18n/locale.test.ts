@@ -64,6 +64,15 @@ describe('t and describeMsg', () => {
     await setLocale('en', { persist: false });
     expect(describeMsg(m, 'x')).toBe('No quota: reached its weekly budget for automatic work (80 %)');
   });
+  it('keeps outer and nested params apart', () => {
+    const inner = msg('quota.reason.autoBudget', { cap: 12000 });
+    const m = msg('flow.waitingQuota', { model: 'Neon', ...nestMsg('reason', inner), days: 0, time: '10:00' });
+    expect(describeMsg(m, 'x')).toBe('Esperando cuota: Neon llegó al presupuesto semanal para trabajo automático (12.000 %); sigue sola a las 10:00.');
+  });
+  it('does not fill a nested param the template does not use', () => {
+    const m = msg('flow.invalidStep', { detail: 'unknown role', issueCode: 'flow.issue.missing' });
+    expect(describeMsg(m, 'x')).toBe('Paso no válido: unknown role.');
+  });
   it('shows error.raw untranslated and uses the fallback without msg', () => {
     expect(describeMsg(msg('error.raw', { detail: 'fatal: bad ref' }), 'x')).toBe('fatal: bad ref');
     expect(describeMsg(undefined, 'texto antiguo')).toBe('texto antiguo');

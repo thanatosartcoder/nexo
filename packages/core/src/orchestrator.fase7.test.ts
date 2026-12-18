@@ -232,6 +232,9 @@ describe('Orchestrator (Fase 7) · conflict resolution agent (7.4)', () => {
     await orch.handle({ c: 'task.merge', taskId: t.id });
     const diffEvt = events.findLast((e) => e.t === 'task.diff') as Extract<HubEvent, { t: 'task.diff' }>;
     expect(diffEvt.diff.conflicts).toEqual([FILE]);
+    const mergeErr = events.findLast((e) => e.t === 'error') as Extract<HubEvent, { t: 'error' }>;
+    expect(mergeErr.msg).toMatchObject({ code: 'git.mergeConflicts', params: { files: FILE } });
+    expect(mergeErr.message).not.toMatch(/conflictos/);
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.status).not.toBe('done');
 
     // Now resolve with the agent: it sees real conflict markers, resolves them, and auto-merges into main!

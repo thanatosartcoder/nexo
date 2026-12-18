@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
-import { HubError, MSG_EN, formatMessage, type HubEvent, type Msg, type MsgCode } from '@hub/shared';
+import { HubError, MSG_EN, formatMessage, msg, type HubEvent, type Msg, type MsgCode } from '@hub/shared';
 import { AGENT } from './agent-text';
 import { Orchestrator } from './orchestrator';
+import { MergeConflictError, mergeFailure } from './git';
 import { PrPanelService, classifyGhError, type GhProbe } from './pr-panel';
 import { prTaskDescription } from './pull-requests';
+import { levelReasons } from './repo';
+import { inferTaskModule } from './task-module';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 import { importTicket } from './ticket-import';
 import { TASK_TEXT } from './task-text';
@@ -31,7 +34,7 @@ async function rejection(p: Promise<unknown> | (() => unknown)): Promise<HubErro
   throw new Error('expected a HubError');
 }
 
-async function setup() {
+async function setup(opts: { llmClassifier?: boolean } = {}) {
   const orch = new Orchestrator({
     watchCity: false,
     repoPath: gitRepo(),
@@ -46,7 +49,7 @@ async function setup() {
   const events: HubEvent[] = [];
   orch.subscribe((e) => events.push(e));
   await orch.init();
-  orch.routing.updateSettings({ llmClassifier: false });
+  orch.routing.updateSettings({ llmClassifier: opts.llmClassifier ?? false });
   return { orch, events };
 }
 
@@ -160,14 +163,16 @@ describe('quota and router reasons (Fase 18)', () => {
   });
 
   it('stores coded heuristic reasons on the task', async () => {
-    const { orch, events } = await setup();
+    // With the LLM classifier on and no model answering, it falls back to the heuristic and emits task.classified.
+    const { orch, events } = await setup({ llmClassifier: true });
     const t = orch.createTask('Exportar reportes a CSV');
     await orch.idle();
     const task = orch.snapshot().tasks.find((x) => x.id === t.id)!;
     expect(task.reasons).toEqual(['regular feature']);
     expectCoded(task.reasonMsgs?.[0], 'router.reason.regular');
     const classified = events.find((e) => e.t === 'task.classified') as Extract<HubEvent, { t: 'task.classified' }> | undefined;
-    if (classified) expect(classified.reasonMsgs?.[0]?.code).toBe('router.reason.regular');
+    expect(classified).toBeDefined();
+    expect(classified!.reasonMsgs?.[0]?.code).toBe('router.reason.regular');
     orch.close();
   });
 });
@@ -183,6 +188,16 @@ describe('expected core errors (Fase 18)', () => {
     await orch.handle({ c: 'task.merge', taskId: t.id });
     expectCoded(lastError(), 'git.noWorktreeToMerge');
     orch.close();
+  });
+});
+
+describe('merge failures (Fase 18)', () => {
+  it('codes conflicts and generic failures; git stderr stays raw in detail', () => {
+    const c = new MergeConflictError('main', ['a.ts', 'b.ts']);
+    expectCoded(c.msg, 'git.mergeConflicts', { target: 'main', files: 'a.ts, b.ts' });
+    expect(c.message).toBe('Could not merge: conflicts in a.ts, b.ts. Your branch main was left as it was.');
+    expectCoded(mergeFailure(new Error('fatal: refusing to merge\nmore'), 'main').msg, 'git.mergeFailed', { detail: 'fatal: refusing to merge', target: 'main' });
+    expectCoded(mergeFailure(new Error(''), 'main').msg, 'git.mergeFailedGeneric', { target: 'main' });
   });
 });
 
@@ -202,5 +217,26 @@ describe('Nexo text for agents and task data (Fase 18)', () => {
     expect(TASK_TEXT.en.ciTitle('Tests', 'main')).toBe('CI failed: Tests on main');
     expect(TASK_TEXT.es.ciTitle('Tests', 'main')).toBe('CI falló: Tests en main');
     expect(TASK_TEXT.en.commitTitle('abc1234', '')).toBe('Commit abc1234: no message');
+  });
+});
+
+describe('levelReasons (Fase 18)', () => {
+  it('reads legacy labels, coded reasons, and ignores mixed or malformed rows', () => {
+    expect(levelReasons(null)).toEqual({});
+    expect(levelReasons(JSON.stringify(['feature normal', 'toca auth']))).toEqual({ reasons: ['feature normal', 'toca auth'] });
+    const coded = [msg('router.reason.regular'), msg('router.reason.files', { count: 6 })];
+    expect(levelReasons(JSON.stringify(coded))).toEqual({ reasons: ['regular feature', 'mentions 6 files'], reasonMsgs: coded });
+    // Mixed: only the plain labels survive, no reasonMsgs.
+    expect(levelReasons(JSON.stringify(['a', msg('router.reason.long'), 3]))).toEqual({ reasons: ['a'] });
+    expect(levelReasons('{not json')).toEqual({});
+    expect(levelReasons(JSON.stringify({ a: 1 }))).toEqual({});
+  });
+});
+
+describe('inferTaskModule (Fase 18)', () => {
+  it('reads the module line in either UI language', () => {
+    const modules = ['desktop', 'core'];
+    expect(inferTaskModule('Fix\nMódulo: desktop/X', modules, () => undefined)).toBe('desktop');
+    expect(inferTaskModule('Fix\nModule: core\nPaths: packages/core', modules, () => undefined)).toBe('core');
   });
 });

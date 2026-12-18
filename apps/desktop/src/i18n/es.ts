@@ -1510,6 +1510,8 @@ export const es = {
       noWorktree: 'La tarea no tiene worktree.',
       nothingToMerge: 'No hay cambios que fusionar.',
       mergeFailed: 'No se pudo fusionar ({detail}). Tu rama {target} quedó como estaba.',
+      mergeConflicts: 'No se pudo fusionar: conflictos en {files}. Tu rama {target} quedó como estaba.',
+      mergeFailedGeneric: 'No se pudo fusionar. Tu rama {target} quedó como estaba.',
       dirtyTarget: 'Tienes cambios sin guardar en {target}. Haz commit o stash antes de fusionar.',
       proposalGone: 'El worktree de esa propuesta ya no existe.',
       baseBranchMissing: 'No encuentro la rama base «{branch}» ni localmente ni en origin.',

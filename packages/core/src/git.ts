@@ -315,10 +315,15 @@ export class MergeConflictError extends HubError {
   constructor(
     public readonly target: string,
     public readonly files: string[],
-    detail: string,
   ) {
-    super(msg('git.mergeFailed', { detail, target }));
+    super(msg('git.mergeConflicts', { target, files: files.join(', ') }));
   }
+}
+
+/** A merge that failed without conflicts: git's first stderr line stays raw in `detail`; no output → generic. */
+export function mergeFailure(err: unknown, target: string): HubError {
+  const detail = String(err instanceof Error ? err.message : (err ?? '')).split('\n')[0]!.trim();
+  return new HubError(detail ? msg('git.mergeFailed', { detail, target }) : msg('git.mergeFailedGeneric', { target }));
 }
 
 /**
@@ -368,9 +373,8 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
       } catch (err) {
         const conflicts = (await git(path, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
         await git(path, ['merge', '--abort']).catch(() => undefined);
-        const detail = conflicts.length ? `conflictos en ${conflicts.join(', ')}` : (String(err instanceof Error ? err.message : err).split('\n')[0] ?? 'error al fusionar');
-        if (conflicts.length) throw new MergeConflictError(target, conflicts, detail);
-        throw new HubError(msg('git.mergeFailed', { detail, target }));
+        if (conflicts.length) throw new MergeConflictError(target, conflicts);
+        throw mergeFailure(err, target);
       }
     }
     const newSha = (await git(path, ['rev-parse', 'HEAD'])).trim();
@@ -391,9 +395,8 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
   } catch (err) {
     const conflicts = (await git(repo, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
     await git(repo, ['merge', '--abort']).catch(() => undefined);
-    const detail = conflicts.length ? `conflictos en ${conflicts.join(', ')}` : (String(err instanceof Error ? err.message : err).split('\n')[0] ?? 'error al fusionar');
-    if (conflicts.length) throw new MergeConflictError(target, conflicts, detail);
-    throw new HubError(msg('git.mergeFailed', { detail, target }));
+    if (conflicts.length) throw new MergeConflictError(target, conflicts);
+    throw mergeFailure(err, target);
   }
   await removeTaskWorktree(repo, taskId);
   return { target, files };

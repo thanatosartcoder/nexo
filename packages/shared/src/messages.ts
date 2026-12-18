@@ -330,6 +330,8 @@ export const MSG_EN = {
   'git.noWorktree': 'The task has no worktree.',
   'git.nothingToMerge': 'There are no changes to merge.',
   'git.mergeFailed': 'Could not merge ({detail}). Your branch {target} was left as it was.',
+  'git.mergeConflicts': 'Could not merge: conflicts in {files}. Your branch {target} was left as it was.',
+  'git.mergeFailedGeneric': 'Could not merge. Your branch {target} was left as it was.',
   'git.dirtyTarget': 'You have unsaved changes in {target}. Commit or stash them before merging.',
   'git.proposalGone': "That proposal's worktree no longer exists.",
   'git.baseBranchMissing': 'Base branch “{branch}” was not found locally or on origin.',
@@ -396,11 +398,13 @@ export function toErrorMsg(err: unknown): Msg {
 
 /**
  * Params that carry another coded message inside this one: `<name>` (its English text),
- * `<name>Code` and the inner params, flattened. The desktop's describeMsg re-renders
- * `<name>` from `core.<name>Code` in the UI language.
+ * `<name>Code` and the inner params namespaced as `<name>.<key>`, so they can never collide
+ * with the outer ones. The desktop's describeMsg re-renders `<name>` from `core.<name>Code`.
  */
 export function nestMsg(name: string, inner: Msg): MsgParams {
-  return { [name]: inner.message, [`${name}Code`]: inner.code, ...inner.params };
+  const out: MsgParams = { [name]: inner.message, [`${name}Code`]: inner.code };
+  for (const [k, v] of Object.entries(inner.params ?? {})) out[`${name}.${k}`] = v;
+  return out;
 }
 
 export function noticeEvent(tone: 'info' | 'warn', m: Msg): Extract<HubEvent, { t: 'notice' }> {

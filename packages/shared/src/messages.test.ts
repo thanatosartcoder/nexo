@@ -31,8 +31,15 @@ describe('messages', () => {
   it('nests a coded reason inside another message', () => {
     const reason = msg('quota.reason.autoBudget', { cap: 80 });
     const m = msg('flow.noQuota', nestMsg('reason', reason));
-    expect(m.params).toEqual({ reason: reason.message, reasonCode: 'quota.reason.autoBudget', cap: 80 });
+    expect(m.params).toEqual({ reason: reason.message, reasonCode: 'quota.reason.autoBudget', 'reason.cap': 80 });
     expect(m.message).toBe('No quota: reached its weekly budget for automatic work (80 %)');
+  });
+  it('namespaces inner params so they never collide with the outer ones', () => {
+    const inner = msg('quota.switch.sessionAt', { model: 'Opus', pct: 96 });
+    const p = { model: 'Neon', days: 0, time: '10:00', ...nestMsg('reason', inner) };
+    expect(p).toMatchObject({ model: 'Neon', 'reason.model': 'Opus', 'reason.pct': 96 });
+    const outerKeys = ['model', 'days', 'time'];
+    for (const k of Object.keys(nestMsg('reason', inner))) expect(outerKeys).not.toContain(k);
   });
   it('has English-only templates', () => {
     for (const tpl of Object.values(MSG_EN)) expect(tpl).not.toMatch(/[¿¡áéíóúñÁÉÍÓÚÑ«»]/);

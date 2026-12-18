@@ -101,7 +101,7 @@ function coreTemplate(code: string): string | undefined {
 }
 
 function render(tpl: string, params: MsgParams | undefined): string {
-  return formatMessage(tpl, localNumbers(tpl, withNested(withRoleNames(params))), intlLocale());
+  return formatMessage(tpl, localNumbers(tpl, withNested(tpl, withRoleNames(params))), intlLocale());
 }
 
 /** Numbers that are identifiers, not quantities: never grouped (PR #1234, HTTP 404, line 1200). */
@@ -118,16 +118,23 @@ function localNumbers(tpl: string, params: MsgParams | undefined): MsgParams | u
   return out;
 }
 
-/** A nested coded message (`<name>Code`, see nestMsg in @hub/shared) is rendered into `<name>` in the UI language. */
-function withNested(params: MsgParams | undefined): MsgParams | undefined {
+/**
+ * A nested coded message (`<name>Code`, inner params as `<name>.<key>`; see nestMsg in @hub/shared)
+ * is rendered into `<name>` in the UI language, only when the outer template uses `{<name>}`.
+ */
+function withNested(outerTpl: string, params: MsgParams | undefined): MsgParams | undefined {
   if (!params) return params;
   let out: MsgParams | undefined;
   for (const [k, v] of Object.entries(params)) {
     if (!k.endsWith('Code') || typeof v !== 'string') continue;
+    const name = k.slice(0, -4);
+    if (!outerTpl.includes(`{${name}}`)) continue;
     const tpl = coreTemplate(v);
     if (!tpl) continue;
+    const inner: MsgParams = {};
+    for (const [ik, iv] of Object.entries(params)) if (ik.startsWith(`${name}.`)) inner[ik.slice(name.length + 1)] = iv;
     out ??= { ...params };
-    out[k.slice(0, -4)] = formatMessage(tpl, localNumbers(tpl, params), intlLocale());
+    out[name] = formatMessage(tpl, localNumbers(tpl, inner), intlLocale());
   }
   return out ?? params;
 }
