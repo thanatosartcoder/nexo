@@ -120,7 +120,7 @@ describe('Orchestrator (Fase 2) · switch with notice (SPEC §7.4)', () => {
 
     await orch.handle({ c: 'dev.simulateQuota', provider: 'gemini', pct: 95 });
     const proposed = events.find((e) => e.t === 'switch.proposed');
-    expect(proposed).toMatchObject({ taskId: t.id, from: { model: 'gemini-4-neon' }, to: { model: 'claude-sonnet-5-5' }, reason: 'Gemini 4 Neon is at 95 % of its session.', reasonMsg: { code: 'quota.switch.sessionAt' } });
+    expect(proposed).toMatchObject({ taskId: t.id, from: { model: 'gemini-4-neon' }, to: { model: 'claude-sonnet-5-5' }, reason: 'Gemini 4 Neon is at 95% of its session.', reasonMsg: { code: 'quota.switch.sessionAt' } });
 
     // Nobody answers: it switches by itself and relaunches with the handoff.
     await until(() => events.some((e) => e.t === 'switch.confirmed'));

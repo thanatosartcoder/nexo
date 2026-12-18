@@ -3,7 +3,7 @@ import { Lightbulb, RefreshCw } from 'lucide-react';
 import type { DailyUsagePoint, Provider, ReportTip, RoleStat } from '@hub/shared';
 import { color } from '@hub/ui';
 import { useHub } from '../state/store';
-import { t as tNow, useT, type MessageKey } from '../i18n';
+import { fmt, t as tNow, useT, type MessageKey } from '../i18n';
 import { Glass, Pill, ProviderBadge, cx } from './primitives';
 
 const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode' };
@@ -37,8 +37,8 @@ function tipText(t: typeof tNow, tip: ReportTip): string {
   return t(tip.costPct < 20 ? 'weekly.tipCheaperLow' : 'weekly.tipCheaper', params);
 }
 
-const fmtK = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`);
-const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n)}`;
+const fmtK = fmt.tokensK;
+const usd = fmt.usd;
 
 function delta(t: typeof tNow, now: number, before: number, days: 7 | 30): string | undefined {
   if (!before) return undefined;

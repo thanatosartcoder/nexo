@@ -151,7 +151,7 @@ describe('quota and router reasons (Fase 18)', () => {
     await orch.handle({ c: 'dev.simulateQuota', provider: 'gemini', pct: 95 });
     const proposed = events.find((e) => e.t === 'switch.proposed') as Extract<HubEvent, { t: 'switch.proposed' }>;
     expectCoded(proposed.reasonMsg, 'quota.switch.sessionAt', { model: 'Gemini 4 Neon', pct: 95 });
-    expect(proposed.reason).toBe('Gemini 4 Neon is at 95 % of its session.');
+    expect(proposed.reason).toBe('Gemini 4 Neon is at 95% of its session.');
     await orch.handle({ c: 'switch.cancel', taskId: t.id });
 
     // Both providers out: the error nests the reason.

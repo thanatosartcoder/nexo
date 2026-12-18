@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { THEME_LIST, color, themeGradientCss } from '@hub/ui';
 import { useHub, type Section } from '../state/store';
+import { themeText } from '../state/themeLabel';
 import { cx } from './primitives';
 import { useT, type MessageKey } from '../i18n';
 
@@ -197,7 +198,7 @@ function ThemePopover() {
                       </span>
                     )}
                   </div>
-                  <span className="text-xs font-medium text-text">{t(`settings.theme.${th.id}.name`)}</span>
+                  <span className="text-xs font-medium text-text">{themeText(th, 'name', t)}</span>
                 </button>
               );
             })}

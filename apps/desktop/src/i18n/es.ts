@@ -1127,7 +1127,7 @@ export const es = {
       fromRepoTitle: 'Lee CLAUDE.md, AGENTS.md y scripts del proyecto para proponer un flujo y sus comandos seguros',
       commandsDetected: '{n, plural, one {# comando detectado} other {# comandos detectados}}',
       dismissAria: 'Descartar sugerencias',
-      approveAll: 'Aprobar todos en Ajustes · Comandos',
+      approveAll: 'Aprobar todos en Ajustes · Comandos permitidos',
     },
     library: {
       title: 'Biblioteca',
@@ -2140,7 +2140,7 @@ export const es = {
       dangerousArgs: 'argumentos que escriben o borran no están permitidos',
       outsideCwd: 'el comando debe ejecutarse dentro del worktree de la tarea',
       pathOutside: 'ruta fuera del worktree ({path})',
-      notAllowed: 'comando no está en la lista permitida (Ajustes · Comandos): {command}',
+      notAllowed: 'comando no está en la lista permitida (Ajustes · Comandos permitidos): {command}',
       notInList: 'comando fuera de la lista permitida',
     },
     ci: {

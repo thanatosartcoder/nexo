@@ -44,6 +44,11 @@ export function preloadEnglish(): Promise<unknown> {
   return english();
 }
 
+/** Whether the dictionaries know `key` (for keys built from data, such as theme ids). */
+export function hasKey(key: string): boolean {
+  return ES.has(key);
+}
+
 /** Search text only, never shown: a key's Spanish text plus its English once loaded (preloadEnglish). */
 export function bothLanguages(key: MessageKey): string {
   const es = ES.get(key) ?? '';

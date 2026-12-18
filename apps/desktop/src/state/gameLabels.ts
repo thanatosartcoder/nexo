@@ -38,9 +38,12 @@ const RANK: Record<RankId, { name: MessageKey; unlocks: MessageKey }> = {
   metropolis: { name: 'ranks.metropolis.name', unlocks: 'ranks.metropolis.unlocks' },
 };
 
+/** The map's own entry for `id`, never an inherited property (`toString`, `constructor`…). */
+const own = <V>(map: Record<string, V>, id: string | undefined): V | undefined => (id && Object.hasOwn(map, id) ? map[id] : undefined);
+
 /** Each label comes from the dictionary by id; the core's Spanish text is only the fallback for an id this build does not know. */
 const pick = <K extends string>(map: Record<K, Pair>, id: string, field: keyof Pair, fallback: string | undefined): string => {
-  const key = (map as Record<string, Pair | undefined>)[id]?.[field];
+  const key = own<Pair>(map, id)?.[field];
   return key ? t(key) : (fallback ?? id);
 };
 
@@ -52,11 +55,11 @@ export const goalName = (id: string, fallback?: string) => pick(GOAL, id, 'name'
 export const goalDescription = (id: string, fallback?: string) => pick(GOAL, id, 'description', fallback);
 
 export function rankName(id: RankId | undefined, fallback: string): string {
-  const key = id ? RANK[id]?.name : undefined;
+  const key = own(RANK, id)?.name;
   return key ? t(key) : fallback;
 }
 export function rankUnlocks(id: RankId, fallback: string): string {
-  const key = RANK[id]?.unlocks;
+  const key = own(RANK, id)?.unlocks;
   return key ? t(key) : fallback;
 }
 
@@ -70,6 +73,6 @@ const XP_KEY: Record<string, MessageKey> = {
 
 /** Label of an XP kind in the UI language; the core's fallback when the kind is unknown or missing. */
 export function xpLabel(kind: string | undefined, fallback: string): string {
-  const key = kind ? XP_KEY[kind] : undefined;
+  const key = own(XP_KEY, kind);
   return key ? t(key) : fallback;
 }

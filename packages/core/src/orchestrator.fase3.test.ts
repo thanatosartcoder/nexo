@@ -201,7 +201,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'tres-pasos' });
     await until(() => wf(orch, t.id)?.status === 'paused');
     await orch.idle();
-    expect(notices(events).some((m) => /flow at 84 % of its budget/.test(m))).toBe(true);
+    expect(notices(events).some((m) => /flow at 84% of its budget/.test(m))).toBe(true);
     // The step that crossed the line finished; resume goes to the next one.
     expect(wf(orch, t.id)).toMatchObject({ step: 2, note: expect.stringMatching(/^Flow budget exhausted/), noteMsg: { code: 'flow.budgetExhausted', params: { step: 0 } } });
 

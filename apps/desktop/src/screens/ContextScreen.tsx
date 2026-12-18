@@ -114,7 +114,7 @@ function ImportDocsModal({ onClose }: { onClose: () => void }) {
                     <input type="checkbox" checked={checked} onChange={() => toggle(c.path)} className="h-4 w-4 accent-[var(--color-cta)]" />
                     <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-text">{c.path}</span>
                     <span className="shrink-0 font-mono text-[11px] text-text-muted">
-                      {t('context.memory.sections', { n: c.sections, kb: c.sizeKb })}
+                      {t('context.memory.sections', { n: c.sections, kb: fmt.number(c.sizeKb) })}
                     </span>
                     {c.imported && <span className="label-mono shrink-0 !text-gemini">{t('context.memory.imported')}</span>}
                   </label>

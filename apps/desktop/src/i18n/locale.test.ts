@@ -62,7 +62,7 @@ describe('t and describeMsg', () => {
     const sw = msg('quota.noProvider', nestMsg('reason', msg('quota.switch.sessionAt', { model: 'Opus', pct: 96 })));
     expect(describeMsg(sw, 'x')).toBe('Opus al 96 % de la sesión. No hay otro proveedor con cuota disponible.');
     await setLocale('en', { persist: false });
-    expect(describeMsg(m, 'x')).toBe('No quota: reached its weekly budget for automatic work (80 %)');
+    expect(describeMsg(m, 'x')).toBe('No quota: reached its weekly budget for automatic work (80%)');
   });
   it('keeps outer and nested params apart', () => {
     const inner = msg('quota.reason.autoBudget', { cap: 12000 });

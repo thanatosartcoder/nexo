@@ -37,7 +37,7 @@ describe('command allowlist (ADR-0008)', () => {
     expect(commandVerdict('rm -rf src', A, WT).reasonMsg).toEqual({
       code: 'permission.notAllowed',
       params: { command: 'rm -rf src' },
-      message: 'command is not in the allowed list (Settings · Commands): rm -rf src',
+      message: 'command is not in the allowed list (Settings · Allowed commands): rm -rf src',
     });
     expect(commandVerdict('ls ../x', A, WT).reasonMsg?.code).toBe('permission.pathOutside');
     expect(commandVerdict('curl https://x.y', A, WT).allow).toBe(false);

@@ -5,6 +5,7 @@ import type { AssignmentTable, ModelPrice, ModelRef, NotificationPrefs, Provider
 import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
 import { routingRowLabel } from '../state/routingRows';
+import { themeText } from '../state/themeLabel';
 import { askNotificationPermission, notificationPermission } from '../state/notifications';
 import { playSound } from '../state/sounds';
 import { describeMsg, useT, setLocale, useLocale } from '../i18n';
@@ -301,8 +302,8 @@ export function SettingsScreen() {
                     )}
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-text">{t(`settings.theme.${th.id}.name`)}</p>
-                    <p className="text-xs text-text-muted">{t(`settings.theme.${th.id}.subtitle`)}</p>
+                    <p className="text-sm font-medium text-text">{themeText(th, 'name', t)}</p>
+                    <p className="text-xs text-text-muted">{themeText(th, 'subtitle', t)}</p>
                   </div>
                 </button>
               );
@@ -470,9 +471,10 @@ export function SettingsScreen() {
         >
           {[...new Set(models.map((m) => m.provider))].map((p) => {
             const cap = settings.autoBudgetPct?.[p] ?? 100;
+            const product = p === 'claude' ? 'Claude' : p === 'gemini' ? 'Gemini' : 'OpenCode';
             return (
               <label key={p} className="flex min-h-11 items-center justify-between gap-4">
-                <span className="text-sm text-text">{p === 'claude' ? 'Claude' : p === 'gemini' ? 'Gemini' : 'OpenCode'}</span>
+                <span className="text-sm text-text">{product}</span>
                 <span className="flex items-center gap-3">
                   <input
                     type="range"
@@ -480,7 +482,7 @@ export function SettingsScreen() {
                     max={100}
                     step={5}
                     value={cap}
-                    aria-label={t('settings.autoBudget.aria', { provider: p })}
+                    aria-label={t('settings.autoBudget.aria', { provider: product })}
                     onChange={(e) => send({ c: 'settings.update', patch: { autoBudgetPct: { ...settings.autoBudgetPct, [p]: Number(e.target.value) } } })}
                     className="w-48 accent-[var(--color-cta)]"
                   />

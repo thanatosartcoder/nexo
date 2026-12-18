@@ -107,7 +107,7 @@ export const AGENT = {
   stepNotes: {
     addedAfterFinish: 'Step added after the flow finished: continue on top of the work already done.',
     resumed: (budgetBoost: boolean): string =>
-      `${budgetBoost ? 'Resumed with 50 % more budget.' : 'Resumed after a pause.'} Continue where it left off.`,
+      `${budgetBoost ? 'Resumed with 50% more budget.' : 'Resumed after a pause.'} Continue where it left off.`,
     approvalNote: (note: string): string => `Approval note: ${note}`,
     changesRequested: (note: string): string => `Changes requested at approval: ${note}`,
     retry: (label: string, attempt: number, max: number, reason: string): string =>
