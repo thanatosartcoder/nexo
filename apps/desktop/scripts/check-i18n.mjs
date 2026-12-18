@@ -53,6 +53,7 @@ export const MIGRATED = [
   'screens/AchievementsScreen.tsx',
   'state/gameLabels.ts',
   'screens/ContextScreen.tsx',
+  'screens/SettingsScreen.tsx',
   'components/PromptsTab.tsx',
   'components/RulesTab.tsx',
   'components/LibraryParts.tsx',

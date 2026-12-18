@@ -6,7 +6,7 @@ import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
 import { askNotificationPermission, notificationPermission } from '../state/notifications';
 import { playSound } from '../state/sounds';
-import { useT, setLocale, useLocale } from '../i18n';
+import { describeMsg, useT, setLocale, useLocale } from '../i18n';
 import { useHub } from '../state/store';
 import { Glass, Pill, ProviderBadge, ProviderIcon, Toggle, cx } from '../components/primitives';
 
@@ -33,6 +33,7 @@ function ModelSelect({
   label: string;
   onChange: (id: string) => void;
 }) {
+  const t = useT();
   const known = models.some((m) => m.model === value);
   return (
     <select
@@ -41,7 +42,7 @@ function ModelSelect({
       onChange={(e) => onChange(e.target.value)}
       className="h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm text-text focus:border-line-strong focus:outline-none"
     >
-      {!known && <option value={value}>{value} (no instalado)</option>}
+      {!known && <option value={value}>{t('settings.routing.notInstalled', { model: value })}</option>}
       {models.map((m) => (
         <option key={m.model} value={m.model}>
           {m.label}
@@ -53,6 +54,7 @@ function ModelSelect({
 
 
 function PriceRow({ model, price }: { model: ModelRef; price?: ModelPrice }) {
+  const t = useT();
   const send = useHub((s) => s.send);
   const [input, setInput] = useState(price?.inputPerMtok?.toString() ?? '');
   const [output, setOutput] = useState(price?.outputPerMtok?.toString() ?? '');
@@ -87,8 +89,8 @@ function PriceRow({ model, price }: { model: ModelRef; price?: ModelPrice }) {
           {model.label}
         </span>
       </td>
-      <td className="py-2 pr-4">{field(input, setInput, `${model.label}: precio de entrada`)}</td>
-      <td className="py-2">{field(output, setOutput, `${model.label}: precio de salida`)}</td>
+      <td className="py-2 pr-4">{field(input, setInput, t('settings.prices.inputAria', { model: model.label }))}</td>
+      <td className="py-2">{field(output, setOutput, t('settings.prices.outputAria', { model: model.label }))}</td>
     </tr>
   );
 }
@@ -97,6 +99,7 @@ const EMPTY_STRINGS: string[] = [];
 
 /** Which OpenCode models Hub IA offers (ADR-0014): OpenCode can reach dozens, most of them paid by API. */
 function OpenCodeSection() {
+  const t = useT();
   const catalog = useHub((s) => s.opencodeCatalog);
   const chosen = useHub((s) => s.settings?.opencodeModels ?? EMPTY_STRINGS);
   const send = useHub((s) => s.send);
@@ -112,17 +115,17 @@ function OpenCodeSection() {
 
   return (
     <Section
-      title="Modelos de OpenCode"
-      hint="Los proveedores en los que iniciaste sesión con `opencode providers login`. Los que marques aparecen al asignar tareas, en los flujos y en la Arena; el router automático no los usa. Los modelos gratis pueden usar tu código para entrenar."
+      title={t('settings.opencode.title')}
+      hint={t('settings.opencode.hint')}
     >
       {catalog.length === 0 ? (
-        <p className="text-sm text-text-muted">OpenCode no está instalado o no tiene proveedores configurados.</p>
+        <p className="text-sm text-text-muted">{t('settings.opencode.empty')}</p>
       ) : (
         <>
           <input
             type="search"
-            aria-label="Filtrar modelos de OpenCode"
-            placeholder={`Filtrar ${catalog.length} modelos…`}
+            aria-label={t('settings.opencode.filterAria')}
+            placeholder={t('settings.opencode.filterPlaceholder', { n: catalog.length })}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             className="mb-3 h-10 w-full rounded-full border border-line bg-transparent px-4 text-sm text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
@@ -143,6 +146,7 @@ function OpenCodeSection() {
                         onClick={() => toggle(m.model)}
                         className={cx(
                           'h-9 rounded-full border px-3 text-[12.5px] transition-colors',
+                          // i18n-ignore: class names
                           on ? 'border-cta/60 bg-glass-hover text-text' : 'border-line text-text-muted hover:text-text',
                         )}
                       >
@@ -154,7 +158,7 @@ function OpenCodeSection() {
               </fieldset>
             ))}
           </div>
-          <p className="mt-3 text-xs text-text-muted">{chosen.length ? `${chosen.length} elegidos.` : 'Ninguno elegido: OpenCode no aparece en el resto de la app.'}</p>
+          <p className="mt-3 text-xs text-text-muted">{chosen.length ? t('settings.opencode.chosen', { n: chosen.length }) : t('settings.opencode.noneChosen')}</p>
         </>
       )}
     </Section>
@@ -212,7 +216,7 @@ export function SettingsScreen() {
       try {
         await invoke('shortcut_set', { shortcut: clean });
       } catch (err) {
-        setShortcutErr(typeof err === 'string' ? err : err instanceof Error ? err.message : 'No se pudo aplicar el atajo.');
+        setShortcutErr(typeof err === 'string' ? err : err instanceof Error ? err.message : t('settings.tray.shortcut.applyFailed'));
         return;
       }
     }
@@ -223,8 +227,8 @@ export function SettingsScreen() {
     return (
       <div className="grid flex-1 place-items-center">
         <Glass className="max-w-md p-8 text-center">
-          <p className="label-mono">Ajustes</p>
-          <p className="mt-3 text-sm text-text-2">Los ajustes están disponibles con el orquestador real (`pnpm core`).</p>
+          <p className="label-mono">{t('settings.title')}</p>
+          <p className="mt-3 text-sm text-text-2">{t('settings.unavailable')}</p>
         </Glass>
       </div>
     );
@@ -238,7 +242,7 @@ export function SettingsScreen() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl space-y-4 pb-8">
-        <h1 className="px-1 text-3xl font-light tracking-tight text-text">Ajustes</h1>
+        <h1 className="px-1 text-3xl font-light tracking-tight text-text">{t('settings.title')}</h1>
 
         <Section
           title="Idioma / Language" // i18n-ignore: bilingual on purpose so it can be found in either language
@@ -267,26 +271,27 @@ export function SettingsScreen() {
         </Section>
 
         <Section
-          title="Gradiente de fondo"
-          hint="Cambia la atmósfera oscura del fondo, los paneles de vidrio y el suelo de la ciudad 3D manteniendo contraste AA."
+          title={t('settings.theme.title')}
+          hint={t('settings.theme.hint')}
         >
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {THEME_LIST.map((t) => {
-              const active = t.id === theme;
+            {THEME_LIST.map((th) => {
+              const active = th.id === theme;
               return (
                 <button
-                  key={t.id}
+                  key={th.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setTheme(t.id)}
+                  onClick={() => setTheme(th.id)}
                   className={cx(
                     'flex flex-col gap-2 rounded-[14px] border p-2.5 text-left transition-all',
+                    // i18n-ignore: class names
                     active ? 'border-cta/70 bg-glass-hover ring-1 ring-cta/30' : 'border-line hover:border-line-strong hover:bg-glass',
                   )}
                 >
                   <div
                     className="relative h-14 w-full rounded-[10px] border border-white/10 shadow-inner"
-                    style={{ background: themeGradientCss(t) }}
+                    style={{ background: themeGradientCss(th) }}
                   >
                     {active && (
                       <span className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-cta text-cta-text">
@@ -295,8 +300,8 @@ export function SettingsScreen() {
                     )}
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-text">{t.name}</p>
-                    <p className="text-xs text-text-muted">{t.subtitle}</p>
+                    <p className="text-sm font-medium text-text">{t(`settings.theme.${th.id}.name`)}</p>
+                    <p className="text-xs text-text-muted">{t(`settings.theme.${th.id}.subtitle`)}</p>
                   </div>
                 </button>
               );
@@ -304,7 +309,7 @@ export function SettingsScreen() {
           </div>
           <div className="mt-4 border-t border-line pt-3">
             <Toggle
-              label="Modo ahorro de GPU en la ciudad 3D (desactiva N8AO y pausa el render en reposo)"
+              label={t('settings.theme.lowGpu')}
               checked={!!settings.lowGpu}
               onChange={(v) => send({ c: 'settings.update', patch: { lowGpu: v } })}
             />
@@ -314,55 +319,59 @@ export function SettingsScreen() {
         <WorkspaceProfilesSection />
 
         <Section
-          title="CLIs instalados y sesión"
-          hint="Nexo siempre invoca los binarios oficiales instalados en tu sistema y nunca toca sus tokens OAuth."
+          title={t('settings.tools.title')}
+          hint={t('settings.tools.hint')}
         >
           <div className="mb-3 flex flex-wrap justify-end gap-2">
             <Pill className="h-9 text-xs" onClick={() => openDoctor('onboarding')}>
               <Compass size={13} />
-              Guía de inicio
+              {t('settings.tools.onboarding')}
             </Pill>
             <Pill variant="cta" className="h-9 text-xs" onClick={() => openDoctor('doctor')}>
               <Stethoscope size={13} />
-              Ejecutar Doctor
+              {t('settings.tools.doctor')}
             </Pill>
             <Pill className="h-9 text-xs" onClick={() => send({ c: 'cli.refresh' })}>
               <RefreshCw size={13} />
-              Comprobar de nuevo
+              {t('settings.tools.refresh')}
             </Pill>
           </div>
           {cliTools.length === 0 ? (
-            <p className="text-sm text-text-muted">Pulsa «Comprobar de nuevo» para verificar los CLIs instalados en tu PATH.</p>
+            <p className="text-sm text-text-muted">{t('settings.tools.empty')}</p>
           ) : (
             <ul className="divide-y divide-line">
-              {cliTools.map((t) => {
-                const statusColor = !t.installed ? 'bg-text-muted/40' : t.authenticated === false ? 'bg-warning' : 'bg-gemini';
-                const statusLabel = !t.installed ? 'No instalado' : t.authenticated === false ? 'Sin sesión' : 'Listo';
+              {cliTools.map((tool) => {
+                const statusColor = !tool.installed ? 'bg-text-muted/40' : tool.authenticated === false ? 'bg-warning' : 'bg-gemini';
+                const statusLabel = !tool.installed
+                  ? t('settings.tools.notInstalled')
+                  : tool.authenticated === false
+                    ? t('settings.tools.noSession')
+                    : t('settings.tools.ready');
                 return (
-                  <li key={t.id} className="flex items-center justify-between gap-4 py-2.5">
+                  <li key={tool.id} className="flex items-center justify-between gap-4 py-2.5">
                     <div className="min-w-0">
                       <p className="flex items-center gap-2 text-sm text-text">
-                        {t.id === 'claude-code' ? (
+                        {tool.id === 'claude-code' ? (
                           <ProviderIcon provider="claude" size={16} />
-                        ) : t.id === 'antigravity' ? (
+                        ) : tool.id === 'antigravity' ? (
                           <ProviderIcon provider="gemini" size={16} />
-                        ) : t.id === 'opencode' ? (
+                        ) : tool.id === 'opencode' ? (
                           <ProviderIcon provider="opencode" size={16} />
                         ) : (
                           <span className={cx('h-2 w-2 shrink-0 rounded-full', statusColor)} />
                         )}
-                        <span className="font-medium">{t.label}</span>
-                        <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] text-text-muted">{t.bin}</code>
-                        {t.version && <span className="font-mono text-[11px] text-text-muted">v{t.version}</span>}
+                        <span className="font-medium">{tool.label}</span>
+                        <code className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] text-text-muted">{tool.bin}</code>
+                        {tool.version && <span className="font-mono text-[11px] text-text-muted">v{tool.version}</span>}
                       </p>
-                      {t.note && <p className="mt-0.5 pl-4 text-xs text-text-muted">{t.note}</p>}
+                      {tool.note && <p className="mt-0.5 pl-4 text-xs text-text-muted">{describeMsg(tool.noteMsg, tool.note)}</p>}
                     </div>
                     <span
                       className={cx(
                         'shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[11px]',
-                        !t.installed
+                        !tool.installed
                           ? 'border-line text-text-muted'
-                          : t.authenticated === false
+                          : tool.authenticated === false
                             ? 'border-warning/40 text-warning'
                             : 'border-gemini/40 text-gemini',
                       )}
@@ -377,25 +386,27 @@ export function SettingsScreen() {
         </Section>
 
         <Section
-          title="Tabla de asignación"
-          hint="El router elige entre la fila del nivel de la tarea y el modelo por defecto, según la cuota que queda. Elegir un modelo a mano en una tarea siempre tiene prioridad."
+          title={t('settings.routing.title')}
+          hint={t('settings.routing.hint')}
         >
           <table className="w-full text-left">
             <thead>
               <tr className="label-mono">
-                <th className="pb-2 pr-4 font-normal">Nivel</th>
-                <th className="pb-2 pr-4 font-normal">Tipo de tarea</th>
+                <th className="pb-2 pr-4 font-normal">{t('settings.routing.level')}</th>
+                <th className="pb-2 pr-4 font-normal">{t('settings.routing.taskType')}</th>
+                {/* i18n-ignore: product name */}
                 <th className="pb-2 pr-4 font-normal">Claude</th>
+                {/* i18n-ignore: product name */}
                 <th className="pb-2 font-normal">Gemini 4</th>
               </tr>
             </thead>
             <tbody>
               <tr className="border-t border-line">
-                <td className="py-2 pr-4 font-mono text-sm text-text">Defecto</td>
-                <td className="py-2 pr-4 text-sm text-text-2">Toda tarea sin asignación manual</td>
+                <td className="py-2 pr-4 font-mono text-sm text-text">{t('settings.routing.default')}</td>
+                <td className="py-2 pr-4 text-sm text-text-2">{t('settings.routing.defaultTask')}</td>
                 <td className="py-2 pr-4">
                   <ModelSelect
-                    label="Respaldo de Claude por defecto"
+                    label={t('settings.routing.defaultClaudeAria')}
                     value={settings.table.defaultClaude}
                     models={byProvider('claude')}
                     onChange={(m) => setTable({ ...settings.table, defaultClaude: m })}
@@ -403,7 +414,7 @@ export function SettingsScreen() {
                 </td>
                 <td className="py-2">
                   <ModelSelect
-                    label="Modelo por defecto"
+                    label={t('settings.routing.defaultModelAria')}
                     value={settings.table.defaultModel}
                     models={models}
                     onChange={(m) => setTable({ ...settings.table, defaultModel: m })}
@@ -415,35 +426,35 @@ export function SettingsScreen() {
                   <td className="py-2 pr-4 font-mono text-sm text-text">{r.levels.join('–')}</td>
                   <td className="py-2 pr-4 text-sm text-text-2">{r.label}</td>
                   <td className="py-2 pr-4">
-                    <ModelSelect label={`Claude para nivel ${r.levels.join('–')}`} value={r.claude} models={byProvider('claude')} onChange={(m) => setRow(i, 'claude', m)} />
+                    <ModelSelect label={t('settings.routing.claudeAria', { levels: r.levels.join('–') })} value={r.claude} models={byProvider('claude')} onChange={(m) => setRow(i, 'claude', m)} />
                   </td>
                   <td className="py-2">
-                    <ModelSelect label={`Gemini para nivel ${r.levels.join('–')}`} value={r.gemini} models={byProvider('gemini')} onChange={(m) => setRow(i, 'gemini', m)} />
+                    <ModelSelect label={t('settings.routing.geminiAria', { levels: r.levels.join('–') })} value={r.gemini} models={byProvider('gemini')} onChange={(m) => setRow(i, 'gemini', m)} />
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
           <p className="mt-3 text-xs text-text-muted">
-            Nivel 3 usa Neon: «Gemini 4 Argon» no existe como modelo en Antigravity, solo como orquestador.
+            {t('settings.routing.neonNote')}
           </p>
         </Section>
 
-        <Section title="Cambio de suscripción" hint="Cuando un proveedor llega al umbral de la sesión de 5 h, la tarea pasa a otro con su contexto.">
+        <Section title={t('settings.switching.title')} hint={t('settings.switching.hint')}>
           <Toggle
-            label="Avisar antes de cambiar (6 s para decidir)"
+            label={t('settings.switching.warn')}
             checked={settings.warnBeforeSwitch}
             onChange={(v) => send({ c: 'settings.update', patch: { warnBeforeSwitch: v } })}
           />
           <label className="mt-2 flex min-h-11 items-center justify-between gap-4">
-            <span className="text-sm text-text">Cambiar al llegar a</span>
+            <span className="text-sm text-text">{t('settings.switching.switchAt')}</span>
             <span className="flex items-center gap-3">
               <input
                 type="range"
                 min={70}
                 max={99}
                 value={settings.switchAtPct}
-                aria-label="Umbral de cambio de proveedor"
+                aria-label={t('settings.switching.thresholdAria')}
                 onChange={(e) => send({ c: 'settings.update', patch: { switchAtPct: Number(e.target.value) } })}
                 className="w-48 accent-[var(--color-cta)]"
               />
@@ -453,8 +464,8 @@ export function SettingsScreen() {
         </Section>
 
         <Section
-          title="Presupuesto para trabajo automático"
-          hint="Tope del uso semanal que pueden alcanzar los flujos que arrancan solos (por nivel, horario o pull request). Al llegar, esperan al reinicio semanal. Lo que lances tú no se frena."
+          title={t('settings.autoBudget.title')}
+          hint={t('settings.autoBudget.hint')}
         >
           {[...new Set(models.map((m) => m.provider))].map((p) => {
             const cap = settings.autoBudgetPct?.[p] ?? 100;
@@ -468,25 +479,25 @@ export function SettingsScreen() {
                     max={100}
                     step={5}
                     value={cap}
-                    aria-label={`Presupuesto automático de ${p}`}
+                    aria-label={t('settings.autoBudget.aria', { provider: p })}
                     onChange={(e) => send({ c: 'settings.update', patch: { autoBudgetPct: { ...settings.autoBudgetPct, [p]: Number(e.target.value) } } })}
                     className="w-48 accent-[var(--color-cta)]"
                   />
-                  <span className="w-24 text-right font-mono text-sm text-text">{cap >= 100 ? 'sin tope' : `${cap} % sem`}</span>
+                  <span className="w-24 text-right font-mono text-sm text-text">{cap >= 100 ? t('settings.autoBudget.noCap') : t('settings.autoBudget.perWeek', { cap })}</span>
                 </span>
               </label>
             );
           })}
         </Section>
 
-        <Section title="Clasificador" hint="Un modelo barato (Claude Haiku y, si no, Gemini Hydrogen) afina el nivel de cada tarea nueva. Sin él se usan solo heurísticas.">
+        <Section title={t('settings.classifier.title')} hint={t('settings.classifier.hint')}>
           <Toggle
-            label="Clasificar con un modelo barato"
+            label={t('settings.classifier.toggle')}
             checked={settings.llmClassifier}
             onChange={(v) => send({ c: 'settings.update', patch: { llmClassifier: v } })}
           />
           <label className="mt-2 block">
-            <span className="text-sm text-text">Módulos críticos</span>
+            <span className="text-sm text-text">{t('settings.classifier.critical')}</span>
             <input
               value={critical}
               onChange={(e) => setCritical(e.target.value)}
@@ -498,26 +509,26 @@ export function SettingsScreen() {
               }
               className="mt-1.5 h-10 w-full rounded-xl border border-line bg-surface px-3 font-mono text-sm text-text focus:border-line-strong focus:outline-none"
             />
-            <span className="mt-1 block text-xs text-text-muted">Separados por comas. Una tarea que los menciona sube un nivel.</span>
+            <span className="mt-1 block text-xs text-text-muted">{t('settings.classifier.criticalHint')}</span>
           </label>
         </Section>
 
         <Section
-          title="Grafo de código"
-          hint="Nexo indexa los archivos del proyecto y da a los agentes los archivos clave del edificio de cada tarea. Aquí ves si eso reduce la exploración."
+          title={t('settings.codeGraph.title')}
+          hint={t('settings.codeGraph.hint')}
         >
-          <Suspense fallback={<p className="text-sm text-text-muted">Cargando…</p>}>
+          <Suspense fallback={<p className="text-sm text-text-muted">{t('settings.codeGraph.loading')}</p>}>
             <CodeGraphCard />
           </Suspense>
         </Section>
 
-        <Section title="Precios equivalentes" hint="USD por millón de tokens. Las suscripciones no cobran por token: solo sirven para comparar modelos en «costo equivalente».">
+        <Section title={t('settings.prices.title')} hint={t('settings.prices.hint')}>
           <table className="text-left">
             <thead>
               <tr className="label-mono">
-                <th className="pb-2 pr-4 font-normal">Modelo</th>
-                <th className="pb-2 pr-4 font-normal">Entrada</th>
-                <th className="pb-2 font-normal">Salida</th>
+                <th className="pb-2 pr-4 font-normal">{t('settings.prices.model')}</th>
+                <th className="pb-2 pr-4 font-normal">{t('settings.prices.input')}</th>
+                <th className="pb-2 font-normal">{t('settings.prices.output')}</th>
               </tr>
             </thead>
             <tbody>
@@ -526,16 +537,16 @@ export function SettingsScreen() {
               ))}
             </tbody>
           </table>
-          <p className="mt-3 text-xs text-text-muted">Claude Code informa su propio costo; estos precios se usan solo si el CLI no lo hace.</p>
+          <p className="mt-3 text-xs text-text-muted">{t('settings.prices.note')}</p>
         </Section>
 
         <OpenCodeSection />
 
         <Section
-          title="Código y git"
-          hint="Editor para abrir worktrees y comando de tests del proyecto (se ejecuta en el worktree tras los pasos Tester o cuando el flujo activa «Ejecutar tests»)."
+          title={t('settings.git.title')}
+          hint={t('settings.git.hint')}
         >
-          <p className="label-mono mb-2">Editor preferido</p>
+          <p className="label-mono mb-2">{t('settings.git.editor')}</p>
           <div className="flex flex-wrap items-center gap-2">
             {(['', 'code', 'cursor', 'zed', 'phpstorm'] as const).map((preset) => {
               const active = (settings.editor ?? '') === preset;
@@ -550,17 +561,18 @@ export function SettingsScreen() {
                   }}
                   className={cx(
                     'h-9 rounded-full border px-3 text-[12.5px] transition-colors',
+                    // i18n-ignore: class names
                     active ? 'border-cta/60 bg-glass-hover text-text' : 'border-line text-text-muted hover:text-text',
                   )}
                 >
-                  {preset || 'Automático'}
+                  {preset || t('settings.git.auto')}
                 </button>
               );
             })}
             <input
-              aria-label="Comando del editor"
+              aria-label={t('settings.git.editorAria')}
               value={editor}
-              placeholder="Ej.: code, cursor, zed…"
+              placeholder={t('settings.git.editorPlaceholder')}
               onChange={(e) => setEditor(e.target.value)}
               onBlur={() => send({ c: 'settings.update', patch: { editor: editor.trim() || undefined } })}
               className="h-9 min-w-[180px] flex-1 rounded-full border border-line bg-surface px-3 font-mono text-[12.5px] text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
@@ -568,12 +580,12 @@ export function SettingsScreen() {
           </div>
 
           <div className="mt-4 border-t border-line pt-4">
-            <p className="label-mono mb-2">Comando de tests del proyecto (semáforo)</p>
+            <p className="label-mono mb-2">{t('settings.git.testCmd')}</p>
             <div className="flex flex-wrap items-center gap-2">
               <input
-                aria-label="Comando de tests del proyecto"
+                aria-label={t('settings.git.testCmdAria')}
                 value={testCmd}
-                placeholder="Ej.: pnpm test, vendor/bin/phpunit, node --test"
+                placeholder={t('settings.git.testCmdPlaceholder')}
                 onChange={(e) => setTestCmd(e.target.value)}
                 onBlur={() => send({ c: 'settings.update', patch: { testCommand: testCmd.trim() || undefined } })}
                 className="h-10 min-w-[240px] flex-1 rounded-full border border-line bg-surface px-4 font-mono text-[12.5px] text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
@@ -587,41 +599,41 @@ export function SettingsScreen() {
                   }}
                   className="h-10 rounded-full border border-cta/50 bg-glass-hover px-3.5 font-mono text-[12px] text-text transition-colors hover:border-cta"
                 >
-                  Usar detectado: {detectedTestCommand}
+                  {t('settings.git.useDetected', { command: detectedTestCommand })}
                 </button>
               )}
             </div>
             <p className="mt-1.5 text-xs text-text-muted">
-              Máximo 5 min por ejecución. Por seguridad nunca se ejecuta un comando sin que tú lo confirmes aquí. Vacío = desactivado.
+              {t('settings.git.testCmdHint')}
             </p>
           </div>
         </Section>
 
         <Section
-          title="Notificaciones y barra de menús"
-          hint="Las notificaciones del sistema solo aparecen cuando la ventana no está activa. El permiso lo concedes tú en el sistema."
+          title={t('settings.tray.title')}
+          hint={t('settings.tray.hint')}
         >
           <div className="mb-3 flex items-center justify-between gap-3 rounded-[14px] border border-line px-3.5 py-2.5 text-[13px]">
             <span className="text-text-2">
-              Permiso del sistema:{' '}
+              {t('settings.tray.permission')}{' '}
               <strong className={cx('font-medium', notifPerm === 'granted' ? 'text-gemini' : notifPerm === 'denied' ? 'text-danger' : 'text-warning')}>
-                {notifPerm === 'granted' ? 'activo' : notifPerm === 'denied' ? 'denegado en el sistema' : notifPerm === 'unsupported' ? 'no disponible' : 'pendiente'}
+                {t(`settings.tray.perm.${notifPerm}`)}
               </strong>
             </span>
             {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
               <Pill className="h-9 text-[12.5px]" onClick={() => void askNotificationPermission().then(setNotifPerm)}>
-                Pedir permiso
+                {t('settings.tray.askPermission')}
               </Pill>
             )}
           </div>
           {(
             [
-              ['workflowFinished', 'Flujo terminado'],
-              ['approvalPending', 'Aprobación humana pendiente'],
-              ['quotaExhausted', 'Cuota agotada'],
-              ['quotaRecovered', 'Cuota recuperada cuando hay trabajo esperando'],
-              ['testsFailed', 'Tests del proyecto en rojo'],
-              ['prOrCi', 'Pull request o fallo de CI detectado'],
+              ['workflowFinished', t('settings.tray.notif.workflowFinished')],
+              ['approvalPending', t('settings.tray.notif.approvalPending')],
+              ['quotaExhausted', t('settings.tray.notif.quotaExhausted')],
+              ['quotaRecovered', t('settings.tray.notif.quotaRecovered')],
+              ['testsFailed', t('settings.tray.notif.testsFailed')],
+              ['prOrCi', t('settings.tray.notif.prOrCi')],
             ] as [keyof NotificationPrefs, string][]
           ).map(([key, label]) => (
             <Toggle
@@ -640,7 +652,7 @@ export function SettingsScreen() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <Toggle
-                  label="Sonidos sutiles en eventos clave (flujo terminado, aprobación, permiso)"
+                  label={t('settings.tray.sounds')}
                   checked={settings.notifications?.sounds !== false}
                   onChange={(v) =>
                     send({
@@ -652,11 +664,11 @@ export function SettingsScreen() {
               </div>
               <Pill className="h-8 text-xs" onClick={() => playSound('workflowFinished', { force: true })}>
                 <Volume2 size={13} />
-                Probar sonido
+                {t('settings.tray.testSound')}
               </Pill>
             </div>
             <Toggle
-              label="Al cerrar la ventana, dejar Nexo en la barra de menús"
+              label={t('settings.tray.minimizeToTray')}
               checked={!!settings.minimizeToTray}
               onChange={(v) => send({ c: 'settings.update', patch: { minimizeToTray: v } })}
             />
@@ -667,25 +679,25 @@ export function SettingsScreen() {
               <div>
                 <p className="flex items-center gap-2 text-sm font-medium text-text">
                   <Keyboard size={14} className="text-cta" />
-                  Atajo global de captura rápida
+                  {t('settings.tray.shortcut.title')}
                 </p>
                 <p className="mt-0.5 text-xs text-text-muted">
-                  Abre la mini-ventana flotante desde cualquier aplicación para crear una tarea al instante.
+                  {t('settings.tray.shortcut.hint')}
                 </p>
               </div>
               {inTauri() && (
                 <Pill className="h-8 text-xs" onClick={() => void invoke('quick_capture_open').catch(() => undefined)}>
-                  Abrir captura rápida
+                  {t('settings.tray.shortcut.open')}
                 </Pill>
               )}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {(
                 [
-                  ['CommandOrControl+Alt+N', '⌘⌥N (defecto)'],
+                  ['CommandOrControl+Alt+N', t('settings.tray.shortcut.defaultOption')],
                   ['Alt+Shift+N', '⌥⇧N'],
                   ['CommandOrControl+Shift+Space', '⌘⇧Space'],
-                  ['', 'Desactivado'],
+                  ['', t('settings.tray.shortcut.off')],
                 ] as const
               ).map(([value, label]) => {
                 const active = shortcutDraft === value;
@@ -697,6 +709,7 @@ export function SettingsScreen() {
                     onClick={() => void applyShortcut(value)}
                     className={cx(
                       'h-8 rounded-full border px-3 font-mono text-[11.5px] transition-colors',
+                      // i18n-ignore: class names
                       active ? 'border-cta/60 bg-glass-hover text-text' : 'border-line text-text-muted hover:text-text',
                     )}
                   >
@@ -705,9 +718,9 @@ export function SettingsScreen() {
                 );
               })}
               <input
-                aria-label="Atajo global personalizado"
+                aria-label={t('settings.tray.shortcut.aria')}
                 value={shortcutDraft}
-                placeholder="Ej.: CommandOrControl+Alt+N"
+                placeholder={t('settings.tray.shortcut.placeholder')}
                 onChange={(e) => setShortcutDraft(e.target.value)}
                 onBlur={() => void applyShortcut(shortcutDraft)}
                 onKeyDown={(e) => {
@@ -724,11 +737,11 @@ export function SettingsScreen() {
         </Section>
 
         <Section
-          title="Comandos permitidos"
-          hint="Lo que los agentes pueden ejecutar en la terminal, siempre dentro del worktree de la tarea. Un comando por línea; se compara palabra por palabra desde el inicio. Encadenar (&&, ;, |), redirigir o salir del worktree siempre se niega."
+          title={t('settings.commands.title')}
+          hint={t('settings.commands.hint')}
         >
           <textarea
-            aria-label="Comandos permitidos, uno por línea"
+            aria-label={t('settings.commands.aria')}
             rows={10}
             spellCheck={false}
             value={commands}
@@ -740,25 +753,25 @@ export function SettingsScreen() {
             className="glass w-full rounded-[14px] p-4 font-mono text-[12.5px] leading-relaxed text-text-2 focus:outline-none"
           />
           <div className="mt-2 flex items-center justify-between gap-3">
-            <p className="text-xs text-text-muted">Se guarda al salir del campo. Vacío = ningún comando.</p>
+            <p className="text-xs text-text-muted">{t('settings.commands.saveHint')}</p>
             <Toggle
-              label="Presupuesto por ejecución fuera de flujos"
+              label={t('settings.commands.runBudget')}
               checked={(settings.runBudgetTokens ?? 0) > 0}
               onChange={(v) => send({ c: 'settings.update', patch: { runBudgetTokens: v ? 300_000 : 0 } })}
             />
           </div>
           {(settings.runBudgetTokens ?? 0) > 0 && (
-            <p className="mt-1 text-right text-xs text-text-muted">Cada ejecución suelta se detiene a los {Math.round((settings.runBudgetTokens ?? 0) / 1000)}k tokens (aviso al 80 %).</p>
+            <p className="mt-1 text-right text-xs text-text-muted">{t('settings.commands.runBudgetNote', { k: Math.round((settings.runBudgetTokens ?? 0) / 1000) })}</p>
           )}
         </Section>
 
         <Section
-          title="Integraciones · Importar tickets"
-          hint="Pega una URL de GitHub Issues (o #42) directamente en Nueva tarea — funciona con tu gh local sin configurar nada. Para Jira o Linear, guarda tus credenciales localmente aquí (solo en ~/.hub-ia, nunca en el repositorio)."
+          title={t('settings.tickets.title')}
+          hint={t('settings.tickets.hint')}
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="label-mono">Jira · Dominio</span>
+              <span className="label-mono">{t('settings.tickets.jiraDomain')}</span>
               <input
                 value={jiraBaseUrl}
                 onChange={(e) => setJiraBaseUrl(e.target.value)}
@@ -773,12 +786,12 @@ export function SettingsScreen() {
                     },
                   })
                 }
-                placeholder="tu-empresa.atlassian.net"
+                placeholder={t('settings.tickets.jiraDomainPlaceholder')}
                 className="mt-1 h-10 w-full rounded-xl border border-line bg-surface px-3 font-mono text-xs text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
               />
             </label>
             <label className="block">
-              <span className="label-mono">Jira · Email</span>
+              <span className="label-mono">{t('settings.tickets.jiraEmail')}</span>
               <input
                 value={jiraEmail}
                 onChange={(e) => setJiraEmail(e.target.value)}
@@ -793,12 +806,12 @@ export function SettingsScreen() {
                     },
                   })
                 }
-                placeholder="tu@empresa.com"
+                placeholder={t('settings.tickets.jiraEmailPlaceholder')}
                 className="mt-1 h-10 w-full rounded-xl border border-line bg-surface px-3 font-mono text-xs text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
               />
             </label>
             <label className="block">
-              <span className="label-mono">Jira · API Token</span>
+              <span className="label-mono">{t('settings.tickets.jiraToken')}</span>
               <input
                 type="password"
                 value={jiraToken}
@@ -814,12 +827,13 @@ export function SettingsScreen() {
                     },
                   })
                 }
+                // i18n-ignore: credential format
                 placeholder="ATATT3x…"
                 className="mt-1 h-10 w-full rounded-xl border border-line bg-surface px-3 font-mono text-xs text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
               />
             </label>
             <label className="block">
-              <span className="label-mono">Linear · API Key</span>
+              <span className="label-mono">{t('settings.tickets.linearKey')}</span>
               <input
                 type="password"
                 value={linearKey}
@@ -835,12 +849,13 @@ export function SettingsScreen() {
                     },
                   })
                 }
+                // i18n-ignore: credential format
                 placeholder="lin_api_…"
                 className="mt-1 h-10 w-full rounded-xl border border-line bg-surface px-3 font-mono text-xs text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
               />
             </label>
           </div>
-          <p className="mt-2 text-xs text-text-muted">Se guarda al salir de cada campo.</p>
+          <p className="mt-2 text-xs text-text-muted">{t('settings.tickets.saveHint')}</p>
         </Section>
       </div>
     </div>
@@ -850,6 +865,7 @@ export function SettingsScreen() {
 const PROFILE_COLORS = ['#7DB38E', '#7B9BD1', '#D9895B', '#EBC77A', '#C38CEB', '#E0795A'];
 
 function WorkspaceProfilesSection() {
+  const t = useT();
   const profiles = useHub((s) => s.profiles);
   const repos = useHub((s) => s.repos);
   const send = useHub((s) => s.send);
@@ -898,8 +914,8 @@ function WorkspaceProfilesSection() {
 
   return (
     <Section
-      title="Perfiles de workspace"
-      hint="Agrupa repositorios relacionados (ej. Trabajo · Backend, Personal) para organizarlos en el selector superior y compartir comandos permitidos automáticamente."
+      title={t('settings.profiles.title')}
+      hint={t('settings.profiles.hint')}
     >
       <div className="space-y-2.5">
         {profiles.map((p) => (
@@ -909,12 +925,12 @@ function WorkspaceProfilesSection() {
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p.color ?? PROFILE_COLORS[0] }} />
                 <span>{p.name}</span>
                 <span className="font-mono text-[11px] font-normal text-text-muted">
-                  · {p.repos.length} {p.repos.length === 1 ? 'repo' : 'repos'}
+                  · {t('settings.profiles.repoCount', { n: p.repos.length })}
                 </span>
               </p>
               {p.allowedCommands && p.allowedCommands.length > 0 && (
                 <p className="mt-1 truncate font-mono text-[11px] text-text-muted">
-                  Comandos heredados: {p.allowedCommands.join(' · ')}
+                  {t('settings.profiles.inherited', { commands: p.allowedCommands.join(' · ') })}
                 </p>
               )}
             </div>
@@ -924,11 +940,11 @@ function WorkspaceProfilesSection() {
                 onClick={() => openEdit(p)}
                 className="h-8 rounded-full border border-line px-3 text-xs text-text-2 hover:bg-glass-hover hover:text-text"
               >
-                Editar
+                {t('common.edit')}
               </button>
               <button
                 type="button"
-                aria-label={`Borrar perfil ${p.name}`}
+                aria-label={t('settings.profiles.deleteAria', { name: p.name })}
                 onClick={() => send({ c: 'workspace.deleteProfile', profileId: p.id })}
                 className="grid h-8 w-8 place-items-center rounded-full border border-line text-text-muted hover:border-danger/50 hover:text-danger"
               >
@@ -945,7 +961,7 @@ function WorkspaceProfilesSection() {
                 autoFocus
                 value={editing.name}
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-                placeholder="Ej. Trabajo · Backend"
+                placeholder={t('settings.profiles.namePlaceholder')}
                 className="h-10 min-w-[200px] flex-1 rounded-xl border border-line bg-surface px-3 text-sm text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
               />
               <div className="flex items-center gap-1.5">
@@ -953,7 +969,7 @@ function WorkspaceProfilesSection() {
                   <button
                     key={c}
                     type="button"
-                    aria-label={`Color ${c}`}
+                    aria-label={t('settings.profiles.colorAria', { color: c })}
                     onClick={() => setEditing({ ...editing, color: c })}
                     className={cx('h-6 w-6 rounded-full transition-transform', editing.color === c && 'scale-110 ring-2 ring-cta')}
                     style={{ background: c }}
@@ -964,7 +980,7 @@ function WorkspaceProfilesSection() {
 
             {repos.length > 0 && (
               <div>
-                <p className="label-mono mb-1.5">Repositorios en este perfil</p>
+                <p className="label-mono mb-1.5">{t('settings.profiles.repos')}</p>
                 <div className="flex flex-wrap gap-2">
                   {repos.map((r) => {
                     const checked = editing.repos.includes(r.path);
@@ -981,6 +997,7 @@ function WorkspaceProfilesSection() {
                         }
                         className={cx(
                           'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs transition-colors',
+                          // i18n-ignore: class names
                           checked ? 'border-cta/60 bg-cta/15 text-text' : 'border-line text-text-2 hover:bg-glass-hover',
                         )}
                       >
@@ -993,12 +1010,13 @@ function WorkspaceProfilesSection() {
             )}
 
             <label className="block">
-              <span className="label-mono">Comandos permitidos compartidos (uno por línea)</span>
+              <span className="label-mono">{t('settings.profiles.sharedCommands')}</span>
               <textarea
                 rows={3}
                 spellCheck={false}
                 value={editing.commands}
                 onChange={(e) => setEditing({ ...editing, commands: e.target.value })}
+                // i18n-ignore: command examples
                 placeholder={'vendor/bin/pest\nphp artisan test\ncomposer stan'}
                 className="mt-1 w-full rounded-xl border border-line bg-surface p-3 font-mono text-xs text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
               />
@@ -1010,7 +1028,7 @@ function WorkspaceProfilesSection() {
                 onClick={() => setEditing(undefined)}
                 className="h-8 rounded-full border border-line px-3.5 text-xs text-text-2 hover:bg-glass-hover"
               >
-                Cancelar
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -1018,7 +1036,7 @@ function WorkspaceProfilesSection() {
                 onClick={save}
                 className="h-8 rounded-full bg-cta px-4 text-xs font-medium text-cta-text hover:opacity-90 disabled:opacity-40"
               >
-                Guardar perfil
+                {t('settings.profiles.save')}
               </button>
             </div>
           </div>
@@ -1028,7 +1046,7 @@ function WorkspaceProfilesSection() {
             onClick={openNew}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-xs font-medium text-text hover:bg-glass-hover"
           >
-            <Plus size={14} /> Nuevo perfil de workspace
+            <Plus size={14} /> {t('settings.profiles.newProfile')}
           </button>
         )}
       </div>
