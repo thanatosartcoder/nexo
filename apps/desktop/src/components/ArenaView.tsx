@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Crown, FileCode2, Loader2, Swords, X } from 'lucide-react';
 import type { ArenaEntryView, ArenaView as Arena, ModelRef } from '@hub/shared';
 import { useHub } from '../state/store';
-import { t as tNow, useT } from '../i18n';
+import { describeMsg, t as tNow, useT } from '../i18n';
 import { PatchLines } from './DiffView';
 import { Pill, ProviderBadge, cx } from './primitives';
 
@@ -167,7 +167,7 @@ function Column({ arena, entry, best }: { arena: Arena; entry: ArenaEntryView; b
           <p className="p-4 text-sm text-text-muted">{diff
             ? diff.available
               ? t('arena.noChanges')
-              : diff.reason
+              : describeMsg(diff.reasonMsg, diff.reason ?? '')
             : arena.status === 'done'
               ? winner
                 ? t('arena.isNowTask')

@@ -24,7 +24,7 @@ import { draftFromEntry } from '../state/flowDraft';
 import { useHub } from '../state/store';
 import { cx } from './primitives';
 import { moduleLabel } from '../city/moduleLabel';
-import { bothLanguages, preloadEnglish, useLocale, useT } from '../i18n';
+import { bothLanguages, describeMsg, preloadEnglish, useLocale, useT } from '../i18n';
 import { GROUP_LABEL, matchItems, sectionItems, type PaletteItem } from './paletteSearch';
 
 const RECENT_KEY = 'hub-ia:recent-commands';
@@ -268,7 +268,7 @@ export function CommandPalette() {
         id: `flow:${f.slug}`,
         group: 'flows',
         title: f.name,
-        subtitle: t('palette.flowSubtitle', { steps: f.steps, trigger: f.trigger }),
+        subtitle: t('palette.flowSubtitle', { steps: f.steps, trigger: describeMsg(f.triggerMsg, f.trigger) }),
         keywords: `${f.slug} ${f.description ?? ''}`,
         icon: Route,
         run: () => {
