@@ -87,7 +87,7 @@ export class Workspace implements CoreTarget {
       try {
         await this.openEntry(p);
       } catch (err) {
-        console.error(`hub workspace · no se pudo abrir ${p}:`, err);
+        console.error(`hub workspace · could not open ${p}:`, err);
       }
     }
 
