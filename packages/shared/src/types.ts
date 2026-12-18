@@ -38,6 +38,18 @@ export interface MemoryEntry {
   files?: string[];
   score?: number;
   editable: boolean;
+  /** Handoffs only: the parts of `body`, so the UI can word the headings (`body` is the English fallback). */
+  sections?: MemorySection[];
+  /** Handoffs with no task title or goal: the task id the UI names them by (`title` is the English fallback). */
+  untitledId?: string;
+}
+
+export type MemorySectionKind = 'goal' | 'done' | 'pending' | 'decisions' | 'risks';
+
+export interface MemorySection {
+  kind: MemorySectionKind;
+  /** Data text; list sections come as Markdown bullets. */
+  text: string;
 }
 
 export interface DocCandidate {

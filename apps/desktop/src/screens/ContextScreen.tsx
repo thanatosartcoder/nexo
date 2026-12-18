@@ -4,6 +4,7 @@ import type { MemoryEntry, MemorySource } from '@hub/shared';
 import { Field, Select, TextArea, TextInput } from '../components/fields';
 import { MarkdownView } from '../components/MarkdownView';
 import { Count, Glass, Pill, cx } from '../components/primitives';
+import { memoryBody, memoryTitle } from '../state/memoryText';
 import { useHub, type ContextTab } from '../state/store';
 import { fmt, useT, type MessageKey } from '../i18n';
 
@@ -411,8 +412,8 @@ function MemoryExplorer() {
                       {entry.module && <span className="truncate font-mono text-[10.5px] text-text-muted">· {entry.module}</span>}
                       <span className="ml-auto shrink-0 font-mono text-[10.5px] text-text-muted">{fmtDate(entry.at)}</span>
                     </div>
-                    <p className="mt-1 truncate text-[13.5px] text-text">{entry.title}</p>
-                    <p className="mt-0.5 line-clamp-2 text-[12px] text-text-muted">{entry.body}</p>
+                    <p className="mt-1 truncate text-[13.5px] text-text">{memoryTitle(entry, t)}</p>
+                    <p className="mt-0.5 line-clamp-2 text-[12px] text-text-muted">{memoryBody(entry, t)}</p>
                   </button>
                 </li>
               );
@@ -513,7 +514,7 @@ function MemoryExplorer() {
                   {selected.authorModel && <span className="font-mono text-[11px] text-text-muted">{t('context.memory.byModel', { model: selected.authorModel })}</span>}
                   <span className="font-mono text-[11px] text-text-muted">{fmtDate(selected.at)}</span>
                 </div>
-                {!selected.editable && <h2 className="mt-1.5 text-[20px] font-light text-text">{selected.title}</h2>}
+                {!selected.editable && <h2 className="mt-1.5 text-[20px] font-light text-text">{memoryTitle(selected, t)}</h2>}
                 <p className="mt-1 font-mono text-[11px] text-text-muted">{selected.ref}</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -548,7 +549,7 @@ function MemoryExplorer() {
             ) : (
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
                 <div className="rounded-[14px] bg-bg-deep/60 p-4">
-                  <MarkdownView content={selected.body} />
+                  <MarkdownView content={memoryBody(selected, t)} />
                 </div>
                 {selected.files && selected.files.length > 0 && (
                   <div>

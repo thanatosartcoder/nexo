@@ -133,3 +133,40 @@ describe('Context Hub explorer, doc import and module memory (Fase 8)', () => {
     orch.close();
   });
 });
+
+describe('handoff entries in the memory explorer', () => {
+  it('sends structured sections and an untitled id, with an English flat body as fallback', async () => {
+    const { orch, events } = await setup();
+    await orch.store.writeHandoff({
+      taskId: 'tsk_orphan',
+      goal: 'Ship the CSV export',
+      done: ['Parser', 'Tests'],
+      pending: ['Docs'],
+      files: [],
+      decisions: ['Use UTF-8'],
+      risks: 'Large files',
+    });
+    const db = (orch as unknown as { cfg: { db: { prepare(sql: string): { run(...a: unknown[]): unknown } } } }).cfg.db;
+    db.prepare("INSERT INTO handoffs (id, task_id, from_model, to_model, payload, ok, at) VALUES ('hof_bare', 'tsk_bare', NULL, NULL, '{}', NULL, '2020-01-01T00:00:00.000Z')").run();
+
+    await orch.handle({ c: 'memory.list', source: 'handoff' });
+    const entries = lastListed(events).entries;
+    const full = entries.find((e) => e.taskId === 'tsk_orphan')!;
+    expect(full.title).toBe('Ship the CSV export');
+    expect(full.untitledId).toBeUndefined();
+    expect(full.sections).toEqual([
+      { kind: 'goal', text: 'Ship the CSV export' },
+      { kind: 'done', text: '- Parser\n- Tests' },
+      { kind: 'pending', text: '- Docs' },
+      { kind: 'decisions', text: '- Use UTF-8' },
+      { kind: 'risks', text: 'Large files' },
+    ]);
+    expect(full.body).toBe('Goal: Ship the CSV export\n\nDone:\n- Parser\n- Tests\n\nPending:\n- Docs\n\nDecisions:\n- Use UTF-8\n\nRisks: Large files');
+
+    const bare = entries.find((e) => e.taskId === 'tsk_bare')!;
+    expect(bare.title).toBe('Handoff tsk_bare');
+    expect(bare.untitledId).toBe('tsk_bare');
+    expect(bare.sections).toBeUndefined();
+    orch.close();
+  });
+});
