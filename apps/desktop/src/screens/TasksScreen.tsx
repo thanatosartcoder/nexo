@@ -8,12 +8,13 @@ import { Count, Glass, Pill, ProviderBadge, cx } from '../components/primitives'
 import { matchesFilters, useFilters } from '../state/filters';
 import { isTicketInput, isTicketUrl } from '../state/ticketInput';
 import { useHub } from '../state/store';
+import { useT, type MessageKey } from '../i18n';
 
-const COLUMNS: { status: TaskStatus; title: string }[] = [
-  { status: 'todo', title: 'Por hacer' },
-  { status: 'running', title: 'En curso' },
-  { status: 'review', title: 'Revisión' },
-  { status: 'done', title: 'Hecho' },
+const COLUMNS: { status: TaskStatus; titleKey: MessageKey }[] = [
+  { status: 'todo', titleKey: 'tasks.board.todo' },
+  { status: 'running', titleKey: 'common.status.running' },
+  { status: 'review', titleKey: 'common.status.review' },
+  { status: 'done', titleKey: 'tasks.board.done' },
 ];
 
 const DRAG_TYPE = 'application/x-hub-task';
@@ -22,6 +23,7 @@ const DRAG_TYPE = 'application/x-hub-task';
  * Kanban (SPEC §12.1 #1) with drag & drop and full new-task dialog (title + description + checklist + ticket import + base branch + model).
  */
 export function TasksScreen() {
+  const t = useT();
   const tasks = useHub((s) => s.tasks);
   const models = useHub((s) => s.models);
   const branches = useHub((s) => s.branches);
@@ -75,7 +77,7 @@ export function TasksScreen() {
   };
 
   const drop = (taskId: string, status: TaskStatus) => {
-    const task = tasks.find((t) => t.id === taskId);
+    const task = tasks.find((x) => x.id === taskId);
     if (!task || task.status === status || task.status === 'running') return;
     if (status === 'running') {
       if (mode === 'live') send({ c: 'run.start', taskId });
@@ -120,7 +122,7 @@ export function TasksScreen() {
           <Glass className="flex w-fit items-center gap-3 px-4 py-3">
             <ProviderBadge provider={defaultModel.provider} />
             <div>
-              <p className="label-mono">Modelo por defecto</p>
+              <p className="label-mono">{t('tasks.board.defaultModel')}</p>
               <p className="text-sm text-text">{defaultModel.label}</p>
             </div>
           </Glass>
@@ -129,17 +131,17 @@ export function TasksScreen() {
         )}
         <Pill variant="cta" className="h-11 px-5 text-sm" onClick={() => setCreating(true)}>
           <Plus size={16} />
-          Nueva tarea
+          {t('common.newTask')}
         </Pill>
       </div>
 
       <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-2 gap-4 2xl:grid-cols-4">
         {COLUMNS.map((col) => {
-          const items = tasks.filter((t) => t.status === col.status && matchesFilters(t, filters));
+          const items = tasks.filter((x) => x.status === col.status && matchesFilters(x, filters));
           return (
             <section
               key={col.status}
-              aria-label={col.title}
+              aria-label={t(col.titleKey)}
               onDragOver={(e) => {
                 if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
                 e.preventDefault();
@@ -161,25 +163,25 @@ export function TasksScreen() {
               )}
             >
               <header className="flex items-center justify-between pb-3">
-                <h2 className="text-[17px] font-light text-text">{col.title}</h2>
+                <h2 className="text-[17px] font-light text-text">{t(col.titleKey)}</h2>
                 <Count>{items.length}</Count>
               </header>
               <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
-                {items.map((t) => (
+                {items.map((it) => (
                   <div
-                    key={t.id}
-                    draggable={t.status !== 'running'}
+                    key={it.id}
+                    draggable={it.status !== 'running'}
                     onDragStart={(e) => {
-                      e.dataTransfer.setData(DRAG_TYPE, t.id);
+                      e.dataTransfer.setData(DRAG_TYPE, it.id);
                       e.dataTransfer.effectAllowed = 'move';
                     }}
-                    className={cx(t.status !== 'running' && 'cursor-grab active:cursor-grabbing')}
+                    className={cx(it.status !== 'running' && 'cursor-grab active:cursor-grabbing')}
                   >
-                    <TaskCard task={t} selected={t.id === openTaskId} onSelect={() => openTask(t.id === openTaskId ? undefined : t.id)} />
+                    <TaskCard task={it} selected={it.id === openTaskId} onSelect={() => openTask(it.id === openTaskId ? undefined : it.id)} />
                   </div>
                 ))}
                 {col.status === 'running' && items.length === 0 && mode === 'live' && (
-                  <p className="m-auto max-w-[200px] text-center text-xs text-text-muted">Arrastra una tarea aquí para lanzar su agente.</p>
+                  <p className="m-auto max-w-[200px] text-center text-xs text-text-muted">{t('tasks.board.dropHint')}</p>
                 )}
               </div>
             </section>
@@ -191,7 +193,7 @@ export function TasksScreen() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Crear nueva tarea"
+          aria-label={t('tasks.create.dialogLabel')}
           className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-6"
           onMouseDown={(e) => e.target === e.currentTarget && setCreating(false)}
         >
@@ -203,10 +205,10 @@ export function TasksScreen() {
             }}
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-light text-text">Nueva tarea</h2>
+              <h2 className="text-lg font-light text-text">{t('common.newTask')}</h2>
               <button
                 type="button"
-                aria-label="Cerrar"
+                aria-label={t('common.close')}
                 onClick={() => setCreating(false)}
                 className="grid h-9 w-9 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text"
               >
@@ -214,7 +216,7 @@ export function TasksScreen() {
               </button>
             </div>
             <label className="flex flex-col gap-1.5">
-              <span className="label-mono">Título o link de ticket (Jira / GitHub / Linear)</span>
+              <span className="label-mono">{t('tasks.create.titleLabel')}</span>
               <div className="flex items-center gap-2">
                 <input
                   autoFocus
@@ -226,7 +228,7 @@ export function TasksScreen() {
                     const pasted = e.clipboardData.getData('text').trim();
                     if (isTicketUrl(pasted)) importTicket(pasted, 'modal');
                   }}
-                  placeholder="Ej. APP-101: Soporte de auditoría… o pega URL de Jira / #42"
+                  placeholder={t('tasks.create.titlePlaceholder')}
                   className="h-11 min-w-0 flex-1 rounded-[12px] border border-line bg-surface px-3.5 text-sm text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
                 />
                 {looksLikeTicket && (
@@ -237,7 +239,7 @@ export function TasksScreen() {
                     className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[12px] bg-cta px-3.5 text-xs font-medium text-cta-text transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     {myTicketImport?.loading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
-                    Importar
+                    {t('common.import')}
                   </button>
                 )}
               </div>
@@ -253,7 +255,7 @@ export function TasksScreen() {
                       }}
                       className="shrink-0 font-medium text-cta underline"
                     >
-                      Ir a Ajustes
+                      {t('common.goToSettings')}
                     </button>
                   )}
                 </div>
@@ -261,13 +263,13 @@ export function TasksScreen() {
             </label>
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="label-mono">Descripción y contexto</span>
+                <span className="label-mono">{t('tasks.create.descLabel')}</span>
                 {mode === 'live' && <PromptPickerButton align="right" context={{ tarea: title.trim() || undefined, repo: projectName }} onSelect={insertPrompt} />}
               </div>
               <div className="relative flex flex-col">
               <textarea
                 ref={descRef}
-                aria-label="Descripción y contexto"
+                aria-label={t('tasks.create.descLabel')}
                 rows={4}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -277,7 +279,7 @@ export function TasksScreen() {
                     createTask();
                   }
                 }}
-                placeholder="Pega aquí el ticket de Jira, contexto, qué quieres probar o cambiar, archivos clave… (escribe / para usar un prompt)"
+                placeholder={t('tasks.create.descPlaceholder')}
                 className="rounded-[14px] border border-line bg-surface p-3.5 text-[13px] leading-relaxed text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
               />
               {mode === 'live' && (
@@ -291,10 +293,11 @@ export function TasksScreen() {
               )}
               </div>
             </div>
-            {mode === 'live' && <RuleChipsPicker label="Reglas de la tarea (opcional)" value={ruleSlugs} onChange={setRuleSlugs} showAutoCount />}
+            {mode === 'live' && <RuleChipsPicker label={t('tasks.create.rulesLabel')} value={ruleSlugs} onChange={setRuleSlugs} showAutoCount />}
             <div className="flex flex-col gap-2">
               <span className="label-mono flex items-center gap-1.5">
-                <CheckSquare size={12} /> Checklist / Subtareas {checklist.length > 0 ? `(${checklist.length})` : '(opcional)'}
+                <CheckSquare size={12} />{' '}
+                {t('tasks.create.checklistLabel', { count: checklist.length > 0 ? `(${checklist.length})` : t('tasks.create.checklistOptional') })}
               </span>
               {checklist.length > 0 && (
                 <ul className="space-y-1.5">
@@ -307,7 +310,7 @@ export function TasksScreen() {
                       <span className="min-w-0 flex-1 break-words">{item}</span>
                       <button
                         type="button"
-                        aria-label={`Quitar subtarea ${item}`}
+                        aria-label={t('tasks.create.removeSubtask', { item })}
                         onClick={() => setChecklist((prev) => prev.filter((_, i) => i !== idx))}
                         className="rounded-full p-0.5 text-text-muted hover:bg-glass-hover hover:text-danger"
                       >
@@ -327,7 +330,7 @@ export function TasksScreen() {
                       addChecklistItem();
                     }
                   }}
-                  placeholder="Añadir subtarea o criterio de aceptación (Enter para agregar)…"
+                  placeholder={t('tasks.create.subtaskPlaceholder')}
                   className="h-9 min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-3 text-[12.5px] text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
                 />
                 <button
@@ -336,20 +339,20 @@ export function TasksScreen() {
                   onClick={addChecklistItem}
                   className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border border-line-strong bg-surface-raised px-3 text-xs font-medium text-text transition-colors hover:bg-glass-hover disabled:opacity-40"
                 >
-                  <Plus size={13} /> Añadir
+                  <Plus size={13} /> {t('tasks.create.add')}
                 </button>
               </div>
             </div>
             {branches.length > 0 && (
               <label className="flex flex-col gap-1.5">
                 <span className="label-mono flex items-center gap-1.5">
-                  <GitBranch size={12} /> Rama base (opcional)
+                  <GitBranch size={12} /> {t('tasks.create.baseBranchLabel')}
                 </span>
                 <input
                   list="modal-branches"
                   value={baseBranch}
                   onChange={(e) => setBaseBranch(e.target.value)}
-                  placeholder={`Por defecto: rama actual (${currentBranch ?? 'HEAD'}) — escribe para filtrar…`}
+                  placeholder={t('tasks.create.baseBranchPlaceholder', { branch: currentBranch ?? 'HEAD' })}
                   className="h-11 rounded-full border border-line bg-surface px-4 font-mono text-xs text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
                 />
                 <datalist id="modal-branches">
@@ -358,20 +361,20 @@ export function TasksScreen() {
                   ))}
                 </datalist>
                 <span className="text-[11px] text-text-muted">
-                  El worktree saldrá desde esta rama, el diff comparará contra ella y al fusionar se actualizará sin tocar tu rama actual.
+                  {t('tasks.create.baseBranchHint')}
                 </span>
               </label>
             )}
             {models.length > 0 && (
               <label className="flex flex-col gap-1.5">
-                <span className="label-mono">Modelo (opcional)</span>
+                <span className="label-mono">{t('tasks.create.modelLabel')}</span>
                 <select
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
                   className="h-11 rounded-full border border-line bg-surface px-4 text-sm text-text focus:border-cta/60 focus:outline-none"
                 >
                   <option value="" className="bg-panel-solid">
-                    Decide el router automáticamente
+                    {t('tasks.create.modelAuto')}
                   </option>
                   {models.map((m) => (
                     <option key={m.model} value={m.model} className="bg-panel-solid">
@@ -383,10 +386,10 @@ export function TasksScreen() {
             )}
             <div className="flex items-center justify-end gap-2 pt-1">
               <Pill type="button" onClick={() => setCreating(false)}>
-                Cancelar
+                {t('common.cancel')}
               </Pill>
               <Pill type="submit" variant="cta" disabled={!title.trim()}>
-                Crear tarea
+                {t('tasks.create.submit')}
               </Pill>
             </div>
           </form>

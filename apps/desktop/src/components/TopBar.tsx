@@ -48,10 +48,10 @@ function filterPills(t: Translate) {
     label: t('topbar.filters.status'),
     options: [
       { value: undefined, label: all },
-      { value: 'todo', label: t('topbar.filters.statusTodo') },
-      { value: 'running', label: t('topbar.filters.statusRunning') },
-      { value: 'review', label: t('topbar.filters.statusReview') },
-      { value: 'done', label: t('topbar.filters.statusDone') },
+      { value: 'todo', label: t('common.status.todo') },
+      { value: 'running', label: t('common.status.running') },
+      { value: 'review', label: t('common.status.review') },
+      { value: 'done', label: t('common.status.done') },
     ],
   };
   return [
@@ -288,7 +288,7 @@ function NewTaskInput() {
         }}
       >
         <label htmlFor="new-task" className="sr-only">
-          {t('topbar.newTask.label')}
+          {t('common.newTask')}
         </label>
         <input
           id="new-task"
@@ -317,7 +317,7 @@ function NewTaskInput() {
             className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-cta px-2.5 text-[11px] font-medium text-cta-text transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {myTicketImport?.loading ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
-            {t('topbar.newTask.import')}
+            {t('common.import')}
           </button>
         )}
         <button
@@ -378,7 +378,7 @@ function NewTaskInput() {
                   }}
                   className="shrink-0 font-medium text-cta underline"
                 >
-                  {t('topbar.newTask.goToSettings')}
+                  {t('common.goToSettings')}
                 </button>
               )}
             </div>

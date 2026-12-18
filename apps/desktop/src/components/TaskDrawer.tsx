@@ -12,6 +12,9 @@ import { StatusBadge } from './TaskCard';
 import { Terminal } from './Terminal';
 import { WorktreeTerminal } from './WorktreeTerminal';
 import { quotaBlock, whenShort } from '../state/quotaBlock';
+import { useT } from '../i18n';
+
+type Translate = ReturnType<typeof useT>;
 
 const EMPTY: string[] = [];
 
@@ -19,10 +22,10 @@ function fmtTokens(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
 }
 
-function duration(run: Run, now: number): string {
+function duration(run: Run, now: number, t: Translate): string {
   const end = run.endedAt ? Date.parse(run.endedAt) : now;
   const s = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
-  return s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
+  return s >= 60 ? t('tasks.drawer.duration.minSec', { min: Math.floor(s / 60), sec: s % 60 }) : t('tasks.drawer.duration.sec', { sec: s });
 }
 
 function ModelSelect({
@@ -73,6 +76,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 /** "Aplicar flujo" (SPEC §9.3), or the progress of the flow the task is in. */
 function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
+  const t = useT();
   const flows = useHub((s) => s.flows);
   const wf = useHub((s) => s.workflows.find((w) => w.taskId === taskId && (w.status === 'running' || w.status === 'paused' || w.status === 'waiting_approval')));
   const live = useHub((s) => s.mode === 'live');
@@ -91,14 +95,14 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
         <div className="flex items-center gap-2">
           <Route size={14} className="text-text-muted" />
           <button type="button" onClick={() => setSection('canvas')} className="min-w-0 flex-1 truncate text-left text-[13px] text-text underline-offset-4 hover:underline">
-            {wf.name} · paso {(wf.step ?? 0) + 1}/{wf.steps.length}
+            {t('tasks.flow.stepOf', { name: wf.name, step: (wf.step ?? 0) + 1, total: wf.steps.length })}
           </button>
           <span className="font-mono text-[11px] text-text-muted">
             {fmtTokens(wf.tokens ?? 0)}
             {wf.budget ? ` / ${fmtTokens(wf.budget)}` : ''}
           </span>
         </div>
-        <ol className="mt-2 flex gap-1" aria-label="Pasos del flujo">
+        <ol className="mt-2 flex gap-1" aria-label={t('tasks.flow.stepsAria')}>
           {wf.steps.map((s, i) => (
             <li
               key={i}
@@ -122,10 +126,10 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
         {wf.status === 'waiting_approval' && wf.id ? (
           <div className="mt-2.5 flex flex-col gap-2">
             <input
-              aria-label="Nota de aprobación o cambios"
+              aria-label={t('tasks.flow.approvalNoteAria')}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Nota opcional para aprobar, o qué cambiar…"
+              placeholder={t('tasks.flow.approvalNotePlaceholder')}
               className="glass h-9 w-full rounded-full px-3 text-[12.5px] text-text placeholder:text-text-muted focus:outline-none"
             />
             <div className="flex gap-2">
@@ -138,7 +142,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
                   setNote('');
                 }}
               >
-                Aprobar
+                {t('tasks.flow.approve')}
               </Pill>
               <Pill
                 variant="warning"
@@ -149,10 +153,10 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
                   setNote('');
                 }}
               >
-                Pedir cambios
+                {t('tasks.flow.requestChanges')}
               </Pill>
               <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
-                Cancelar
+                {t('common.cancel')}
               </Pill>
             </div>
           </div>
@@ -160,15 +164,15 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
           <div className="mt-2.5 flex gap-2">
             {wf.status === 'running' ? (
               <Pill className="h-10 flex-1 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.pause', taskId })}>
-                <Pause size={13} /> Pausar flujo
+                <Pause size={13} /> {t('tasks.flow.pause')}
               </Pill>
             ) : (
               <Pill variant="cta" className="h-10 flex-1 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.resume', taskId })}>
-                <Play size={13} /> Reanudar flujo
+                <Play size={13} /> {t('tasks.flow.resume')}
               </Pill>
             )}
             <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
-              Cancelar
+              {t('common.cancel')}
             </Pill>
           </div>
         )}
@@ -179,17 +183,17 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
   return (
     <div className="flex items-end gap-2">
       <label className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="label-mono">Aplicar flujo</span>
+        <span className="label-mono">{t('tasks.flow.apply')}</span>
         <select value={slug} onChange={(e) => setSlug(e.target.value)} className="glass h-11 rounded-full px-4 text-sm text-text focus:outline-none">
           {usable.map((f) => (
             <option key={f.slug} value={f.slug} className="bg-panel-solid">
-              {f.name} · {f.steps} pasos · ~{fmtTokens(f.estimate)}
+              {t('tasks.flow.option', { name: f.name, steps: f.steps, tokens: fmtTokens(f.estimate) })}
             </option>
           ))}
         </select>
       </label>
       <Pill disabled={!live || !slug} onClick={() => send({ c: 'flow.apply', taskId, slug })}>
-        <Route size={14} /> Aplicar
+        <Route size={14} /> {t('tasks.flow.applyButton')}
       </Pill>
     </div>
   );
@@ -197,6 +201,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
 
 /** Previous tasks that look like this one; start from their handoff (Plan 2, Fase 5.3). */
 function SimilarWorkBox({ taskId, live }: { taskId: string; live: boolean }) {
+  const t = useT();
   const send = useHub((s) => s.send);
   const openTask = useHub((s) => s.openTask);
   const matches = useHub((s) => s.similar[taskId]);
@@ -206,7 +211,7 @@ function SimilarWorkBox({ taskId, live }: { taskId: string; live: boolean }) {
   if (!matches?.length) return null;
   return (
     <div className="flex flex-col gap-2 rounded-[14px] border border-line bg-[rgb(255_255_255/0.03)] p-3.5">
-      <p className="label-mono">Trabajo parecido ya hecho</p>
+      <p className="label-mono">{t('tasks.similar.title')}</p>
       {matches.map((m) => (
         <div key={m.taskId} className="flex items-center gap-3">
           <div className="min-w-0 flex-1">
@@ -214,12 +219,12 @@ function SimilarWorkBox({ taskId, live }: { taskId: string; live: boolean }) {
               {m.title}
             </button>
             <p className="truncate text-[11.5px] text-text-muted" title={m.summary}>
-              {m.summary ?? 'Sin traspaso'} · {m.status === 'done' ? 'fusionada' : 'en revisión'}
+              {m.summary ?? t('tasks.similar.noHandoff')} · {m.status === 'done' ? t('tasks.similar.merged') : t('tasks.similar.inReview')}
             </p>
           </div>
           {m.handoffId && (
-            <Pill disabled={!live} title="El agente arranca con el traspaso de esa tarea: menos tokens en investigar" onClick={() => send({ c: 'run.start', taskId, reuseFrom: m.taskId })}>
-              Partir de aquí
+            <Pill disabled={!live} title={t('tasks.similar.startFromTitle')} onClick={() => send({ c: 'run.start', taskId, reuseFrom: m.taskId })}>
+              {t('tasks.similar.startFrom')}
             </Pill>
           )}
         </div>
@@ -229,23 +234,22 @@ function SimilarWorkBox({ taskId, live }: { taskId: string; live: boolean }) {
 }
 
 /** Wait for quota instead of switching model (ADR-0017). */
-function QueueRow({ taskId, queued, block, label, live }: { taskId: string; queued: boolean; block?: { reason: string; until?: string }; label: string; live: boolean }) {
+function QueueRow({ taskId, queued, block, label, live }: { taskId: string; queued: boolean; block?: { reason: 'weekly' | 'session'; until?: string }; label: string; live: boolean }) {
+  const t = useT();
   const send = useHub((s) => s.send);
   if (!queued && !block) return null;
   return (
     <div className="flex items-center gap-3 rounded-[14px] border border-line bg-[rgb(255_255_255/0.03)] px-3.5 py-2.5 text-[12.5px]">
       <Clock size={15} className="shrink-0 text-gold" />
       <p className="flex-1 text-text-2">
-        {queued ? (
-          <>Esperando cuota: arranca sola cuando {label} tenga cuota{block?.until ? ` (${whenShort(block.until)})` : ''}.</>
-        ) : (
-          <>
-            {label} está {block!.reason}; se reinicia {whenShort(block!.until)}. Puedes esperar en vez de cambiar de modelo.
-          </>
-        )}
+        {queued
+          ? block?.until
+            ? t('tasks.queue.waitingUntil', { label, when: whenShort(block.until) })
+            : t('tasks.queue.waiting', { label })
+          : t(block!.reason === 'weekly' ? 'tasks.queue.blockedWeekly' : 'tasks.queue.blockedSession', { label, when: whenShort(block!.until) })}
       </p>
       <Pill disabled={!live} onClick={() => send({ c: 'run.queue', taskId, queued: !queued })}>
-        {queued ? 'Dejar de esperar' : 'Esperar cuota'}
+        {queued ? t('tasks.queue.stopWaiting') : t('tasks.queue.wait')}
       </Pill>
     </div>
   );
@@ -253,6 +257,7 @@ function QueueRow({ taskId, queued, block, label, live }: { taskId: string; queu
 
 /** Local PR review draft (Fase 7.5): formatted for copy/paste, never posted to GitHub. */
 function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const copyAll = () => {
     const lines = [draft.summary];
@@ -266,7 +271,7 @@ function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
   return (
     <div className="flex flex-col gap-2.5 rounded-[16px] border border-line bg-[rgb(255_255_255/0.03)] p-3.5 text-[12.5px]">
       <div className="flex items-center justify-between gap-2">
-        <span className="label-mono">Borrador de revisión{draft.prNumber ? ` · PR #${draft.prNumber}` : ''}</span>
+        <span className="label-mono">{draft.prNumber ? t('tasks.review.titleWithPr', { number: draft.prNumber }) : t('tasks.review.title')}</span>
         <div className="flex items-center gap-1.5">
           {draft.prUrl && (
             <a
@@ -275,12 +280,12 @@ function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
               rel="noreferrer"
               className="flex h-8 items-center gap-1 rounded-full border border-line px-2.5 text-[11.5px] text-text-2 transition-colors hover:border-line-strong hover:text-text"
             >
-              <ExternalLink size={12} /> Abrir PR
+              <ExternalLink size={12} /> {t('tasks.review.openPr')}
             </a>
           )}
           <Pill className="h-8 px-2.5 text-[11.5px]" onClick={copyAll}>
             {copied ? <Check size={12} /> : <Copy size={12} />}
-            {copied ? 'Copiado' : 'Copiar todo'}
+            {copied ? t('tasks.review.copied') : t('tasks.review.copyAll')}
           </Pill>
         </div>
       </div>
@@ -297,7 +302,7 @@ function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
           ))}
         </ul>
       )}
-      <p className="text-[11px] text-text-muted">Borrador local · nada se publica en GitHub.</p>
+      <p className="text-[11px] text-text-muted">{t('tasks.review.localOnly')}</p>
     </div>
   );
 }
@@ -306,8 +311,9 @@ const EMPTY_SLUGS: string[] = [];
 
 /** Task detail (SPEC §12.1 #1): live CLI output, tokens, cost, time and "Pasar la posta". */
 export function TaskDrawer() {
+  const t = useT();
   const openTaskId = useHub((s) => s.openTaskId);
-  const task = useHub((s) => s.tasks.find((t) => t.id === s.openTaskId));
+  const task = useHub((s) => s.tasks.find((x) => x.id === s.openTaskId));
   const allRuns = useHub((s) => s.runs);
   const models = useHub((s) => s.models);
   const mode = useHub((s) => s.mode);
@@ -441,11 +447,12 @@ export function TaskDrawer() {
   const totalTokens = runs.reduce((s, r) => s + r.tokens, 0);
   const totalCost = runs.reduce((s, r) => s + r.costUsd, 0);
   const live = mode === 'live';
+  const [simulatedBefore, simulatedAfter] = t('tasks.drawer.simulated', { command: '\u0001' }).split('\u0001');
   const worktreePath = live && repoPath && runs.length > 0 && task.status !== 'done' ? `${repoPath}/.hub/worktrees/${task.id}` : undefined;
 
   return (
     <aside
-      aria-label={`Detalle: ${task.title}`}
+      aria-label={t('tasks.drawer.aria', { title: task.title })}
       className="glass fixed bottom-5 right-5 top-[84px] z-40 flex w-[480px] flex-col rounded-[var(--radius-canvas)] !bg-panel-solid/95"
     >
       <header className="flex items-start gap-3 border-b border-line p-5">
@@ -465,14 +472,14 @@ export function TaskDrawer() {
           <h2 className="mt-1 text-[17px] font-light leading-snug text-text">{task.title}</h2>
           {task.reasons && task.reasons.length > 0 && (
             <p className="mt-1.5 text-[12px] leading-snug text-text-muted">
-              Nivel {task.level}: {task.reasons.join(' · ')}
+              {t('tasks.drawer.level', { level: task.level, reasons: task.reasons.join(' · ') })}
             </p>
           )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <div className="flex items-center gap-1">
             <StatusBadge status={task.status} />
-            <button type="button" aria-label="Cerrar" onClick={() => openTask(undefined)} className="-mr-2 -mt-1 grid h-9 w-9 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
+            <button type="button" aria-label={t('common.close')} onClick={() => openTask(undefined)} className="-mr-2 -mt-1 grid h-9 w-9 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
               <X size={18} />
             </button>
           </div>
@@ -485,7 +492,7 @@ export function TaskDrawer() {
               }}
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-blueprint/50 px-2.5 text-[11px] text-blueprint hover:bg-glass-hover"
             >
-              <LayoutGrid size={12} /> Ver en el plano
+              <LayoutGrid size={12} /> {t('tasks.drawer.viewInPlan')}
             </button>
           )}
           {live && latest && (
@@ -494,7 +501,7 @@ export function TaskDrawer() {
               onClick={() => openDiff(task.id)}
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-blueprint/50 bg-blueprint/12 px-2.5 text-[11.5px] font-medium text-blueprint transition-colors hover:bg-blueprint/22"
             >
-              <GitCompare size={12} /> Cambios
+              <GitCompare size={12} /> {t('tasks.drawer.changes')}
             </button>
           )}
         </div>
@@ -503,13 +510,16 @@ export function TaskDrawer() {
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5 [&>*]:shrink-0">
         {!live && (
           <p className="rounded-[12px] border border-warning/40 px-3 py-2 text-[12px] text-warning">
-            Modo simulado: arranca el orquestador con <code className="font-mono">pnpm core -- --repo &lt;ruta&gt;</code> para ejecutar agentes de verdad.
+            {simulatedBefore}
+            {/* i18n-ignore shell command, not translatable */}
+            <code className="font-mono">pnpm core -- --repo &lt;ruta&gt;</code>
+            {simulatedAfter}
           </p>
         )}
 
         <div className="rounded-[16px] border border-line bg-[rgb(255_255_255/0.025)] p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="label-mono">Descripción</span>
+            <span className="label-mono">{t('tasks.drawer.description')}</span>
             {live && !editingDetails && (
               <button
                 type="button"
@@ -517,7 +527,7 @@ export function TaskDrawer() {
                 className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-text-muted transition-colors hover:bg-glass-hover hover:text-text"
               >
                 <Pencil size={11} />
-                {task.description ? 'Editar' : 'Añadir'}
+                {task.description ? t('common.edit') : t('common.add')}
               </button>
             )}
           </div>
@@ -530,14 +540,14 @@ export function TaskDrawer() {
               }}
             >
               <input
-                aria-label="Título de la tarea"
+                aria-label={t('tasks.drawer.taskTitleAria')}
                 value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
                 className="h-9 rounded-[10px] border border-line bg-surface px-3 text-[13px] text-text focus:border-cta/60 focus:outline-none"
               />
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="label-mono">Descripción (Markdown)</span>
+                  <span className="label-mono">{t('tasks.drawer.descMarkdown')}</span>
                   <div className="ml-auto mr-2">
                     <PromptPickerButton
                       align="right"
@@ -558,17 +568,18 @@ export function TaskDrawer() {
                         !previewDesc ? 'bg-cta font-medium text-cta-text' : 'text-text-muted hover:text-text',
                       )}
                     >
-                      Editar
+                      {t('common.edit')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setPreviewDesc(true)}
                       className={cx(
                         'rounded-full px-2.5 py-0.5 transition-colors',
+                        // i18n-ignore scanner false positive: class names in a ternary, no text
                         previewDesc ? 'bg-cta font-medium text-cta-text' : 'text-text-muted hover:text-text',
                       )}
                     >
-                      Vista previa
+                      {t('tasks.drawer.preview')}
                     </button>
                   </div>
                 </div>
@@ -577,7 +588,7 @@ export function TaskDrawer() {
                     {draftDesc.trim() ? (
                       <MarkdownView content={draftDesc} compact />
                     ) : (
-                      <p className="text-xs text-text-muted">Sin descripción aún.</p>
+                      <p className="text-xs text-text-muted">{t('tasks.drawer.noDescYet')}</p>
                     )}
                   </div>
                 ) : (
@@ -586,7 +597,7 @@ export function TaskDrawer() {
                     ref={descRef}
                     autoFocus
                     rows={4}
-                    aria-label="Descripción de la tarea"
+                    aria-label={t('tasks.drawer.taskDescAria')}
                     value={draftDesc}
                     onChange={(e) => setDraftDesc(e.target.value)}
                     onKeyDown={(e) => {
@@ -595,7 +606,7 @@ export function TaskDrawer() {
                         saveEditing();
                       }
                     }}
-                    placeholder="Contexto, criterios de aceptación o archivos clave (Markdown; escribe / para usar un prompt)…"
+                    placeholder={t('tasks.drawer.descPlaceholder')}
                     className="rounded-[12px] border border-line bg-surface p-3 text-[12.5px] leading-relaxed text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
                   />
                   <SlashPromptMenu inputRef={descRef} value={draftDesc} onChange={setDraftDesc} context={promptContext} onRules={attachRules} />
@@ -604,7 +615,8 @@ export function TaskDrawer() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <span className="label-mono inline-flex items-center gap-1.5">
-                  <CheckSquare size={11} /> Checklist / Subtareas {draftChecklist.length > 0 ? `(${draftChecklist.length})` : ''}
+                  <CheckSquare size={11} />{' '}
+                  {t('tasks.drawer.checklist', { count: draftChecklist.length > 0 ? `(${draftChecklist.length})` : '' })}
                 </span>
                 {draftChecklist.length > 0 && (
                   <ul className="space-y-1">
@@ -627,15 +639,16 @@ export function TaskDrawer() {
                               prev.map((x, i) => (i === idx ? { ...x, text: e.target.value } : x)),
                             )
                           }
-                          aria-label={`Subtarea ${idx + 1}`}
+                          aria-label={t('tasks.drawer.subtaskAria', { n: idx + 1 })}
                           className={cx(
                             'min-w-0 flex-1 bg-transparent text-[12.5px] text-text focus:outline-none',
+                            // i18n-ignore scanner false positive: class names, no text
                             item.checked && 'text-text-muted line-through',
                           )}
                         />
                         <button
                           type="button"
-                          aria-label="Quitar subtarea"
+                          aria-label={t('tasks.drawer.removeSubtask')}
                           onClick={() => setDraftChecklist((prev) => prev.filter((_, i) => i !== idx))}
                           className="rounded-full p-0.5 text-text-muted hover:bg-glass-hover hover:text-danger"
                         >
@@ -655,14 +668,14 @@ export function TaskDrawer() {
                         addDraftItem();
                       }
                     }}
-                    placeholder="+ Añadir subtarea (Enter)…"
+                    placeholder={t('tasks.drawer.addSubtaskPlaceholder')}
                     className="h-8 min-w-0 flex-1 rounded-[9px] border border-line bg-surface px-2.5 text-[12px] text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
                   />
                   <button
                     type="button"
                     disabled={!draftNewItem.trim()}
                     onClick={addDraftItem}
-                    aria-label="Añadir subtarea"
+                    aria-label={t('tasks.drawer.addSubtaskAria')}
                     className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] border border-line-strong bg-surface-raised text-text hover:bg-glass-hover disabled:opacity-40"
                   >
                     <Plus size={13} />
@@ -671,10 +684,10 @@ export function TaskDrawer() {
               </div>
               <div className="flex items-center justify-end gap-2">
                 <Pill type="button" className="h-8 px-3 text-[12px]" onClick={() => setEditingDetails(false)}>
-                  Cancelar
+                  {t('common.cancel')}
                 </Pill>
                 <Pill type="submit" variant="cta" className="h-8 px-3.5 text-[12px]">
-                  Guardar
+                  {t('common.save')}
                 </Pill>
               </div>
             </form>
@@ -705,7 +718,7 @@ export function TaskDrawer() {
                 onClick={startEditing}
                 className="block w-full text-left text-[12.5px] text-text-muted transition-colors hover:text-text-2 disabled:cursor-default"
               >
-                Sin descripción. Haz clic para añadir contexto, criterios de aceptación o notas para el agente…
+                {t('tasks.drawer.noDescription')}
               </button>
               {live && (
                 <QuickSubtaskInput
@@ -725,7 +738,7 @@ export function TaskDrawer() {
         {live && (
           <div className="rounded-[16px] border border-line p-3.5">
             <RuleChipsPicker
-              label="Reglas de la tarea"
+              label={t('tasks.drawer.rules')}
               value={task.ruleSlugs ?? EMPTY_SLUGS}
               onChange={(next) => send({ c: 'task.update', taskId: task.id, ruleSlugs: next.length ? next : null })}
               showAutoCount
@@ -736,12 +749,12 @@ export function TaskDrawer() {
         {live && runs.length === 0 && branches.length > 0 && (
           <label className="flex items-center gap-2 rounded-[14px] border border-line px-3 py-2 text-xs">
             <GitBranch size={13} className="shrink-0 text-text-muted" />
-            <span className="label-mono shrink-0">Rama base</span>
+            <span className="label-mono shrink-0">{t('tasks.drawer.baseBranch')}</span>
             <input
               list="drawer-branches"
               defaultValue={task.baseBranch ?? ''}
               key={`${task.id}:${task.baseBranch ?? ''}`}
-              placeholder={`Actual (${currentBranch ?? 'HEAD'})`}
+              placeholder={t('tasks.drawer.baseBranchPlaceholder', { branch: currentBranch ?? 'HEAD' })}
               onBlur={(e) => {
                 const next = e.target.value.trim() || null;
                 if ((task.baseBranch ?? null) !== next) {
@@ -762,24 +775,24 @@ export function TaskDrawer() {
         )}
 
         <div className="grid grid-cols-3 gap-3">
-          <Stat label="Tokens" value={fmtTokens(totalTokens)} />
-          <Stat label="Costo equiv." value={`$${totalCost.toFixed(3)}`} />
-          <Stat label="Tiempo" value={shown ? duration(shown, now) : '—'} />
+          <Stat label={t('tasks.drawer.tokens')} value={fmtTokens(totalTokens)} />
+          <Stat label={t('tasks.drawer.cost')} value={`$${totalCost.toFixed(3)}`} />
+          <Stat label={t('tasks.drawer.time')} value={shown ? duration(shown, now, t) : '—'} />
         </div>
 
         {worktreePath && (
           <div className="flex gap-2">
             <Pill className="h-9 flex-1 text-[12.5px]" onClick={() => void openWorktree(worktreePath, 'editor')}>
-              <Code2 size={14} /> Abrir en el editor
+              <Code2 size={14} /> {t('tasks.drawer.openEditor')}
             </Pill>
             <Pill className="h-9 flex-1 text-[12.5px]" onClick={() => void openWorktree(worktreePath, 'terminal')}>
-              <TerminalIcon size={14} /> Abrir terminal
+              <TerminalIcon size={14} /> {t('tasks.drawer.openTerminal')}
             </Pill>
           </div>
         )}
 
         {runs.length > 1 && (
-          <div role="tablist" aria-label="Ejecuciones" className="flex gap-1.5 overflow-x-auto">
+          <div role="tablist" aria-label={t('tasks.drawer.runs')} className="flex gap-1.5 overflow-x-auto">
             {[...runs].reverse().map((r, i) => (
               <button
                 key={r.id}
@@ -794,7 +807,7 @@ export function TaskDrawer() {
               >
                 <span className="h-2 w-2 rounded-full" style={{ background: providerColor[r.model.provider as 'claude' | 'gemini'] ?? color.text }} />
                 {i + 1}. {r.model.label.replace(/^(Claude|Gemini 4) /, '')}
-                {r.handoffFrom && <ArrowRightLeft size={11} aria-label="desde traspaso" />}
+                {r.handoffFrom && <ArrowRightLeft size={11} aria-label={t('tasks.drawer.fromHandoff')} />}
                 <span>{fmtTokens(r.tokens)}</span>
               </button>
             ))}
@@ -803,7 +816,7 @@ export function TaskDrawer() {
 
         {live && (
           <div className="flex items-center justify-between gap-2">
-            <div role="tablist" aria-label="Consola de la tarea" className="flex gap-1 rounded-full border border-line bg-surface/60 p-0.5 text-[11.5px]">
+            <div role="tablist" aria-label={t('tasks.drawer.console')} className="flex gap-1 rounded-full border border-line bg-surface/60 p-0.5 text-[11.5px]">
               <button
                 type="button"
                 role="tab"
@@ -814,7 +827,7 @@ export function TaskDrawer() {
                   consoleTab === 'agent' ? 'bg-cta font-medium text-cta-text' : 'text-text-2 hover:text-text',
                 )}
               >
-                Salida del agente
+                {t('tasks.drawer.agentOutput')}
               </button>
               <button
                 type="button"
@@ -826,11 +839,11 @@ export function TaskDrawer() {
                   consoleTab === 'shell' ? 'bg-cta font-medium text-cta-text' : 'text-text-2 hover:text-text',
                 )}
               >
-                <TerminalIcon size={12} /> Terminal
+                <TerminalIcon size={12} /> {t('tasks.drawer.terminal')}
               </button>
             </div>
             {consoleTab === 'shell' && (
-              <span className="font-mono text-[10.5px] text-text-muted">Interactiva · worktree</span>
+              <span className="font-mono text-[10.5px] text-text-muted">{t('tasks.drawer.interactive')}</span>
             )}
           </div>
         )}
@@ -841,7 +854,7 @@ export function TaskDrawer() {
           ) : shown ? (
             <Terminal runKey={shown.id} chunks={output[shown.id] ?? EMPTY} />
           ) : (
-            <div className="grid h-full place-items-center rounded-[12px] bg-bg-deep text-sm text-text-muted">Aún no se ha ejecutado.</div>
+            <div className="grid h-full place-items-center rounded-[12px] bg-bg-deep text-sm text-text-muted">{t('tasks.drawer.notRunYet')}</div>
           )}
         </div>
 
@@ -850,15 +863,15 @@ export function TaskDrawer() {
 
         {running ? (
           <Pill onClick={() => send({ c: 'run.cancel', runId: running.id })} disabled={!live}>
-            <Square size={14} /> Detener
+            <Square size={14} /> {t('tasks.drawer.stop')}
           </Pill>
         ) : (
           <div className="flex items-end gap-2">
             <ModelSelect
-              label="Modelo"
+              label={t('tasks.drawer.model')}
               value={model}
               models={models}
-              auto={task.manual === false || model === '' ? `Automático · ${task.model.label}` : 'Automático (router)'}
+              auto={task.manual === false || model === '' ? t('tasks.drawer.autoNamed', { model: task.model.label }) : t('tasks.drawer.autoRouter')}
               onChange={(v) => {
                 setModel(v);
                 // Persist the choice: '' hands the task back to the router.
@@ -866,7 +879,7 @@ export function TaskDrawer() {
               }}
             />
             <Pill variant="cta" disabled={!live} onClick={() => send({ c: 'run.start', taskId: task.id })}>
-              <Play size={14} /> {latest ? 'Continuar' : 'Iniciar'}
+              <Play size={14} /> {latest ? t('tasks.drawer.resume') : t('tasks.drawer.start')}
             </Pill>
           </div>
         )}
@@ -874,12 +887,12 @@ export function TaskDrawer() {
         {!running && task.status !== 'done' && <QueueRow taskId={task.id} queued={!!task.queuedAt} block={quotaBlock(quotas, settings, task.model.provider)} label={task.model.label} live={live} />}
         {task.status === 'review' && (
           <Pill onClick={() => send({ c: 'task.update', taskId: task.id, status: 'done' })}>
-            <Check size={14} /> Marcar como hecha
+            <Check size={14} /> {t('tasks.drawer.markDone')}
           </Pill>
         )}
 
         <fieldset className="flex flex-col gap-2 rounded-[16px] border border-line p-3">
-          <legend className="label-mono px-1">Pasar la posta</legend>
+          <legend className="label-mono px-1">{t('tasks.drawer.handoff')}</legend>
           {live && (
             <div className="flex justify-end">
               <PromptPickerButton
@@ -893,7 +906,7 @@ export function TaskDrawer() {
             </div>
           )}
           <div className="flex items-end gap-2">
-            <ModelSelect label="A" value={target} onChange={setTarget} models={models} />
+            <ModelSelect label={t('tasks.drawer.handoffTo')} value={target} onChange={setTarget} models={models} />
             <Pill
               variant="cta"
               disabled={!live || !target || !latest}
@@ -902,25 +915,25 @@ export function TaskDrawer() {
                 setNote('');
               }}
             >
-              <ArrowRightLeft size={14} /> Pasar
+              <ArrowRightLeft size={14} /> {t('tasks.drawer.handoffPass')}
             </Pill>
           </div>
           <textarea
             rows={note.includes('\n') ? 4 : 1}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Indicación opcional para el siguiente agente…"
-            aria-label="Indicación para el siguiente agente"
+            placeholder={t('tasks.drawer.handoffNote')}
+            aria-label={t('tasks.drawer.handoffNoteAria')}
             className="resize-none rounded-[12px] border border-line bg-surface p-3 text-[12.5px] leading-relaxed text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
           />
         </fieldset>
 
         <div className="flex gap-2">
           <Pill className="flex-1" disabled={!live || !latest} onClick={() => openDiff(task.id)}>
-            <GitCompare size={14} /> Cambios
+            <GitCompare size={14} /> {t('tasks.drawer.changes')}
           </Pill>
-          <Pill className="flex-1" onClick={() => openArena(task.id)} title="Varios modelos resuelven la tarea en paralelo y eliges la mejor propuesta">
-            <Swords size={14} /> Arena
+          <Pill className="flex-1" onClick={() => openArena(task.id)} title={t('tasks.drawer.arenaTitle')}>
+            <Swords size={14} /> {t('tasks.drawer.arena')}
           </Pill>
         </div>
       </div>
@@ -929,6 +942,7 @@ export function TaskDrawer() {
 }
 
 function QuickSubtaskInput({ onAdd }: { onAdd: (text: string) => void }) {
+  const t = useT();
   const [text, setText] = useState('');
   return (
     <form
@@ -943,14 +957,14 @@ function QuickSubtaskInput({ onAdd }: { onAdd: (text: string) => void }) {
       <input
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="+ Añadir subtarea / criterio…"
-        aria-label="Añadir subtarea"
+        placeholder={t('tasks.drawer.quickSubtask')}
+        aria-label={t('tasks.drawer.addSubtaskAria')}
         className="h-7 min-w-0 flex-1 rounded-lg border border-line/70 bg-surface/60 px-2.5 text-[12px] text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
       />
       {text.trim() && (
         <button
           type="submit"
-          aria-label="Añadir"
+          aria-label={t('tasks.drawer.quickSubtaskAdd')}
           className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-cta text-cta-text hover:opacity-90"
         >
           <Plus size={13} />
@@ -971,6 +985,7 @@ function DescriptionWithChecklist({
   onToggle: (index: number) => void;
   onAddItem: (text: string) => void;
 }) {
+  const t = useT();
   const items = useMemo(() => parseChecklist(description), [description]);
   const done = items.filter((it) => it.checked).length;
 
@@ -980,7 +995,7 @@ function DescriptionWithChecklist({
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-text-muted">
             <CheckSquare size={11} className={done === items.length ? 'text-gemini' : 'text-cta'} />
-            {done}/{items.length} completadas
+            {t('tasks.drawer.checklistDone', { done, total: items.length })}
           </span>
           <div className="h-1 flex-1 overflow-hidden rounded-full bg-surface-raised">
             <div
