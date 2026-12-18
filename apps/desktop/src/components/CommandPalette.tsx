@@ -97,6 +97,9 @@ export function CommandPalette() {
   const runs = useHub((s) => s.runs);
   const prompts = useHub((s) => s.prompts);
   const rules = useHub((s) => s.rules);
+  const buildings = useHub((s) => s.buildings);
+  const cityScope = useHub((s) => s.cityScope);
+  const openPlan = useHub((s) => s.openPlan);
   const setContextTab = useHub((s) => s.setContextTab);
 
   const [query, setQuery] = useState('');
@@ -362,8 +365,21 @@ export function CommandPalette() {
       });
     }
 
+    if (live && cityScope.length === 0) {
+      for (const b of buildings) {
+        items.push({
+          id: `plan:${b.module}`,
+          group: 'Acciones',
+          title: `Plano: «${b.module}»`,
+          keywords: 'plano grafo archivos edificio imports',
+          icon: MapIcon,
+          run: () => openPlan(b.module),
+        });
+      }
+    }
+
     return items;
-  }, [live, openTaskObj, openWf, activeWorkflows, activeRuns, flows, tasks, prompts, rules, worktrees, prs, send, setSection, setContextTab, openTask, openDiff, openDoctor, setDraft, selectPr]);
+  }, [live, openTaskObj, openWf, activeWorkflows, activeRuns, flows, tasks, prompts, rules, worktrees, prs, buildings, cityScope, openPlan, send, setSection, setContextTab, openTask, openDiff, openDoctor, setDraft, selectPr]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

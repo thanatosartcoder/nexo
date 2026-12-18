@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
+import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
 import { appendChecklistItem, parseChecklist, toggleChecklistItem, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
@@ -313,6 +313,7 @@ export function TaskDrawer() {
   const mode = useHub((s) => s.mode);
   const send = useHub((s) => s.send);
   const openTask = useHub((s) => s.openTask);
+  const openPlan = useHub((s) => s.openPlan);
   const openDiff = useHub((s) => s.openDiff);
   const openArena = useHub((s) => s.openArena);
   const output = useHub((s) => s.output);
@@ -475,6 +476,18 @@ export function TaskDrawer() {
               <X size={18} />
             </button>
           </div>
+          {live && task.module && task.module !== '—' && (
+            <button
+              type="button"
+              onClick={() => {
+                openPlan(task.module, { taskId: task.id });
+                openTask(undefined);
+              }}
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-blueprint/50 px-2.5 text-[11px] text-blueprint hover:bg-glass-hover"
+            >
+              <LayoutGrid size={12} /> Ver en el plano
+            </button>
+          )}
           {live && latest && (
             <button
               type="button"
