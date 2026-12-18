@@ -21,6 +21,8 @@ export const KEY_FILES_MAX = 12;
 export const PLAN_MAX_ROOMS = 3000;
 export const PLAN_DETAIL_ROOMS = 600;
 export const PLAN_FLOOR_ROOMS = 150;
+/** Rooms listed per door (`PlanDoor.links`), heaviest first. */
+export const PLAN_DOOR_LINKS = 40;
 /** Files already edited in the task listed first; capped so ranked files always fit. */
 const MAX_EDITED_LINES = 5;
 export const KEY_FILES_MAX_CHARS = 1500;
@@ -157,14 +159,15 @@ export class CodeIndex {
   /**
    * Building plan (Fase 17b): rooms by rank (capped), wings, corridors between shown rooms and doors to other buildings.
    * Rooms past `detail` carry no `doc` (keeps the payload small); load-bearing walls are picked among the top
-   * PLAN_FLOOR_ROOMS so they mean the same whatever the cap.
+   * PLAN_FLOOR_ROOMS so they mean the same whatever the cap. Each door lists the sent rooms that talk to that neighbour
+   * (`links`, summed weights both ways, heaviest first, up to PLAN_DOOR_LINKS).
    */
   plan(module: string, cap = PLAN_MAX_ROOMS, detail = PLAN_DETAIL_ROOMS): {
     module: string;
     totalFiles: number;
     rooms: PlanRoom[];
     corridors: PlanCorridor[];
-    doors: { module: string; out: number; in: number }[];
+    doors: { module: string; out: number; in: number; links: { path: string; out: number; in: number }[] }[];
     indexedAt?: string;
   } {
     this.load();
@@ -197,20 +200,34 @@ export class CodeIndex {
     });
     const shown = new Set(rooms.map((r) => r.path));
     const corridors = this.edges.filter((e) => shown.has(e.from) && shown.has(e.to)).map((e) => ({ from: e.from, to: e.to, weight: e.weight }));
-    const doors = new Map<string, { module: string; out: number; in: number }>();
-    const door = (m: string) => doors.get(m) ?? (doors.set(m, { module: m, out: 0, in: 0 }), doors.get(m)!);
+    type Link = { path: string; out: number; in: number };
+    const doors = new Map<string, { module: string; out: number; in: number; byRoom: Map<string, Link> }>();
+    const door = (m: string) => doors.get(m) ?? (doors.set(m, { module: m, out: 0, in: 0, byRoom: new Map() }), doors.get(m)!);
+    const link = (d: { byRoom: Map<string, Link> }, path: string) => d.byRoom.get(path) ?? (d.byRoom.set(path, { path, out: 0, in: 0 }), d.byRoom.get(path)!);
     for (const e of this.edges) {
       const fm = this.files.get(e.from)?.module;
       const tm = this.files.get(e.to)?.module;
-      if (fm === module && tm && tm !== module) door(tm).out += e.weight;
-      else if (tm === module && fm && fm !== module) door(fm).in += e.weight;
+      if (fm === module && tm && tm !== module) {
+        const d = door(tm);
+        d.out += e.weight;
+        if (shown.has(e.from)) link(d, e.from).out += e.weight;
+      } else if (tm === module && fm && fm !== module) {
+        const d = door(fm);
+        d.in += e.weight;
+        if (shown.has(e.to)) link(d, e.to).in += e.weight;
+      }
     }
     return {
       module,
       totalFiles: own.length,
       rooms,
       corridors,
-      doors: [...doors.values()].sort((a, b) => b.out + b.in - (a.out + a.in) || a.module.localeCompare(b.module)),
+      doors: [...doors.values()]
+        .sort((a, b) => b.out + b.in - (a.out + a.in) || a.module.localeCompare(b.module))
+        .map(({ byRoom, ...d }) => ({
+          ...d,
+          links: [...byRoom.values()].sort((a, b) => b.out + b.in - (a.out + a.in) || a.path.localeCompare(b.path)).slice(0, PLAN_DOOR_LINKS),
+        })),
       indexedAt,
     };
   }

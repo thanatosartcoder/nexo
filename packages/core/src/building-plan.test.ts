@@ -53,7 +53,7 @@ describe('Building plan', () => {
     expect(p.rooms.find((r) => r.path === 'src/pagos/calc.ts')!.doc).toBe('Totals for payments.');
     expect(p.corridors).toContainEqual(expect.objectContaining({ from: 'src/pagos/index.ts', to: 'src/pagos/calc.ts' }));
     const door = p.doors.find((d) => d.module === 'reportes')!;
-    expect(door).toMatchObject({ in: 1, out: 0 });
+    expect(door).toMatchObject({ in: 1, out: 0, links: [{ path: 'src/pagos/calc.ts', out: 0, in: 1 }] });
     const b = orch.snapshot().buildings;
     const me = b.find((x) => x.module === 'pagos')!.position;
     const other = b.find((x) => x.module === 'reportes')!.position;

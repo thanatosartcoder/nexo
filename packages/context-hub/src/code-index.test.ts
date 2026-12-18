@@ -210,7 +210,17 @@ describe('CodeIndex.plan and keyFilesBlock paths', () => {
     expect(p.rooms.find((r) => r.path === 'packages/core/src/index.ts')!.isEntry).toBe(true);
     expect(p.corridors).toContainEqual({ from: 'packages/core/src/orchestrator.ts', to: 'packages/core/src/prompt-library.ts', weight: 2 });
     expect(p.corridors.some((c) => c.to === 'packages/shared/src/types.ts')).toBe(false);
-    expect(p.doors).toEqual([{ module: 'shared', out: 5, in: 0 }]);
+    expect(p.doors).toEqual([
+      {
+        module: 'shared',
+        out: 5,
+        in: 0,
+        links: [
+          { path: 'packages/core/src/orchestrator.ts', out: 4, in: 0 },
+          { path: 'packages/core/src/prompt-library.ts', out: 1, in: 0 },
+        ],
+      },
+    ]);
     expect(p.indexedAt).toBe('2026-12-17T10:00:00Z');
   });
 
@@ -247,6 +257,44 @@ describe('CodeIndex.plan and keyFilesBlock paths', () => {
     const shown = new Set(p.rooms.map((r) => r.path));
     expect(p.corridors.length).toBeGreaterThan(2000);
     for (const c of p.corridors) expect(shown.has(c.from) && shown.has(c.to)).toBe(true);
+  });
+
+  it('lists, per door, the rooms that talk to that building with summed weights both ways', () => {
+    const db = openDb(':memory:');
+    const ins = db.prepare(
+      `INSERT INTO code_files (path, path_terms, module, loc, churn30d, is_entry, is_test, doc, symbols, symbol_terms, stamp, indexed_at)
+       VALUES (?, 'x', ?, 10, 0, 0, 0, NULL, '', '', '1:1', '2026-12-17T10:00:00Z')`,
+    );
+    for (const f of ['a/x.ts', 'a/y.ts', 'a/z.ts']) ins.run(f, 'a');
+    for (const f of ['b/p.ts', 'b/q.ts']) ins.run(f, 'b');
+    const e = db.prepare('INSERT INTO code_edges (from_path, to_path, weight) VALUES (?, ?, ?)');
+    e.run('a/x.ts', 'b/p.ts', 2);
+    e.run('a/x.ts', 'b/q.ts', 1);
+    e.run('b/q.ts', 'a/x.ts', 1);
+    e.run('b/p.ts', 'a/y.ts', 5);
+    e.run('a/z.ts', 'a/x.ts', 1);
+    const a = new CodeIndex(db).plan('a');
+    expect(a.doors).toEqual([
+      {
+        module: 'b',
+        out: 3,
+        in: 6,
+        links: [
+          { path: 'a/y.ts', out: 0, in: 5 },
+          { path: 'a/x.ts', out: 3, in: 1 },
+        ],
+      },
+    ]);
+    const b = new CodeIndex(db).plan('b');
+    expect(b.doors[0]!.links).toEqual([
+      { path: 'b/p.ts', out: 5, in: 2 },
+      { path: 'b/q.ts', out: 1, in: 1 },
+    ]);
+    // Rooms that are not sent (cap) are left out of the links; the totals still count them.
+    const capped = new CodeIndex(db).plan('a', 1);
+    const shown = new Set(capped.rooms.map((r) => r.path));
+    expect(capped.doors[0]).toMatchObject({ out: 3, in: 6 });
+    for (const l of capped.doors[0]!.links) expect(shown.has(l.path)).toBe(true);
   });
 
   it('returns an empty plan for a building with no indexed files', () => {

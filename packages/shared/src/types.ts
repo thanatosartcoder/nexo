@@ -667,6 +667,8 @@ export interface PlanDoor {
   edits?: number;
   dx: number;
   dy: number;
+  /** Sent rooms of this building that import that neighbour (out) or are imported by it (in), summed weights, heaviest first (≤ 40). */
+  links?: { path: string; out: number; in: number }[];
 }
 export interface BuildingPlan {
   module: string;
