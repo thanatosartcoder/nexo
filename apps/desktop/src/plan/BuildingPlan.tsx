@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, createContext, lazy, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -17,6 +17,16 @@ import type { BuildingPlan as Plan, PlanDoor, PlanRoom } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { Glass, Pill, Toggle, cx } from '../components/primitives';
 import { useHub } from '../state/store';
+import { hueOf } from './hue';
+
+const Constellation = lazy(() => import('./Constellation').then((m) => ({ default: m.Constellation })));
+/** The floor style draws only the top rooms (the core sends up to 3000 for the constellation, §8.13). */
+const FLOOR_ROOMS = 150;
+const OVERVIEW_ROOMS = 600;
+const STYLES = [
+  ['constellation', 'Constelación'],
+  ['floor', 'Planta'],
+] as const;
 
 type RoomState = 'idle' | 'focus' | 'out' | 'in' | 'dim';
 type RoomData = {
@@ -47,13 +57,6 @@ function cacheLayout(key: string, l: PlanLayout) {
 const STRIPES = 'repeating-linear-gradient(45deg, rgba(255,255,255,.07) 0 6px, transparent 6px 12px)';
 const CENTER = { left: '50%', top: '50%', opacity: 0 } as const;
 
-/** Wing/door hues tuned for the dark atmospheric themes. */
-const PALETTE = ['#7B9BD1', '#7DB38E', '#D9895B', '#B08FD8', '#5FB5AE', '#E3B25E', '#D77F9E', '#A3B866'] as const;
-function hueOf(name: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
-  return PALETTE[(h >>> 0) % PALETTE.length]!;
-}
 const WARM = 'var(--color-level-high)';
 const AMBER = 'var(--color-warning)';
 const BLUE = 'var(--color-blueprint)';
@@ -233,6 +236,9 @@ export function BuildingPlan() {
   const closePlan = useHub((s) => s.closePlan);
   const clearPlanTask = useHub((s) => s.clearPlanTask);
   const building = useHub((s) => s.buildings.find((b) => b.module === s.planModule));
+  const style = useHub((s) => s.planStyle);
+  const setPlanStyle = useHub((s) => s.setPlanStyle);
+  const floor = style === 'floor';
   const [showTests, setShowTests] = useState(false);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
@@ -260,16 +266,19 @@ export function BuildingPlan() {
     return () => clearTimeout(t);
   }, [entering, plan]);
 
-  const rooms = useMemo(() => (plan ? plan.rooms.filter((r) => showTests || !r.isTest) : []), [plan, showTests]);
+  const rooms = useMemo(
+    () => (plan ? (floor ? plan.rooms.slice(0, FLOOR_ROOMS) : plan.rooms).filter((r) => showTests || !r.isTest) : []),
+    [plan, showTests, floor],
+  );
   const layout = useMemo(() => {
-    if (!plan) return undefined;
-    const key = `${plan.module}|${plan.indexedAt ?? ''}|${showTests}|${plan.rooms.length}|${plan.doors.map((d) => d.module).join(',')}`;
+    if (!plan || !floor) return undefined;
+    const key = `${plan.module}|${plan.indexedAt ?? ''}|${showTests}|${rooms.length}|${plan.doors.map((d) => d.module).join(',')}`;
     const hit = layoutCache.get(key);
     if (hit) return hit;
     const l = layoutPlan({ rooms, corridors: plan.corridors, doors: plan.doors });
     cacheLayout(key, l);
     return l;
-  }, [plan, rooms, showTests]);
+  }, [plan, rooms, showTests, floor]);
 
   const corridors = useMemo(() => {
     if (!plan) return [];
@@ -374,6 +383,7 @@ export function BuildingPlan() {
   }, [plan, layout, rooms, selected, neighbors, matches, delivered, edited, order, entering, reduced]);
 
   const edges = useMemo<Edge[]>(() => {
+    if (!floor) return [];
     const focus = selected ?? hovered;
     return corridors.map((c) => {
       const hot = !!focus && (c.from === focus || c.to === focus);
@@ -392,7 +402,7 @@ export function BuildingPlan() {
         },
       };
     });
-  }, [corridors, selected, hovered, reduced]);
+  }, [corridors, selected, hovered, reduced, floor]);
 
   const selectedRoom = rooms.find((r) => r.path === selected);
   useEffect(() => {
@@ -458,7 +468,7 @@ export function BuildingPlan() {
       </div>
     );
   }
-  if (!plan || !layout) {
+  if (!plan || (floor && !layout)) {
     return (
       <div className="relative grid h-full place-items-center text-[13px] text-text-muted">
         {navHeader}
@@ -483,6 +493,7 @@ export function BuildingPlan() {
   }
 
   const task = plan.task;
+  const shownRooms = floor ? Math.min(plan.rooms.length, FLOOR_ROOMS) : plan.rooms.length;
   const roomPaths = new Set(plan.rooms.map((r) => r.path));
   const deliveredHere = task?.delivered ? task.delivered.filter((p) => roomPaths.has(p)).length : 0;
   const provider = building?.activeAgents[0]?.provider;
@@ -490,34 +501,54 @@ export function BuildingPlan() {
   return (
     <div className="relative h-full w-full">
       <style>{PLAN_CSS}</style>
-      <HoverCtx.Provider value={hover}>
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          fitView
-          minZoom={0.2}
-          maxZoom={2}
-          nodesConnectable={false}
-          proOptions={{ hideAttribution: true }}
-          onNodeClick={(_, n) => {
-            if (n.type === 'room') setSelected(n.id === selected ? undefined : n.id);
-            else if (n.type === 'door') openPlan((n.data as DoorData).door.module, { viaDoor: true });
-          }}
-          onPaneClick={() => setSelected(undefined)}
-          onNodeMouseEnter={(_, n) => {
-            if (n.type !== 'room') return;
-            hover.set(n.id);
-            setHovered(n.id);
-          }}
-          onNodeMouseLeave={() => {
-            hover.set(undefined);
-            setHovered(undefined);
-          }}
-        >
-          <Background variant={BackgroundVariant.Lines} gap={28} color="rgba(105,179,242,0.07)" />
-        </ReactFlow>
-      </HoverCtx.Provider>
+      {!floor && (
+        <Suspense fallback={null}>
+          <Constellation
+            module={plan.module}
+            rooms={rooms}
+            corridors={corridors}
+            doors={plan.doors}
+            selected={selected}
+            neighbors={neighbors}
+            matches={matches}
+            edited={edited}
+            delivered={delivered}
+            reduced={reduced}
+            onSelect={setSelected}
+            onDoor={(m) => openPlan(m, { viaDoor: true })}
+          />
+        </Suspense>
+      )}
+      {floor && (
+        <HoverCtx.Provider value={hover}>
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            fitView
+            minZoom={0.2}
+            maxZoom={2}
+            nodesConnectable={false}
+            proOptions={{ hideAttribution: true }}
+            onNodeClick={(_, n) => {
+              if (n.type === 'room') setSelected(n.id === selected ? undefined : n.id);
+              else if (n.type === 'door') openPlan((n.data as DoorData).door.module, { viaDoor: true });
+            }}
+            onPaneClick={() => setSelected(undefined)}
+            onNodeMouseEnter={(_, n) => {
+              if (n.type !== 'room') return;
+              hover.set(n.id);
+              setHovered(n.id);
+            }}
+            onNodeMouseLeave={() => {
+              hover.set(undefined);
+              setHovered(undefined);
+            }}
+          >
+            <Background variant={BackgroundVariant.Lines} gap={28} color="rgba(105,179,242,0.07)" />
+          </ReactFlow>
+        </HoverCtx.Provider>
+      )}
 
       <Glass className="absolute left-5 top-5 z-20 flex w-[300px] flex-col gap-2 p-3">
         <div className="flex items-center gap-2">
@@ -537,13 +568,35 @@ export function BuildingPlan() {
           </button>
         </div>
         <p className="text-[11px] text-text-muted">
-          {rooms.length} salas · {edges.length} pasillos · indexado {ago(plan.indexedAt)}
+          {rooms.length} salas · {corridors.length} pasillos · indexado {ago(plan.indexedAt)}
         </p>
-        {plan.totalFiles > plan.rooms.length && (
+        {plan.totalFiles > shownRooms && (
           <p className="text-[11px] text-warn">
-            Mostrando las {plan.rooms.length} salas más importantes de {plan.totalFiles}.
+            Mostrando las {shownRooms} salas más importantes de {plan.totalFiles}.
           </p>
         )}
+        {!floor && rooms.length > OVERVIEW_ROOMS && (
+          <p className="text-[11px] text-text-muted">Vista general: {OVERVIEW_ROOMS} salas. Acerca el zoom para ver el resto.</p>
+        )}
+        <div role="radiogroup" aria-label="Estilo del plano" className="flex h-8 items-center gap-0.5 rounded-full border border-line p-0.5">
+          {STYLES.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={style === id}
+              onClick={() => setPlanStyle(id)}
+              className="h-full flex-1 rounded-full text-[12px]"
+              style={{
+                background: style === id ? 'var(--color-glass-hover)' : 'transparent',
+                color: style === id ? 'var(--color-text)' : 'var(--color-text-muted)',
+                boxShadow: style === id ? 'inset 0 0 0 1px var(--color-line-strong)' : 'none',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <label className="flex h-8 items-center gap-2 rounded-full border border-line px-3">
           <Search size={13} className="text-text-muted" />
           <input

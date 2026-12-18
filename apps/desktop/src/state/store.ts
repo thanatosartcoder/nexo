@@ -54,6 +54,16 @@ import type {
 /** Max output chunks kept per run in memory (the core keeps the full log). */
 const OUTPUT_CAP = 4000;
 
+export type PlanStyle = 'constellation' | 'floor';
+const PLAN_STYLE_KEY = 'hub-ia:plan-style';
+function loadPlanStyle(): PlanStyle {
+  try {
+    return localStorage.getItem(PLAN_STYLE_KEY) === 'floor' ? 'floor' : 'constellation';
+  } catch {
+    return 'constellation';
+  }
+}
+
 export type ContextTab = 'memory' | 'prompts' | 'rules';
 
 export type Section =
@@ -191,6 +201,9 @@ interface HubState {
   planError?: string;
   /** Buildings visited through doors, for «Volver». */
   planHistory: string[];
+  /** Plan drawing style (§8.13), remembered in localStorage; constellation by default. */
+  planStyle: PlanStyle;
+  setPlanStyle: (style: PlanStyle) => void;
   openPlan: (module: string, opts?: { taskId?: string; viaDoor?: boolean }) => void;
   backPlan: () => void;
   closePlan: () => void;
@@ -366,6 +379,15 @@ export const useHub = create<HubState>((set, get) => ({
   section: 'map',
   mapView: 'city',
   planHistory: [],
+  planStyle: loadPlanStyle(),
+  setPlanStyle: (planStyle) => {
+    set({ planStyle });
+    try {
+      localStorage.setItem(PLAN_STYLE_KEY, planStyle);
+    } catch {
+      // Ignore storage quota errors.
+    }
+  },
   similar: {},
   memoryEntries: [],
   rules: [],
