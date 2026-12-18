@@ -22,3 +22,20 @@ describe('check-i18n scan', () => {
     expect(scan(src, true)).toEqual([]);
   });
 });
+
+describe('check-i18n scan, expressions and template literals', () => {
+  it.each([
+    ['<p>Hola {name}, bienvenido</p>', ['jsx-text']],
+    ['<p>Guardar: {x}</p>', ['jsx-text']],
+    ['<button aria-label={`Close panel`} />', ['attr']],
+  ])('flags %s', (line, rules) => {
+    expect(scan(line, true).map((h) => h.rule)).toEqual(rules);
+  });
+  it.each([
+    'if (a > b && c < d) return;',
+    '<span>{a > b ? x : y}</span>',
+    'const s = `${a}`;',
+  ])('ignores %s', (line) => {
+    expect(scan(line, true)).toEqual([]);
+  });
+});

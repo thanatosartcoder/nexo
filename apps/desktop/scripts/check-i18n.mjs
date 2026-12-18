@@ -12,7 +12,19 @@ export const MIGRATED = [];
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;
 const INLINE_TEXT = />\s*([^<>{}]*[A-Za-zÀ-ÿ]{2,}[^<>{}]*)\s*</;
 const LONE_TEXT = /^\s*[A-Za-zÀ-ÿ¿¡][^;{}()=<>]*$/;
-const ATTR = /\b(?:title|placeholder|aria-label|label|hint|alt)=(?:"([^"]*[A-Za-zÀ-ÿ]{2,}[^"]*)"|\{'([^']*[A-Za-zÀ-ÿ]{2,}[^']*)'\})/;
+const ATTR = /\b(?:title|placeholder|aria-label|label|hint|alt)=(?:"([^"]*)"|\{'([^']*)'\}|\{`([^`]*)`\})/;
+const JSX_TAG = /<[A-Za-z]|<\//;
+/** Replaces balanced {...} expressions (innermost first) with a space. */
+const stripExprs = (s) => {
+  let prev;
+  do {
+    prev = s;
+    s = s.replace(/\{[^{}]*\}/g, ' ');
+  } while (s !== prev);
+  return s;
+};
+/** True when a literal has two letters in a row outside ${...}. */
+const hasWords = (s) => /[A-Za-zÀ-ÿ]{2}/.test(s.replace(/\$\{[^}]*\}/g, ' '));
 const COMMENT = /^\s*(\/\/|\/\*|\*)/;
 const CODE_WORDS = /^\s*(return|const|let|if|else|import|export|case|default|break|type|interface)\b/;
 
@@ -24,9 +36,10 @@ export function scan(source, isTsx) {
     const line = raw.replace(/\/\/.*$/, '');
     if (ACCENT.test(line)) return void hits.push({ line: i + 1, rule: 'accent', text: line.trim() });
     if (!isTsx) return;
-    const inline = INLINE_TEXT.exec(line);
-    if (inline && !/[&|?:]/.test(inline[1])) return void hits.push({ line: i + 1, rule: 'jsx-text', text: inline[1].trim() });
-    if (ATTR.test(line)) return void hits.push({ line: i + 1, rule: 'attr', text: line.trim() });
+    const inline = INLINE_TEXT.exec(stripExprs(line));
+    if (inline && (JSX_TAG.test(line) || !/[&|?:]/.test(inline[1]))) return void hits.push({ line: i + 1, rule: 'jsx-text', text: inline[1].trim() });
+    const attr = ATTR.exec(line);
+    if (attr && hasWords(attr[1] ?? attr[2] ?? attr[3] ?? '')) return void hits.push({ line: i + 1, rule: 'attr', text: line.trim() });
     if (LONE_TEXT.test(line) && !CODE_WORDS.test(line) && /[A-Za-zÀ-ÿ]{2,}\s+[A-Za-zÀ-ÿ]/.test(line))
       hits.push({ line: i + 1, rule: 'jsx-text', text: line.trim() });
   });
