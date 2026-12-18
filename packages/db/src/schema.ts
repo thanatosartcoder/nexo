@@ -153,6 +153,63 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE tasks ADD COLUMN base_branch TEXT;
   `,
+  // 14 · Plan 5 Fase 16: reusable rule slugs explicitly attached to a task.
+  `
+  ALTER TABLE tasks ADD COLUMN rule_slugs TEXT;
+  `,
+  // 15 · Plan 5 Fase 17: per-file code index (files, import edges, FTS) and per-run exploration metrics.
+  `
+  CREATE TABLE code_files (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    path_terms TEXT NOT NULL,
+    module TEXT,
+    loc INTEGER NOT NULL DEFAULT 0,
+    churn30d INTEGER NOT NULL DEFAULT 0,
+    is_entry INTEGER NOT NULL DEFAULT 0,
+    is_test INTEGER NOT NULL DEFAULT 0,
+    doc TEXT,
+    symbols TEXT NOT NULL DEFAULT '',
+    symbol_terms TEXT NOT NULL DEFAULT '',
+    stamp TEXT NOT NULL,
+    indexed_at TEXT NOT NULL
+  );
+  CREATE INDEX code_files_module ON code_files(module);
+  CREATE TABLE code_edges (
+    from_path TEXT NOT NULL,
+    to_path TEXT NOT NULL,
+    weight INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (from_path, to_path)
+  );
+  CREATE INDEX code_edges_to ON code_edges(to_path);
+  CREATE VIRTUAL TABLE code_fts USING fts5(path_terms, symbol_terms, doc, content='code_files', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
+  CREATE TRIGGER code_files_ai AFTER INSERT ON code_files BEGIN
+    INSERT INTO code_fts(rowid, path_terms, symbol_terms, doc) VALUES (new.id, new.path_terms, new.symbol_terms, new.doc);
+  END;
+  CREATE TRIGGER code_files_ad AFTER DELETE ON code_files BEGIN
+    INSERT INTO code_fts(code_fts, rowid, path_terms, symbol_terms, doc) VALUES ('delete', old.id, old.path_terms, old.symbol_terms, old.doc);
+  END;
+  CREATE TRIGGER code_files_au AFTER UPDATE ON code_files BEGIN
+    INSERT INTO code_fts(code_fts, rowid, path_terms, symbol_terms, doc) VALUES ('delete', old.id, old.path_terms, old.symbol_terms, old.doc);
+    INSERT INTO code_fts(rowid, path_terms, symbol_terms, doc) VALUES (new.id, new.path_terms, new.symbol_terms, new.doc);
+  END;
+  CREATE TABLE run_metrics (
+    run_id TEXT PRIMARY KEY,
+    task_id TEXT,
+    module TEXT,
+    graph_injected INTEGER NOT NULL DEFAULT 0,
+    graph_files INTEGER NOT NULL DEFAULT 0,
+    explore_before_edit INTEGER NOT NULL DEFAULT 0,
+    explore_total INTEGER NOT NULL DEFAULT 0,
+    tool_total INTEGER NOT NULL DEFAULT 0,
+    graph_tool_calls INTEGER NOT NULL DEFAULT 0,
+    status TEXT,
+    at TEXT NOT NULL
+  );
+  CREATE INDEX run_metrics_task ON run_metrics(task_id);
+  `,
+  // 16 — Fase 17b: key-file paths injected into each run (building plan overlay).
+  `ALTER TABLE run_metrics ADD COLUMN graph_paths TEXT;`,
 ];
 
 /** Created separately: vec0 needs the sqlite-vec extension loaded. */

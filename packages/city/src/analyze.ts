@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize } from 'node:path';
 import { promisify } from 'node:util';
 import { isTestFile, languageOf, summarizeLanguages } from './languages';
+import { docOf, symbolsOf } from './symbols';
 import { moduleLabels, moduleName, packageNames, psr4Prefixes, rootForPath, type ModuleSpec, type Psr4Entry } from './modules';
 
 const run = promisify(execFile);
@@ -59,9 +60,15 @@ export async function tokeiLoc(repo: string): Promise<Map<string, number> | unde
 export interface FileFacts {
   loc: number;
   imports: string[];
+  /** Names the file defines (Fase 17). */
+  symbols: string[];
+  /** First descriptive comment (Fase 17). */
+  doc?: string;
+  /** `size:mtime`, used by the code index to skip unchanged files. */
+  stamp: string;
 }
 
-const cache = new Map<string, { key: string; facts: FileFacts }>();
+const cache = new Map<string, { key: string; facts: FileFacts; importsRead: boolean }>();
 
 const JS_IMPORT = /(?:^|[\s;])(?:import|export)\s[^'"`]*?from\s*['"]([^'"]+)['"]|(?:^|[\s;(])import\s*['"]([^'"]+)['"]|\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)/gm;
 const PY_IMPORT = /^\s*(?:from\s+(\.+[\w.]*|[\w.]+)\s+import|import\s+([\w.]+))/gm;
@@ -109,10 +116,16 @@ export async function fileFacts(repo: string, file: string, wantImports: boolean
   if (!s.isFile() || s.size > MAX_BYTES) return undefined;
   const key = `${s.size}:${s.mtimeMs}`;
   const hit = cache.get(abs);
-  if (hit?.key === key) return hit.facts;
+  if (hit?.key === key && (hit.importsRead || !wantImports)) return hit.facts;
   const text = await readFile(abs, 'utf8');
-  const facts = { loc: countCode(text), imports: wantImports && IMPORT_EXT.has(extname(file)) ? importsOf(file, text) : [] };
-  cache.set(abs, { key, facts });
+  const facts: FileFacts = {
+    loc: countCode(text),
+    imports: wantImports && IMPORT_EXT.has(extname(file)) ? importsOf(file, text) : [],
+    symbols: symbolsOf(file, text),
+    doc: docOf(file, text),
+    stamp: key,
+  };
+  cache.set(abs, { key, facts, importsRead: wantImports });
   return facts;
 }
 

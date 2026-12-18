@@ -50,6 +50,39 @@ export const GLOBAL_MIGRATIONS: string[] = [
     updated_at TEXT NOT NULL
   );
   `,
+  /* 3 — Plan 5 Fase 16: reusable rules and prompts library with scope inheritance */ `
+  CREATE TABLE rules (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK (scope IN ('global', 'profile', 'repo')),
+    scope_id TEXT NOT NULL DEFAULT '',
+    auto_apply INTEGER NOT NULL DEFAULT 0,
+    roles_json TEXT NOT NULL DEFAULT '[]',
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL,
+    UNIQUE (scope, scope_id, slug)
+  );
+  CREATE INDEX rules_scope_idx ON rules(scope, scope_id);
+
+  CREATE TABLE prompts (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    scope TEXT NOT NULL CHECK (scope IN ('global', 'profile', 'repo')),
+    scope_id TEXT NOT NULL DEFAULT '',
+    rule_slugs_json TEXT NOT NULL DEFAULT '[]',
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    usage_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    UNIQUE (scope, scope_id, slug)
+  );
+  CREATE INDEX prompts_scope_idx ON prompts(scope, scope_id);
+  `,
 ];
 
 /** Opens (and migrates) the global Hub IA SQLite database (~/.hub-ia/global.sqlite). */

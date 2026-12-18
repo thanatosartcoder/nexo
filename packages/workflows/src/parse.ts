@@ -25,6 +25,8 @@ const FIELD_ES: Record<string, string> = {
   role: 'rol',
   models: 'modelos',
   message: 'mensaje',
+  rules: 'reglas',
+  prompt: 'prompt',
 };
 
 export function issuePath(path: readonly PropertyKey[]): string {
@@ -141,6 +143,7 @@ export function flowToYaml(flow: Flow | FlowInput): string {
     ...(f.description ? { description: f.description } : {}),
     version: f.version,
     trigger: f.trigger,
+    ...(f.rules?.length ? { rules: f.rules } : {}),
     ...(f.budget ? { budget: f.budget.onExceed === 'pause' ? { tokens: f.budget.tokens } : f.budget } : {}),
     ...(options ? { options } : {}),
     steps: f.steps,

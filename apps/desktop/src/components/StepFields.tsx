@@ -3,6 +3,11 @@ import { useHub } from '../state/store';
 import { issueFor, stepPath, useDraftActions, type DraftCheck } from '../state/flowDraft';
 import { Field, ModelOptions, Select, TextArea, TextInput } from './fields';
 import { cx } from './primitives';
+import { PromptPickerButton, appendPromptText } from './PromptPicker';
+import { RuleChipsPicker } from './RuleChipsPicker';
+import { useApplicableLibrary } from '../state/library';
+
+const EMPTY_SLUGS: string[] = [];
 
 /** Fields of one flow step (SPEC §12.1 #2 inspector): model, fallback, token cap, MCP and instructions. */
 export function StepFields({ index, step, check, compact }: { index: number; step: Record<string, any>; check: DraftCheck; compact?: boolean }) {
@@ -10,6 +15,9 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
   const defaultModel = useHub((s) => s.defaultModel?.model ?? 'gemini-4-neon');
   const draftSteps: Record<string, any>[] = useHub((s) => (Array.isArray(s.draft?.flow.steps) ? s.draft!.flow.steps : []));
   const { setStep } = useDraftActions();
+  const { prompts } = useApplicableLibrary();
+  const linkedPrompt: string | undefined = step.prompt;
+  const promptEntry = linkedPrompt ? prompts.find((p) => p.slug === linkedPrompt) : undefined;
   const err = (field: string) => issueFor(check, stepPath(index, field));
   const mcp: string[] | undefined = step.mcp;
   const role = (ROLES as readonly string[]).includes(step.role) ? (step.role as FlowRole) : undefined;
@@ -152,6 +160,57 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
               onChange={(e) => setStep(index, { instructions: e.target.value || undefined })}
             />
           </Field>
+          <div className={cx('flex justify-end', compact ? '' : 'col-span-2')}>
+            <PromptPickerButton
+              align="right"
+              onSelect={(pick) => setStep(index, { instructions: appendPromptText(step.instructions ?? '', pick.text) })}
+            />
+          </div>
+          <Field
+            label="Prompt reutilizable (opcional)"
+            error={err('prompt')}
+            hint={
+              linkedPrompt && !promptEntry
+                ? `«${linkedPrompt}» no existe en la librería de este repo`
+                : 'Se rellena con los datos de la tarea al ejecutar el paso; sus reglas también se aplican'
+            }
+          >
+            <Select value={linkedPrompt ?? ''} invalid={!!err('prompt')} onChange={(e) => setStep(index, { prompt: e.target.value || undefined })}>
+              <option value="" className="bg-panel-solid">
+                Sin prompt
+              </option>
+              {linkedPrompt && !promptEntry && (
+                <option value={linkedPrompt} className="bg-panel-solid">
+                  /{linkedPrompt} (no existe)
+                </option>
+              )}
+              {prompts.map((p) => (
+                <option key={p.id} value={p.slug} className="bg-panel-solid">
+                  {p.title} · /{p.slug}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {promptEntry && (
+            <div className="flex items-end">
+              <button
+                type="button"
+                title="Copia el texto del prompt en las instrucciones y quita la referencia, para un YAML que no dependa de la librería"
+                onClick={() => setStep(index, { instructions: appendPromptText(step.instructions ?? '', promptEntry.body), prompt: undefined })}
+                className="h-9 rounded-full border border-line px-3 text-[12px] text-text-muted transition-colors hover:text-text"
+              >
+                Expandir a instrucciones
+              </button>
+            </div>
+          )}
+          <div className={compact ? '' : 'col-span-2'}>
+            <RuleChipsPicker
+              label="Reglas del paso (opcional)"
+              value={Array.isArray(step.rules) ? step.rules : EMPTY_SLUGS}
+              onChange={(next) => setStep(index, { rules: next.length ? next : undefined })}
+            />
+            {err('reglas') && <span className="text-[12px] text-danger">{err('reglas')}</span>}
+          </div>
           {index > 0 && (
             <>
               <Field label="Si falla, volver a" error={err('onFail.goto') ?? err('onFail')} hint="Si falla o reporta error, reintenta desde ese paso">

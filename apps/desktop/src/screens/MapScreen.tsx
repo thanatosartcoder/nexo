@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowLeft,
@@ -33,6 +33,8 @@ import { LanguageBar } from '../components/LanguageBar';
 import { TaskList } from '../components/TaskList';
 import { Glass, Pill, cx } from '../components/primitives';
 import { useHub } from '../state/store';
+
+const BuildingPlan = lazy(() => import('../plan/BuildingPlan').then((m) => ({ default: m.BuildingPlan })));
 
 const LAYERS: { id: CityLayer; label: string; desc: string }[] = [
   { id: 'normal', label: 'Normal', desc: 'Arcilla + proveedor trabajando' },
@@ -217,6 +219,7 @@ function BuildingCard() {
   const send = useHub((s) => s.send);
   const openTask = useHub((s) => s.openTask);
   const openMemory = useHub((s) => s.openMemory);
+  const openPlan = useHub((s) => s.openPlan);
   const [tab, setTab] = useState<'summary' | 'files' | 'memory'>('summary');
   const [quickTask, setQuickTask] = useState('');
 
@@ -288,6 +291,16 @@ function BuildingCard() {
 
       {tab === 'summary' && (
         <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+          {live && (
+            <button
+              type="button"
+              onClick={() => openPlan(cityScope[0] ?? b.module)}
+              className="flex h-9 w-full items-center gap-2 rounded-[12px] border border-blueprint/50 px-3 text-left text-[13px] font-medium text-text transition-colors hover:bg-glass-hover"
+            >
+              <LayoutGrid size={15} className="text-blueprint" />
+              Plano
+            </button>
+          )}
           {b.hasChildren && live && (
             <button
               type="button"
@@ -366,7 +379,7 @@ function BuildingCard() {
                 if (!title) return;
                 const scopeLabel = [...cityScope, b.module].join('/');
                 const desc = b.paths?.length ? `Módulo: ${scopeLabel}\nRutas: ${b.paths.join(', ')}` : `Módulo: ${scopeLabel}`;
-                send({ c: 'task.create', title, description: desc });
+                send({ c: 'task.create', title, description: desc, module: cityScope[0] ?? b.module });
                 setQuickTask('');
               }}
             >
@@ -711,6 +724,7 @@ export function MapScreen() {
   const proposal = useHub((s) => s.proposal);
   const mode = useHub((s) => s.mode);
   const organizingCity = useHub((s) => s.organizingCity);
+  const mapView = useHub((s) => s.mapView);
   // Simulate on the provider that is working right now (live), Claude in the simulator.
   const simProvider = useHub((s) => (s.mode === 'live' ? s.runs.find((r) => r.status === 'running')?.model.provider : 'claude'));
   const [turns, setTurns] = useState(0);
@@ -887,6 +901,7 @@ export function MapScreen() {
   useEffect(() => {
     if (mode !== 'live' || paletteOpen) return;
     const onKey = (e: KeyboardEvent) => {
+      if (useHub.getState().mapView === 'plan') return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
@@ -913,6 +928,11 @@ export function MapScreen() {
     <div className="flex min-h-0 flex-1 gap-4">
       {!listCollapsed && <TaskList />}
       <div className="glass relative min-w-0 flex-1 overflow-hidden rounded-[var(--radius-canvas)] !bg-transparent">
+        {mapView === 'plan' ? (
+          <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-text-muted">Dibujando el plano…</div>}>
+            <BuildingPlan />
+          </Suspense>
+        ) : (
         <City
           buildings={buildings}
           selected={selected}
@@ -933,6 +953,17 @@ export function MapScreen() {
           resetSeq={resetSeq}
           onViewportChange={handleViewportChange}
         />
+        )}
+        {mapView === 'plan' && (
+          <Pill
+            aria-label={listCollapsed ? 'Mostrar lista de tareas' : 'Ocultar lista de tareas'}
+            className="absolute bottom-5 left-5 z-20 w-11 !px-0"
+            onClick={toggleList}
+          >
+            {listCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </Pill>
+        )}
+        {mapView === 'city' && (<>
         <div className="absolute left-5 top-5 z-20 flex max-w-[52%] flex-wrap items-center gap-2">
           <BreadcrumbBar />
           <RepoLanguagesPill />
@@ -1128,6 +1159,7 @@ export function MapScreen() {
           </Pill>
         </div>
         <Legend layer={layer} impactActive={Boolean(impactCounts)} />
+        </>)}
       </div>
     </div>
   );

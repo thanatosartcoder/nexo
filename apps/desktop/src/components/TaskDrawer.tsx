@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
 import { appendChecklistItem, parseChecklist, toggleChecklistItem, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
 import { useHub } from '../state/store';
 import { MarkdownView } from './MarkdownView';
 import { Pill, ProviderBadge, cx } from './primitives';
+import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptContext } from './PromptPicker';
+import { RuleChipsPicker } from './RuleChipsPicker';
 import { StatusBadge } from './TaskCard';
 import { Terminal } from './Terminal';
 import { WorktreeTerminal } from './WorktreeTerminal';
@@ -300,6 +302,8 @@ function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
   );
 }
 
+const EMPTY_SLUGS: string[] = [];
+
 /** Task detail (SPEC §12.1 #1): live CLI output, tokens, cost, time and "Pasar la posta". */
 export function TaskDrawer() {
   const openTaskId = useHub((s) => s.openTaskId);
@@ -309,6 +313,7 @@ export function TaskDrawer() {
   const mode = useHub((s) => s.mode);
   const send = useHub((s) => s.send);
   const openTask = useHub((s) => s.openTask);
+  const openPlan = useHub((s) => s.openPlan);
   const openDiff = useHub((s) => s.openDiff);
   const openArena = useHub((s) => s.openArena);
   const output = useHub((s) => s.output);
@@ -335,6 +340,25 @@ export function TaskDrawer() {
   const [draftChecklist, setDraftChecklist] = useState<{ text: string; checked: boolean }[]>([]);
   const [draftNewItem, setDraftNewItem] = useState('');
   const [previewDesc, setPreviewDesc] = useState(false);
+  const projectName = useHub((s) => s.projectName);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  const promptContext = useMemo<PromptContext | undefined>(
+    () =>
+      task && {
+        tarea: task.title,
+        descripcion: task.description,
+        rama: `hub/${task.id}`,
+        repo: projectName,
+        ...(task.module && task.module !== '—' ? { modulo: task.module } : {}),
+      },
+    [task?.id, task?.title, task?.description, task?.module, projectName], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  /** Rules linked to a picked prompt are attached to the task right away. */
+  const attachRules = (slugs: string[]) => {
+    if (!task || !slugs.length) return;
+    const next = [...new Set([...(task.ruleSlugs ?? []), ...slugs])];
+    if (next.length !== (task.ruleSlugs ?? []).length) send({ c: 'task.update', taskId: task.id, ruleSlugs: next });
+  };
 
   const startEditing = () => {
     if (!task) return;
@@ -452,6 +476,18 @@ export function TaskDrawer() {
               <X size={18} />
             </button>
           </div>
+          {live && task.module && task.module !== '—' && (
+            <button
+              type="button"
+              onClick={() => {
+                openPlan(task.module, { taskId: task.id });
+                openTask(undefined);
+              }}
+              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-blueprint/50 px-2.5 text-[11px] text-blueprint hover:bg-glass-hover"
+            >
+              <LayoutGrid size={12} /> Ver en el plano
+            </button>
+          )}
           {live && latest && (
             <button
               type="button"
@@ -502,6 +538,17 @@ export function TaskDrawer() {
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
                   <span className="label-mono">Descripción (Markdown)</span>
+                  <div className="ml-auto mr-2">
+                    <PromptPickerButton
+                      align="right"
+                      context={promptContext}
+                      onSelect={(pick) => {
+                        setDraftDesc((d) => appendPromptText(d, pick.text));
+                        setPreviewDesc(false);
+                        attachRules(pick.ruleSlugs);
+                      }}
+                    />
+                  </div>
                   <div className="flex rounded-full border border-line bg-surface p-0.5 text-[10.5px]">
                     <button
                       type="button"
@@ -534,7 +581,9 @@ export function TaskDrawer() {
                     )}
                   </div>
                 ) : (
+                  <div className="relative flex flex-col">
                   <textarea
+                    ref={descRef}
                     autoFocus
                     rows={4}
                     aria-label="Descripción de la tarea"
@@ -546,9 +595,11 @@ export function TaskDrawer() {
                         saveEditing();
                       }
                     }}
-                    placeholder="Contexto, ticket de Jira, criterios de aceptación, rama o archivos clave (soporta Markdown)…"
+                    placeholder="Contexto, criterios de aceptación o archivos clave (Markdown; escribe / para usar un prompt)…"
                     className="rounded-[12px] border border-line bg-surface p-3 text-[12.5px] leading-relaxed text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
                   />
+                  <SlashPromptMenu inputRef={descRef} value={draftDesc} onChange={setDraftDesc} context={promptContext} onRules={attachRules} />
+                  </div>
                 )}
               </div>
               <div className="flex flex-col gap-1.5">
@@ -670,6 +721,17 @@ export function TaskDrawer() {
             </div>
           )}
         </div>
+
+        {live && (
+          <div className="rounded-[16px] border border-line p-3.5">
+            <RuleChipsPicker
+              label="Reglas de la tarea"
+              value={task.ruleSlugs ?? EMPTY_SLUGS}
+              onChange={(next) => send({ c: 'task.update', taskId: task.id, ruleSlugs: next.length ? next : null })}
+              showAutoCount
+            />
+          </div>
+        )}
 
         {live && runs.length === 0 && branches.length > 0 && (
           <label className="flex items-center gap-2 rounded-[14px] border border-line px-3 py-2 text-xs">
@@ -818,6 +880,18 @@ export function TaskDrawer() {
 
         <fieldset className="flex flex-col gap-2 rounded-[16px] border border-line p-3">
           <legend className="label-mono px-1">Pasar la posta</legend>
+          {live && (
+            <div className="flex justify-end">
+              <PromptPickerButton
+                align="right"
+                context={promptContext}
+                onSelect={(pick) => {
+                  setNote((n) => appendPromptText(n, pick.text));
+                  attachRules(pick.ruleSlugs);
+                }}
+              />
+            </div>
+          )}
           <div className="flex items-end gap-2">
             <ModelSelect label="A" value={target} onChange={setTarget} models={models} />
             <Pill
@@ -831,12 +905,13 @@ export function TaskDrawer() {
               <ArrowRightLeft size={14} /> Pasar
             </Pill>
           </div>
-          <input
+          <textarea
+            rows={note.includes('\n') ? 4 : 1}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Indicación opcional para el siguiente agente…"
             aria-label="Indicación para el siguiente agente"
-            className="h-10 rounded-full bg-glass px-4 text-[13px] text-text placeholder:text-text-muted focus:outline-none"
+            className="resize-none rounded-[12px] border border-line bg-surface p-3 text-[12.5px] leading-relaxed text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
           />
         </fieldset>
 

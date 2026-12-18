@@ -4,6 +4,7 @@ import { newId, now, openDb, type GlobalDb, type HubDb } from '@hub/db';
 import type { Embedder } from '@hub/context-hub';
 import type { HubCommand, HubEvent, ProviderAdapter, RepoRef, Snapshot, WorkspaceProfile } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
+import { PromptLibrary, applyLibraryCommand, isLibraryCommand } from './prompt-library';
 import { weeklyReportMulti } from './report';
 
 /** Shared contract served over the local WebSocket bus (Orchestrator or Workspace). */
@@ -54,9 +55,12 @@ export class Workspace implements CoreTarget {
   private activePath: string;
   private pollTimer?: ReturnType<typeof setInterval>;
   private resetTimer?: ReturnType<typeof setInterval>;
+  /** One library for every open repo: it lives in global.sqlite (Plan 5, Fase 16). */
+  readonly promptLibrary: PromptLibrary;
 
   constructor(private readonly cfg: WorkspaceConfig) {
     this.activePath = resolve(cfg.initialRepo);
+    this.promptLibrary = new PromptLibrary(cfg.globalDb);
   }
 
   async init(): Promise<void> {
@@ -146,6 +150,8 @@ export class Workspace implements CoreTarget {
       globalDb: this.cfg.globalDb,
       tokensSince: (provider, since) => this.tokensSince(provider, since),
       profileAllowedCommands: () => this.profileCommandsFor(resolved),
+      promptLibrary: this.promptLibrary,
+      profileIdsForRepo: () => this.profileIdsFor(resolved),
       dbPath,
       contextHubEntry: this.cfg.contextHubEntry,
       modelsDir: this.cfg.modelsDir,
@@ -258,6 +264,14 @@ export class Workspace implements CoreTarget {
     return [...out];
   }
 
+  /** Profiles `repoPath` belongs to, for profile-scoped rules and prompts. */
+  profileIdsFor(repoPath: string): string[] {
+    const resolved = resolve(repoPath);
+    return this.profiles()
+      .filter((p) => p.repos.some((r) => resolve(r) === resolved))
+      .map((p) => p.id);
+  }
+
   saveProfile(input: {
     id?: string;
     name: string;
@@ -334,6 +348,8 @@ export class Workspace implements CoreTarget {
       ...this.active().orchestrator.snapshot(),
       repos: this.repos(),
       profiles: this.profiles(),
+      rules: this.promptLibrary.listRules(),
+      prompts: this.promptLibrary.listPrompts(),
     };
   }
 
@@ -436,6 +452,12 @@ export class Workspace implements CoreTarget {
           return;
         }
         default:
+          if (isLibraryCommand(cmd)) {
+            const res = applyLibraryCommand(this.promptLibrary, cmd);
+            if (res.notice) this.emit({ t: 'notice', tone: 'info', message: res.notice });
+            this.emit({ t: 'library.updated', rules: this.promptLibrary.listRules(), prompts: this.promptLibrary.listPrompts() });
+            return;
+          }
           await this.active().orchestrator.handle(cmd);
       }
     } catch (err) {

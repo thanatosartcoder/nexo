@@ -17,3 +17,4 @@ export {
   truncateCheckLog,
   type GhProbe,
 } from './pr-panel';
+export * from './prompt-library';

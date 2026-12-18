@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckSquare, Download, GitBranch, Loader2, Plus, X } from 'lucide-react';
 import { appendChecklistItem, type TaskStatus } from '@hub/shared';
+import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptPick } from '../components/PromptPicker';
+import { RuleChipsPicker } from '../components/RuleChipsPicker';
 import { TaskCard } from '../components/TaskCard';
 import { Count, Glass, Pill, ProviderBadge, cx } from '../components/primitives';
 import { matchesFilters, useFilters } from '../state/filters';
@@ -42,7 +44,15 @@ export function TasksScreen() {
   const [newItem, setNewItem] = useState('');
   const [model, setModel] = useState('');
   const [baseBranch, setBaseBranch] = useState('');
+  const [ruleSlugs, setRuleSlugs] = useState<string[]>([]);
+  const projectName = useHub((s) => s.projectName);
+  const descRef = useRef<HTMLTextAreaElement>(null);
   const appliedSeqRef = useRef<number>(0);
+  const mergeRules = (slugs: string[]) => setRuleSlugs((prev) => [...new Set([...prev, ...slugs])]);
+  const insertPrompt = (pick: PromptPick) => {
+    setDescription((d) => appendPromptText(d, pick.text));
+    mergeRules(pick.ruleSlugs);
+  };
 
   const looksLikeTicket = mode === 'live' && isTicketInput(title);
   const myTicketImport = ticketImport && ticketImport.source === 'modal' ? ticketImport : undefined;
@@ -91,7 +101,9 @@ export function TasksScreen() {
       ...(fullDesc ? { description: fullDesc } : {}),
       ...(model ? { model } : {}),
       ...(baseBranch.trim() ? { baseBranch: baseBranch.trim() } : {}),
+      ...(ruleSlugs.length ? { ruleSlugs } : {}),
     });
+    setRuleSlugs([]);
     setTitle('');
     setDescription('');
     setChecklist([]);
@@ -247,9 +259,15 @@ export function TasksScreen() {
                 </div>
               )}
             </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="label-mono">Descripción y contexto</span>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="label-mono">Descripción y contexto</span>
+                {mode === 'live' && <PromptPickerButton align="right" context={{ tarea: title.trim() || undefined, repo: projectName }} onSelect={insertPrompt} />}
+              </div>
+              <div className="relative flex flex-col">
               <textarea
+                ref={descRef}
+                aria-label="Descripción y contexto"
                 rows={4}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -259,10 +277,21 @@ export function TasksScreen() {
                     createTask();
                   }
                 }}
-                placeholder="Pega aquí el ticket de Jira, contexto, qué quieres probar o cambiar, archivos clave…"
+                placeholder="Pega aquí el ticket de Jira, contexto, qué quieres probar o cambiar, archivos clave… (escribe / para usar un prompt)"
                 className="rounded-[14px] border border-line bg-surface p-3.5 text-[13px] leading-relaxed text-text placeholder:text-text-muted focus:border-cta/60 focus:outline-none"
               />
-            </label>
+              {mode === 'live' && (
+                <SlashPromptMenu
+                  inputRef={descRef}
+                  value={description}
+                  onChange={setDescription}
+                  context={{ tarea: title.trim() || undefined, repo: projectName }}
+                  onRules={mergeRules}
+                />
+              )}
+              </div>
+            </div>
+            {mode === 'live' && <RuleChipsPicker label="Reglas de la tarea (opcional)" value={ruleSlugs} onChange={setRuleSlugs} showAutoCount />}
             <div className="flex flex-col gap-2">
               <span className="label-mono flex items-center gap-1.5">
                 <CheckSquare size={12} /> Checklist / Subtareas {checklist.length > 0 ? `(${checklist.length})` : '(opcional)'}

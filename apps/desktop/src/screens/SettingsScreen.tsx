@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Check, Compass, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, Trash2, Volume2 } from 'lucide-react';
 import type { AssignmentTable, ModelPrice, ModelRef, NotificationPrefs, Provider, WorkspaceProfile } from '@hub/shared';
@@ -8,6 +8,8 @@ import { askNotificationPermission, notificationPermission } from '../state/noti
 import { playSound } from '../state/sounds';
 import { useHub } from '../state/store';
 import { Glass, Pill, ProviderBadge, ProviderIcon, Toggle, cx } from '../components/primitives';
+
+const CodeGraphCard = lazy(() => import('../components/CodeGraphCard').then((m) => ({ default: m.CodeGraphCard })));
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
@@ -468,6 +470,15 @@ export function SettingsScreen() {
             />
             <span className="mt-1 block text-xs text-text-muted">Separados por comas. Una tarea que los menciona sube un nivel.</span>
           </label>
+        </Section>
+
+        <Section
+          title="Grafo de código"
+          hint="Nexo indexa los archivos del proyecto y da a los agentes los archivos clave del edificio de cada tarea. Aquí ves si eso reduce la exploración."
+        >
+          <Suspense fallback={<p className="text-sm text-text-muted">Cargando…</p>}>
+            <CodeGraphCard />
+          </Suspense>
         </Section>
 
         <Section title="Precios equivalentes" hint="USD por millón de tokens. Las suscripciones no cobran por token: solo sirven para comparar modelos en «costo equivalente».">

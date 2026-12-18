@@ -32,6 +32,13 @@ export class CityService {
   locSource: 'tokei' | 'hub' = 'hub';
   lastFiles: string[] = [];
   private lastChurn = new Map<string, number>();
+
+  /** Called after every top-level pass (Fase 17: the code index syncs here). Errors are swallowed by the caller. */
+  onComputed?: () => Promise<void> | void;
+
+  get churn(): Map<string, number> {
+    return this.lastChurn;
+  }
   private subCache = new Map<string, SubCityModel>();
   private watcher?: FSWatcher;
   private timer?: ReturnType<typeof setTimeout>;
@@ -116,6 +123,11 @@ export class CityService {
     this.roads = city.roads;
     this.languages = city.languages;
     this.locSource = city.locSource;
+    try {
+      await this.onComputed?.();
+    } catch (err) {
+      console.warn(`[city] onComputed failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** Computes (or returns cached) sub-city for `scope` (`[]` = root city). */

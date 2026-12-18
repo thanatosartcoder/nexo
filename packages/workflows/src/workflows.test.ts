@@ -246,3 +246,125 @@ steps:
     expect(single.ok).toBe(false);
   });
 });
+
+describe('prompts and rules references', () => {
+  it('parses and round-trips flow rules, step prompt, and step rules', () => {
+    const yaml = `name: Flujo con librería
+rules:
+  - estilo-php
+  - convenciones-git
+steps:
+  - role: custom
+    name: Revisor de estilo
+    model: claude-sonnet-5-5
+    prompt: revisar-estilo-php
+    rules:
+      - sin-any
+  - role: implementer
+    model: gemini-4-neon
+    instructions: Aplica los cambios mínimos.
+`;
+    const r = parseFlowYaml(yaml, KNOWN);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.flow.rules).toEqual(['estilo-php', 'convenciones-git']);
+    expect(r.flow.steps[0]).toMatchObject({
+      role: 'custom',
+      prompt: 'revisar-estilo-php',
+      rules: ['sin-any'],
+    });
+
+    const exported = flowToYaml(r.flow);
+    expect(exported).toMatch(/^rules:\n  - estilo-php\n  - convenciones-git/m);
+    expect(exported).toMatch(/prompt: revisar-estilo-php/);
+
+    const roundTripped = parseFlowYaml(exported, KNOWN);
+    expect(roundTripped.ok).toBe(true);
+    if (!roundTripped.ok) return;
+    expect(flowToYaml(roundTripped.flow)).toBe(exported);
+  });
+
+  it('omits empty top-level rules when serializing to YAML', () => {
+    const yaml = flowToYaml({
+      name: 'Sin reglas',
+      rules: [],
+      steps: [{ role: 'implementer', model: 'gemini-4-neon', instructions: 'Hazlo.' }],
+    });
+    expect(yaml).not.toMatch(/^rules:/m);
+  });
+
+  it('rejects a custom step when both instructions and prompt are missing', () => {
+    const r = parseFlowYaml(
+      `name: Custom vacío
+steps:
+  - role: custom
+    model: gemini-4-neon
+    rules:
+      - estilo-php
+`,
+      KNOWN,
+    );
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.issues).toContainEqual(
+      expect.objectContaining({
+        path: 'pasos[1].instrucciones',
+        message: 'un paso personalizado necesita instrucciones o un prompt',
+      }),
+    );
+  });
+
+  it('rejects invalid slugs in flow.rules, step.prompt, and step.rules with Spanish paths', () => {
+    const r = parseFlowYaml(
+      `name: Slugs inválidos
+rules:
+  - Slug_Malo
+steps:
+  - role: custom
+    model: gemini-4-neon
+    prompt: Mayusculas
+    rules:
+      - con espacios
+`,
+      KNOWN,
+    );
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    const paths = r.issues.map((i) => i.path);
+    expect(paths).toContain('reglas[1]');
+    expect(paths).toContain('pasos[1].prompt');
+    expect(paths).toContain('pasos[1].reglas[1]');
+    for (const issue of r.issues) {
+      expect(issue.message).toBe('usa minúsculas, números y guiones (ej. estilo-php)');
+    }
+  });
+
+  it('rejects more than 20 rules on a flow or step', () => {
+    const twentyOne = Array.from({ length: 21 }, (_, idx) => `regla-${idx + 1}`);
+    const r = validateFlow({
+      name: 'Demasiadas reglas',
+      rules: twentyOne,
+      steps: [
+        {
+          role: 'implementer',
+          model: 'gemini-4-neon',
+          rules: twentyOne,
+        },
+      ],
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.issues).toContainEqual(
+      expect.objectContaining({
+        path: 'reglas',
+        message: 'máximo 20 reglas por flujo',
+      }),
+    );
+    expect(r.issues).toContainEqual(
+      expect.objectContaining({
+        path: 'pasos[1].reglas',
+        message: 'máximo 20 reglas por paso',
+      }),
+    );
+  });
+});

@@ -39,15 +39,32 @@ import type {
   PlayerState,
   QuotaWindow,
   RepoRef,
+  ReusablePrompt,
+  ReusableRule,
   Run,
   Task,
   ThemeId,
   WorkflowView,
   WorkspaceProfile,
+  CodeGraphStats,
+  CodeIndexStatus,
+  BuildingPlan,
 } from '@hub/shared';
 
 /** Max output chunks kept per run in memory (the core keeps the full log). */
 const OUTPUT_CAP = 4000;
+
+export type PlanStyle = 'constellation' | 'floor';
+const PLAN_STYLE_KEY = 'hub-ia:plan-style';
+function loadPlanStyle(): PlanStyle {
+  try {
+    return localStorage.getItem(PLAN_STYLE_KEY) === 'floor' ? 'floor' : 'constellation';
+  } catch {
+    return 'constellation';
+  }
+}
+
+export type ContextTab = 'memory' | 'prompts' | 'rules';
 
 export type Section =
   | 'tasks'
@@ -170,6 +187,30 @@ interface HubState {
   similar: Record<string, SimilarWork[]>;
   report?: WeeklyReport;
   memoryEntries: MemoryEntry[];
+  /** Reusable prompts & rules library (Plan 5, Fase 16). */
+  rules: ReusableRule[];
+  prompts: ReusablePrompt[];
+  contextTab: ContextTab;
+  codeIndex?: CodeIndexStatus;
+  codeGraphStats?: CodeGraphStats;
+  /** Fase 17b: the map shows the 3D city or a building plan. */
+  mapView: 'city' | 'plan';
+  plan?: BuildingPlan;
+  planModule?: string;
+  planTaskId?: string;
+  planError?: string;
+  /** Buildings visited through doors, for «Volver». */
+  planHistory: string[];
+  /** Plan drawing style (§8.13), remembered in localStorage; constellation by default. */
+  planStyle: PlanStyle;
+  setPlanStyle: (style: PlanStyle) => void;
+  openPlan: (module: string, opts?: { taskId?: string; viaDoor?: boolean }) => void;
+  backPlan: () => void;
+  closePlan: () => void;
+  clearPlanTask: () => void;
+  /** Rule or prompt to select when opening its tab (⌘K, "Nueva regla"). */
+  selectedLibraryId?: string;
+  setContextTab: (tab: ContextTab, selectedId?: string) => void;
   contextMd: string;
   docCandidates?: DocCandidate[];
   memoryFilterModule?: string;
@@ -336,8 +377,23 @@ export const useHub = create<HubState>((set, get) => ({
   },
   player: { xp: 0, level: 1, streakDays: 0 },
   section: 'map',
+  mapView: 'city',
+  planHistory: [],
+  planStyle: loadPlanStyle(),
+  setPlanStyle: (planStyle) => {
+    set({ planStyle });
+    try {
+      localStorage.setItem(PLAN_STYLE_KEY, planStyle);
+    } catch {
+      // Ignore storage quota errors.
+    }
+  },
   similar: {},
   memoryEntries: [],
+  rules: [],
+  prompts: [],
+  contextTab: 'memory',
+  setContextTab: (contextTab, selectedLibraryId) => set({ contextTab, selectedLibraryId }),
   contextMd: '',
   paletteOpen: false,
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
@@ -388,6 +444,35 @@ export const useHub = create<HubState>((set, get) => ({
     set({ diffTaskId });
     if (diffTaskId) get().send({ c: 'task.diff', taskId: diffTaskId });
   },
+  openPlan: (module, opts = {}) => {
+    const s = get();
+    const planHistory = opts.viaDoor && s.planModule ? [...s.planHistory, s.planModule] : opts.viaDoor ? s.planHistory : [];
+    const planTaskId = opts.viaDoor ? s.planTaskId : opts.taskId;
+    set({
+      section: 'map',
+      mapView: 'plan',
+      planModule: module,
+      planTaskId,
+      planHistory,
+      planError: undefined,
+      plan: s.plan?.module === module && s.planTaskId === planTaskId ? s.plan : undefined,
+    });
+    s.send({ c: 'codeGraph.plan', module, ...(planTaskId ? { taskId: planTaskId } : {}) });
+  },
+  backPlan: () => {
+    const s = get();
+    const prev = s.planHistory.at(-1);
+    if (!prev) return s.closePlan();
+    set({ planHistory: s.planHistory.slice(0, -1), planModule: prev, plan: undefined, planError: undefined });
+    s.send({ c: 'codeGraph.plan', module: prev, ...(s.planTaskId ? { taskId: s.planTaskId } : {}) });
+  },
+  clearPlanTask: () => {
+    const s = get();
+    if (!s.planModule) return;
+    set({ planTaskId: undefined });
+    s.send({ c: 'codeGraph.plan', module: s.planModule });
+  },
+  closePlan: () => set({ mapView: 'city', plan: undefined, planModule: undefined, planTaskId: undefined, planError: undefined, planHistory: [] }),
   openMemory: (opts) =>
     set({
       section: 'context',
@@ -462,6 +547,9 @@ export const useHub = create<HubState>((set, get) => ({
           forecasts: s.forecasts ?? [],
           flows: s.flows ?? [],
           workflows: s.workflows ?? [],
+          rules: s.rules ?? [],
+          prompts: s.prompts ?? [],
+          codeIndex: s.codeIndex,
           selectedModule: switchedRepo ? s.workflow?.module : (get().selectedModule ?? s.workflow?.module),
           // A new snapshot may come from another project: drop stale UI state.
           openTaskId: s.tasks.some((t) => t.id === get().openTaskId) ? get().openTaskId : undefined,
@@ -477,6 +565,13 @@ export const useHub = create<HubState>((set, get) => ({
                 arenaTaskId: undefined,
                 worktrees: undefined,
                 similar: {},
+                codeGraphStats: undefined,
+                mapView: 'city',
+                plan: undefined,
+                planModule: undefined,
+                planTaskId: undefined,
+                planError: undefined,
+                planHistory: [],
                 memoryEntries: [],
                 contextMd: '',
                 docCandidates: undefined,
@@ -593,6 +688,34 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'workspace.profiles':
         set({ profiles: e.profiles, repos: e.repos });
+        break;
+      case 'codeIndex.updated':
+        {
+          const s = get();
+          const prev = s.codeIndex;
+          set({ codeIndex: e.status });
+          const finished = prev?.state === 'indexing' || prev?.indexedAt !== e.status.indexedAt;
+          if (s.mapView === 'plan' && s.planModule && e.status.state === 'idle' && finished) {
+            s.send({ c: 'codeGraph.plan', module: s.planModule, ...(s.planTaskId ? { taskId: s.planTaskId } : {}) });
+          }
+        }
+        break;
+      case 'codeGraph.plan':
+        {
+          const s = get();
+          if (e.plan.module !== s.planModule) break;
+          if (e.plan.task?.id === s.planTaskId) set({ plan: e.plan, planError: undefined });
+          else if (s.planTaskId && !e.plan.task) set({ plan: e.plan, planError: undefined, planTaskId: undefined });
+        }
+        break;
+      case 'codeGraph.planError':
+        if (e.module === get().planModule) set({ planError: e.error });
+        break;
+      case 'codeGraph.stats':
+        set({ codeGraphStats: e.stats });
+        break;
+      case 'library.updated':
+        set({ rules: e.rules, prompts: e.prompts });
         break;
       case 'task.diff':
         set({ diffs: { ...get().diffs, [e.diff.taskId]: e.diff } });

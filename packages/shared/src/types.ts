@@ -75,6 +75,8 @@ export interface Task {
   model: ModelRef;
   tokens: number;
   workflowSlug?: string;
+  /** Slugs of ReusableRule explicitly attached to this task (Plan 5, Fase 16). */
+  ruleSlugs?: string[];
   /** true = model chosen by hand; the router never changes it (SPEC §7.3). */
   manual?: boolean;
   /** Why the classifier picked this level (SPEC §7.1). */
@@ -607,6 +609,108 @@ export interface Snapshot {
   arenas?: ArenaView[];
   /** Pending live command approval prompts (Plan 4, Fase 11.1). */
   pendingPermissions?: PermissionRequest[];
+  /** Reusable rules & prompts library (Plan 5, Fase 16). */
+  rules?: ReusableRule[];
+  prompts?: ReusablePrompt[];
+  /** Code index of the active project (Plan 5, Fase 17). */
+  codeIndex?: CodeIndexStatus;
+}
+
+/** Code index state for the current project (Plan 5, Fase 17). */
+export interface CodeIndexStatus {
+  files: number;
+  edges: number;
+  indexedAt?: string;
+  state: 'idle' | 'indexing' | 'error';
+  error?: string;
+  /** Control mode: key files are NOT injected (to compare runs). */
+  control: boolean;
+}
+
+export interface CodeGraphGroupStats {
+  runs: number;
+  exploreBeforeEdit: number;
+  toolTotal: number;
+  graphToolCalls: number;
+  inputTokens: number;
+}
+
+export interface CodeGraphStats {
+  withGraph: CodeGraphGroupStats;
+  withoutGraph: CodeGraphGroupStats;
+}
+
+/** One file in a building plan (Fase 17b). */
+export interface PlanRoom {
+  path: string;
+  /** First folder under the building's common root ('' for files at the root). */
+  wing: string;
+  /** 0..1, normalised within the building. */
+  rank: number;
+  loadBearing: boolean;
+  symbols: string[];
+  /** Only sent for the top 600 rooms (PLAN_DETAIL_ROOMS) to keep the payload small. */
+  doc?: string;
+  isTest: boolean;
+  isEntry: boolean;
+}
+export interface PlanCorridor {
+  from: string;
+  to: string;
+  weight: number;
+}
+/** Imports with another building; dx/dy point toward it in the city (0,0 when unknown). */
+export interface PlanDoor {
+  module: string;
+  out: number;
+  in: number;
+  edits?: number;
+  dx: number;
+  dy: number;
+  /** Sent rooms of this building that import that neighbour (out) or are imported by it (in), summed weights, heaviest first (≤ 40). */
+  links?: { path: string; out: number; in: number }[];
+}
+export interface BuildingPlan {
+  module: string;
+  totalFiles: number;
+  rooms: PlanRoom[];
+  corridors: PlanCorridor[];
+  doors: PlanDoor[];
+  indexedAt?: string;
+  task?: { id: string; title: string; delivered?: string[]; edited: string[] };
+}
+
+export type LibraryScope = 'global' | 'profile' | 'repo';
+
+export interface ReusableRule {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string;
+  body: string;
+  scope: LibraryScope;
+  /** Empty string for global, profileId for profile, resolved repo path for repo. */
+  scopeId: string;
+  autoApply: boolean;
+  /** Optional role filter (e.g. ['implementer', 'reviewer']). Empty = applies to all roles. */
+  roles: string[];
+  tags: string[];
+  updatedAt: string;
+}
+
+export interface ReusablePrompt {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string;
+  body: string;
+  scope: LibraryScope;
+  scopeId: string;
+  /** Slugs of ReusableRule linked to this prompt (N:M). */
+  ruleSlugs: string[];
+  tags: string[];
+  usageCount: number;
+  updatedAt: string;
 }
 
 /** One of Hub IA's worktrees, for the Worktrees screen (ADR-0016). */

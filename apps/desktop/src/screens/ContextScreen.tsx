@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { BookOpen, BrainCircuit, Check, FileText, FolderInput, Plus, Save, Search, StickyNote, Trash2, X } from 'lucide-react';
 import type { MemoryEntry, MemorySource } from '@hub/shared';
 import { Field, Select, TextArea, TextInput } from '../components/fields';
 import { MarkdownView } from '../components/MarkdownView';
 import { Count, Glass, Pill, cx } from '../components/primitives';
-import { useHub } from '../state/store';
+import { useHub, type ContextTab } from '../state/store';
+
+const PromptsTab = lazy(() => import('../components/PromptsTab').then((m) => ({ default: m.PromptsTab })));
+const RulesTab = lazy(() => import('../components/RulesTab').then((m) => ({ default: m.RulesTab })));
 
 const SOURCE_META: Record<MemorySource, { label: string; badge: string }> = {
   decision: { label: 'Decisión', badge: 'text-gold' },
@@ -128,8 +131,60 @@ function ImportDocsModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Explorador de memoria del Context Hub (Plan 2, Fase 8.1–8.2). */
+/** Context Hub: Memoria · Prompts · Reglas (Plan 2 Fase 8, Plan 5 Fase 16). */
 export function ContextScreen() {
+  const live = useHub((s) => s.mode === 'live');
+  const tab = useHub((s) => s.contextTab);
+  const setTab = useHub((s) => s.setContextTab);
+  const promptCount = useHub((s) => s.prompts.length);
+  const ruleCount = useHub((s) => s.rules.length);
+
+  if (!live) {
+    return (
+      <div className="grid flex-1 place-items-center">
+        <Glass className="max-w-md p-8 text-center">
+          <BrainCircuit size={28} className="mx-auto text-blueprint" />
+          <h1 className="mt-3 text-2xl font-light text-text">Context Hub</h1>
+          <p className="mt-2 text-sm text-text-2">El explorador de memoria necesita el orquestador real sobre tu repositorio.</p>
+        </Glass>
+      </div>
+    );
+  }
+
+  const tabs: { id: ContextTab; label: string; count?: number }[] = [
+    { id: 'memory', label: 'Memoria' },
+    { id: 'prompts', label: 'Prompts', count: promptCount },
+    { id: 'rules', label: 'Reglas', count: ruleCount },
+  ];
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+      <div role="tablist" aria-label="Secciones del Context Hub" className="flex gap-1">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={cx('h-9 rounded-full px-3.5 text-[12.5px]', tab === t.id ? 'bg-cta text-cta-text' : 'text-text-2 hover:bg-glass-hover')}
+          >
+            {t.label}
+            {t.count !== undefined && <span className="ml-1.5 font-mono text-[11px] opacity-70">{t.count}</span>}
+          </button>
+        ))}
+      </div>
+      {tab === 'memory' ? (
+        <MemoryExplorer />
+      ) : (
+        <Suspense fallback={<div className="flex-1" />}>{tab === 'prompts' ? <PromptsTab /> : <RulesTab />}</Suspense>
+      )}
+    </div>
+  );
+}
+
+/** Explorador de memoria del Context Hub (Plan 2, Fase 8.1–8.2). */
+function MemoryExplorer() {
   const entries = useHub((s) => s.memoryEntries);
   const contextMd = useHub((s) => s.contextMd);
   const buildings = useHub((s) => s.buildings);
@@ -227,18 +282,6 @@ export function ContextScreen() {
     setNoteModule('');
     setMode('entry');
   };
-
-  if (!live) {
-    return (
-      <div className="grid flex-1 place-items-center">
-        <Glass className="max-w-md p-8 text-center">
-          <BrainCircuit size={28} className="mx-auto text-blueprint" />
-          <h1 className="mt-3 text-2xl font-light text-text">Context Hub</h1>
-          <p className="mt-2 text-sm text-text-2">El explorador de memoria necesita el orquestador real sobre tu repositorio.</p>
-        </Glass>
-      </div>
-    );
-  }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 gap-4">

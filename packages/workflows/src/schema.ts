@@ -1,3 +1,4 @@
+import { LIBRARY_SLUG_RE } from '@hub/shared';
 import { Cron } from 'croner';
 import { z } from 'zod';
 
@@ -20,6 +21,7 @@ export const ROLE_LABEL: Record<(typeof ROLES)[number], string> = {
 export const MCP_SERVERS = ['context-hub', 'filesystem'] as const;
 
 const tokens = z.number({ error: 'debe ser un número de tokens' }).int('debe ser un número entero').positive('debe ser mayor que 0');
+const LibrarySlugSchema = z.string().regex(LIBRARY_SLUG_RE, 'usa minúsculas, números y guiones (ej. estilo-php)');
 
 export const OnFailSchema = z
   .object({
@@ -39,6 +41,10 @@ export const StepSchema = z
     model: z.string({ error: 'falta el modelo' }).min(1, 'falta el modelo').optional(),
     fallback: z.string().min(1).optional(),
     instructions: z.string().max(4000, 'máximo 4000 caracteres').optional(),
+    /** Optional reusable prompt slug from the prompt library. */
+    prompt: LibrarySlugSchema.optional(),
+    /** Optional reusable rule slugs from the rules library. */
+    rules: z.array(LibrarySlugSchema).max(20, 'máximo 20 reglas por paso').optional(),
     /** Approval only: prompt shown to the user before approving or asking for changes. */
     message: z.string().max(500, 'máximo 500 caracteres').optional(),
     mcp: z.array(z.enum(MCP_SERVERS, { error: `servidor MCP desconocido; usa: ${MCP_SERVERS.join(', ')}` })).optional(),
@@ -53,8 +59,8 @@ export const StepSchema = z
     if (s.role !== 'approval' && !s.model?.trim()) {
       ctx.addIssue({ code: 'custom', path: ['model'], message: 'falta el modelo' });
     }
-    if (s.role === 'custom' && !s.instructions?.trim()) {
-      ctx.addIssue({ code: 'custom', path: ['instructions'], message: 'un paso personalizado necesita instrucciones' });
+    if (s.role === 'custom' && !s.instructions?.trim() && !s.prompt?.trim()) {
+      ctx.addIssue({ code: 'custom', path: ['instructions'], message: 'un paso personalizado necesita instrucciones o un prompt' });
     }
     if (s.role === 'arena' && !s.models) {
       ctx.addIssue({ code: 'custom', path: ['models'], message: 'Arena necesita la lista de 2 o 3 modelos' });
@@ -151,6 +157,8 @@ export const FlowSchema = z
     description: z.string().max(500).optional(),
     version: z.literal(1, { error: 'versión no soportada (usa 1)' }).default(1),
     trigger: TriggerSchema.default({ type: 'manual' }),
+    /** Optional reusable rule slugs applied to all steps in the flow. */
+    rules: z.array(LibrarySlugSchema).max(20, 'máximo 20 reglas por flujo').optional(),
     budget: z
       .object({
         tokens: tokens,
