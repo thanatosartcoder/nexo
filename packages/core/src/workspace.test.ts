@@ -138,6 +138,7 @@ describe('Workspace multi-repo (Fase 9.4, ADR-0022)', () => {
     });
     const reports: WeeklyReport[] = [];
     ws.subscribe((e) => {
+      coded(e);
       if (e.t === 'report.ready') reports.push(e.report);
     });
     await ws.init();
@@ -188,6 +189,7 @@ describe('Workspace multi-repo (Fase 9.4, ADR-0022)', () => {
       expect(ws.snapshot().repos).toHaveLength(1);
       const errors: string[] = [];
       ws.subscribe((e) => {
+        coded(e);
         if (e.t === 'error') errors.push(e.msg.message);
       });
       await ws.handle({ c: 'workspace.removeRepo', path: repoA });

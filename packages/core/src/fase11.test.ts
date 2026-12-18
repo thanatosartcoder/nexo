@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,7 +87,7 @@ describe('Fase 11 · Control real de agentes y tareas', () => {
     });
     const events: HubEvent[] = [];
     orch.subscribe((e) => {
-      events.push(e);
+      events.push(coded(e));
       if (e.t === 'permission.requested') {
         void orch.handle({ c: 'permission.respond', requestId: e.request.id, decision: 'always' });
       }

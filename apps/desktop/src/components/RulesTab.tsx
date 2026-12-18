@@ -105,7 +105,7 @@ export function RulesTab() {
   }, [rules, pendingKey]);
 
   const patch = (p: Partial<RuleDraft>) => setDraft((d) => ({ ...d, ...p }));
-  const slug = draft.slugTouched ? draft.slug : slugifyLibraryName(draft.title, 'regla');
+  const slug = draft.slugTouched ? draft.slug : slugifyLibraryName(draft.title, 'rule');
   const canSave = !!draft.title.trim() && !!draft.body.trim() && (draft.scope === 'global' || !!draft.scopeId);
   const usedBy = selected ? (usage.get(selected.slug) ?? 0) : 0;
 
@@ -254,7 +254,7 @@ export function RulesTab() {
             <TextInput
               value={slug}
               onChange={(e) => patch({ slug: e.target.value, slugTouched: true })}
-              onBlur={() => patch({ slug: slugifyLibraryName(slug, 'regla') })}
+              onBlur={() => patch({ slug: slugifyLibraryName(slug, 'rule') })}
               className="font-mono"
             />
           </Field>
