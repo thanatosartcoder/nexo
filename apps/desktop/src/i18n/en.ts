@@ -333,6 +333,7 @@ export const en: EnMessages = {
     taskLabel: 'Task: "{title}"',
     taskDelivered: '{n, plural, one {# file} other {# files}} in the plan',
     taskNoData: 'no delivered-plan data',
+    doorEdits: '· {n, plural, one {# edit} other {# edits}}',
     taskEdits: '{n, plural, one {# edit} other {# edits}}',
     clearTask: 'Clear the task highlight',
     room: 'Room',

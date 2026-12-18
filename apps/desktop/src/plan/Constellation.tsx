@@ -12,7 +12,7 @@ import {
 } from 'd3-force';
 import type { PlanCorridor, PlanDoor, PlanRoom } from '@hub/shared';
 import { hueOf } from './hue';
-import { t, useT } from '../i18n';
+import { t, useLocale } from '../i18n';
 
 /**
  * Constellation style of the building plan (§8.13): every file is a glowing point coloured by its import community,
@@ -569,7 +569,7 @@ interface Cam {
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export function Constellation(props: ConstellationProps) {
-  useT(); // re-render the accessible label on a language change; canvas text is drawn through t() on each frame
+  const locale = useLocale((s) => s.locale); // re-render the label and redraw the canvas text on a language change
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const propsRef = useRef(props);
@@ -1335,7 +1335,7 @@ export function Constellation(props: ConstellationProps) {
 
   // Overlay changes only need a redraw.
   const { selected, neighbors, matches, edited, delivered, doors } = props;
-  useEffect(() => kickRef.current(), [selected, neighbors, matches, edited, delivered, doors]);
+  useEffect(() => kickRef.current(), [selected, neighbors, matches, edited, delivered, doors, locale]);
 
   // Search centres the camera on the best hit; a selection made elsewhere (side panel) comes into view.
   useEffect(() => {

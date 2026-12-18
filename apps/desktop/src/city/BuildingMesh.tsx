@@ -281,7 +281,8 @@ export const BuildingMesh = memo(function BuildingMesh({
           {celebration && (
             // "+120 XP" rises and fades over the building that earned it (SPEC §10.4).
             <div key={celebration.id} className="flex animate-[rise-fade_3200ms_ease-out_forwards] flex-col items-center">
-              <span className="font-mono text-xl font-medium text-gold drop-shadow-[0_2px_10px_rgb(235_199_122/0.55)]">+{celebration.amount} XP</span>{/* i18n-ignore XP is the same in both languages */}
+              {/* i18n-ignore XP is the same in both languages */}
+              <span className="font-mono text-xl font-medium text-gold drop-shadow-[0_2px_10px_rgb(235_199_122/0.55)]">+{celebration.amount} XP</span>
               <span className="glass flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] text-text">
                 <span className="grid h-4 w-4 place-items-center rounded-full bg-gemini text-[10px] text-cta-text">✓</span>
                 {celebration.label}

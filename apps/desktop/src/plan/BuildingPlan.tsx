@@ -203,7 +203,7 @@ const DoorNode = memo(function DoorNode({ data }: NodeProps<Node<DoorData>>) {
       <Arrow size={14} className="shrink-0" />
       <span className="font-medium">{door.module}</span>
       <span className="text-text-muted">· {door.out + door.in}</span>
-      {door.edits ? <span className="text-warn">· {door.edits} obras</span> : null}
+      {door.edits ? <span className="text-warn">{t('plan.doorEdits', { n: door.edits })}</span> : null}
     </div>
   );
 });

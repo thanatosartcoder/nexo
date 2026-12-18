@@ -333,6 +333,7 @@ export const es = {
     taskLabel: 'Tarea: «{title}»',
     taskDelivered: '{n, plural, one {# archivo} other {# archivos}} en el plano',
     taskNoData: 'sin datos del plano entregado',
+    doorEdits: '· {n, plural, one {# obra} other {# obras}}',
     taskEdits: '{n, plural, one {# obra} other {# obras}}',
     clearTask: 'Quitar resaltado de la tarea',
     room: 'Sala',
