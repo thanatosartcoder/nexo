@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { GitBranch, GitPullRequestCreate, Loader2, X } from 'lucide-react';
 import type { Task, WorktreeView } from '@hub/shared';
 import { useHub } from '../state/store';
+import { useT } from '../i18n';
 import { Toggle, cx } from './primitives';
 
 interface PrCreateModalProps {
@@ -25,6 +26,7 @@ function cleanBranchName(name: string): string {
 }
 
 export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
+  const t = useT();
   const branches = useHub((s) => s.branches);
   const currentBranch = useHub((s) => s.currentBranch);
   const tasks = useHub((s) => s.tasks);
@@ -48,7 +50,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
 
   const taskById = useMemo(() => {
     const map = new Map<string, Task>();
-    for (const t of tasks) map.set(t.id, t);
+    for (const tk of tasks) map.set(tk.id, tk);
     return map;
   }, [tasks]);
 
@@ -68,7 +70,9 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
       const linkedTask = taskId ? taskById.get(taskId) : undefined;
       addOption(
         currentBranch,
-        linkedTask ? `${currentBranch} (actual · ${linkedTask.title})` : `${currentBranch} (rama actual)`,
+        linkedTask
+          ? t('prCreate.optionCurrentTask', { branch: currentBranch, title: linkedTask.title })
+          : t('prCreate.optionCurrent', { branch: currentBranch }),
         'current',
         linkedTask,
       );
@@ -85,10 +89,10 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
       );
     }
 
-    for (const t of tasks) {
-      if (t.status === 'done') continue;
-      const branch = `hub/${t.id}`;
-      addOption(branch, `${branch} · ${t.title}`, 'task', t);
+    for (const tk of tasks) {
+      if (tk.status === 'done') continue;
+      const branch = `hub/${tk.id}`;
+      addOption(branch, `${branch} · ${tk.title}`, 'task', tk);
     }
 
     for (const raw of branches) {
@@ -100,7 +104,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
     }
 
     return options;
-  }, [branches, currentBranch, tasks, safeWorktrees, taskById]);
+  }, [branches, currentBranch, tasks, safeWorktrees, taskById, t]);
 
   const baseBranches = useMemo(() => {
     const seen = new Set<string>();
@@ -224,7 +228,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
       className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Crear Pull Request"
+      aria-label={t('prCreate.title')}
       onClick={() => {
         if (!isSubmitting) onClose();
       }}
@@ -240,16 +244,16 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
               <GitPullRequestCreate size={17} />
             </span>
             <div>
-              <h2 className="text-[15px] font-medium text-text">Crear Pull Request</h2>
+              <h2 className="text-[15px] font-medium text-text">{t('prCreate.title')}</h2>
               {projectName && (
-                <p className="font-mono text-[11px] text-text-muted">Repositorio activo: {projectName}</p>
+                <p className="font-mono text-[11px] text-text-muted">{t('prCreate.activeRepo', { name: projectName })}</p>
               )}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar modal"
+            aria-label={t('common.close')}
             className="grid h-8 w-8 place-items-center rounded-lg text-text-muted transition-colors hover:bg-surface-raised hover:text-text"
           >
             <X size={16} />
@@ -263,7 +267,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="label-mono flex items-center gap-1.5" htmlFor="pr-head-input">
-                  <GitBranch size={11} /> Rama origen (head)
+                  <GitBranch size={11} /> {t('prCreate.headLabel')}
                 </label>
                 {headOptions.length > 0 && (
                   <button
@@ -271,7 +275,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
                     onClick={() => setCustomMode((v) => !v)}
                     className="text-[11px] text-text-muted hover:text-text hover:underline"
                   >
-                    {customMode ? 'Elegir de la lista' : 'Escribir rama'}
+                    {customMode ? t('prCreate.pickFromList') : t('prCreate.typeBranch')}
                   </button>
                 )}
               </div>
@@ -282,7 +286,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
                   type="text"
                   value={head}
                   onChange={(e) => setHead(e.target.value)}
-                  placeholder="ej. feat/mi-rama o hub/t-123"
+                  placeholder={t('prCreate.headPlaceholder')}
                   required
                   className="h-10 w-full rounded-[var(--radius-chip)] border border-line bg-surface px-3 font-mono text-[12.5px] text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
                 />
@@ -294,7 +298,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
                   className="h-10 w-full rounded-[var(--radius-chip)] border border-line bg-surface px-3 font-mono text-[12.5px] text-text focus:border-line-strong focus:outline-none"
                 >
                   {currentGroup.length > 0 && (
-                    <optgroup label="Rama actual">
+                    <optgroup label={t('prCreate.groupCurrent')}>
                       {currentGroup.map((o) => (
                         <option key={o.branch} value={o.branch}>
                           {o.label}
@@ -303,7 +307,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
                     </optgroup>
                   )}
                   {taskGroup.length > 0 && (
-                    <optgroup label="Worktrees de tareas">
+                    <optgroup label={t('prCreate.groupTasks')}>
                       {taskGroup.map((o) => (
                         <option key={o.branch} value={o.branch}>
                           {o.label}
@@ -312,7 +316,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
                     </optgroup>
                   )}
                   {localGroup.length > 0 && (
-                    <optgroup label="Ramas del repositorio">
+                    <optgroup label={t('prCreate.groupRepo')}>
                       {localGroup.map((o) => (
                         <option key={o.branch} value={o.branch}>
                           {o.label}
@@ -320,14 +324,14 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
                       ))}
                     </optgroup>
                   )}
-                  <option value={CUSTOM_BRANCH_VALUE}>Escribir otra rama…</option>
+                  <option value={CUSTOM_BRANCH_VALUE}>{t('prCreate.typeOther')}</option>
                 </select>
               )}
             </div>
 
             <div className="space-y-1.5">
               <label className="label-mono flex items-center gap-1.5" htmlFor="pr-base-select">
-                <GitBranch size={11} /> Rama base (base)
+                <GitBranch size={11} /> {t('prCreate.baseLabel')}
               </label>
               <select
                 id="pr-base-select"
@@ -335,7 +339,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
                 onChange={(e) => setBase(e.target.value)}
                 className="h-10 w-full rounded-[var(--radius-chip)] border border-line bg-surface px-3 font-mono text-[12.5px] text-text focus:border-line-strong focus:outline-none"
               >
-                <option value="">Por defecto en GitHub</option>
+                <option value="">{t('prCreate.baseDefault')}</option>
                 {baseBranches.map((b) => (
                   <option key={b} value={b}>
                     {b}
@@ -348,14 +352,14 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
           {/* Title */}
           <div className="space-y-1.5">
             <label className="label-mono block" htmlFor="pr-title-input">
-              Título
+              {t('prCreate.titleLabel')}
             </label>
             <input
               id="pr-title-input"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Describe brevemente el cambio del Pull Request"
+              placeholder={t('prCreate.titlePlaceholder')}
               required
               autoFocus
               className="h-10 w-full rounded-[var(--radius-chip)] border border-line bg-surface px-3 text-[13.5px] text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
@@ -365,21 +369,21 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
           {/* Description */}
           <div className="space-y-1.5">
             <label className="label-mono block" htmlFor="pr-body-input">
-              Descripción (Markdown)
+              {t('prCreate.bodyLabel')}
             </label>
             <textarea
               id="pr-body-input"
               rows={5}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder={'## Resumen\n- Qué cambia y por qué\n\n## Pruebas\n- [ ] Tests verificados'}
+              placeholder={t('prCreate.bodyPlaceholder')}
               className="w-full resize-y rounded-[var(--radius-chip)] border border-line bg-surface px-3 py-2.5 text-[13px] leading-relaxed text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
             />
           </div>
 
           {/* Draft toggle */}
           <div className="rounded-[var(--radius-chip)] border border-line bg-surface px-3.5 py-1">
-            <Toggle checked={draft} label="Crear como borrador (Draft)" onChange={setDraft} />
+            <Toggle checked={draft} label={t('prCreate.draftToggle')} onChange={setDraft} />
           </div>
 
           {submitError && (
@@ -396,7 +400,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
               onClick={onClose}
               className="inline-flex h-10 items-center justify-center rounded-full border border-line bg-surface px-4 text-sm text-text-2 transition-colors hover:border-line-strong hover:text-text disabled:opacity-40"
             >
-              Cancelar
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -407,7 +411,7 @@ export function PrCreateModal({ open, onClose }: PrCreateModalProps) {
               )}
             >
               {isSubmitting ? <Loader2 size={15} className="animate-spin" /> : <GitPullRequestCreate size={15} />}
-              <span>{isSubmitting ? 'Creando PR…' : draft ? 'Crear borrador' : 'Crear PR'}</span>
+              <span>{isSubmitting ? t('prCreate.creating') : draft ? t('prCreate.createDraft') : t('prCreate.create')}</span>
             </button>
           </div>
         </form>

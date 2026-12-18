@@ -156,7 +156,7 @@ export function TaskCard({
             }}
             className="inline-flex h-7 items-center gap-1.5 rounded-full border border-blueprint/45 bg-blueprint/12 px-2.5 text-[11px] font-medium text-blueprint transition-colors hover:bg-blueprint/22"
           >
-            <GitCompare size={12} /> {t('tasks.card.changes')}
+            <GitCompare size={12} /> {t('common.changes')}
           </button>
         </div>
       )}

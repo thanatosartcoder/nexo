@@ -31,6 +31,14 @@ export const MIGRATED = [
   'components/TaskCard.tsx',
   'components/TaskDrawer.tsx',
   'state/quotaBlock.ts',
+  'components/DiffView.tsx',
+  'components/PrCreateModal.tsx',
+  'components/ArenaView.tsx',
+  'components/WorktreeTerminal.tsx',
+  'components/Terminal.tsx',
+  'components/PermissionPrompt.tsx',
+  'components/MarkdownView.tsx',
+  'screens/WorktreesScreen.tsx',
 ];
 
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;

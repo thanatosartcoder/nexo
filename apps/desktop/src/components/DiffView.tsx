@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { FileDiff } from '@hub/shared';
 import { useHub } from '../state/store';
+import { useT } from '../i18n';
 import {
   buildFileTree,
   parsePatchLines,
@@ -43,6 +44,7 @@ const TOKEN_CLASS: Record<TokenKind, string> = {
   kw: 'text-[#E3A6FF]',
   str: 'text-[#B8DF9F]',
   num: 'text-[#F0B97A]',
+  // i18n-ignore class names
   cmt: 'text-text-muted italic',
   type: 'text-[#89C7F5]',
   var: 'text-[#F5B48A]',
@@ -150,6 +152,7 @@ function FileTreeItem({
           style={{ paddingLeft: `${depth * 12 + 10}px` }}
           className={cx(
             'flex w-full items-center gap-1.5 rounded-[9px] py-1.5 pr-2.5 text-left transition-colors',
+            // i18n-ignore class names
             active ? 'bg-cta/14 text-text' : 'text-text-2 hover:bg-glass-hover hover:text-text',
           )}
         >
@@ -206,6 +209,7 @@ function FileTreeItem({
  * Split/Unified toggle, collapsible file tree, syntax highlighting and inline review comments sent directly to the agent.
  */
 export function DiffView() {
+  const t = useT();
   const taskId = useHub((s) => s.diffTaskId);
   const diff = useHub((s) => (s.diffTaskId ? s.diffs[s.diffTaskId] : undefined));
   const task = useHub((s) => s.tasks.find((t) => t.id === s.diffTaskId));
@@ -318,11 +322,11 @@ export function DiffView() {
       .map((c) => `- \`${c.file}:${c.line}\`${c.code ? ` (\`${c.code.slice(0, 80)}\`)` : ''}: ${c.body}`)
       .join('\n');
     const prompt = [
-      `Aplica las siguientes correcciones de revisión en el worktree actual de la tarea «${task?.title ?? taskId}»:`,
+      t('diff.promptIntro', { title: task?.title ?? taskId }),
       '',
       bullets,
       '',
-      'Mantén el resto de cambios intactos y ejecuta las verificaciones relevantes al terminar.',
+      t('diff.promptOutro'),
     ].join('\n');
     send({ c: 'run.start', taskId, prompt });
     setComments([]);
@@ -342,20 +346,20 @@ export function DiffView() {
       <section
         role="dialog"
         aria-modal="true"
-        aria-label={`Diff de ${task?.title ?? taskId}`}
+        aria-label={t('diff.ariaLabel', { title: task?.title ?? taskId })}
         className="flex h-full max-h-[880px] w-full max-w-[1360px] flex-col overflow-hidden rounded-[var(--radius-canvas)] border border-line-strong bg-panel-solid shadow-2xl animate-[menu-in_.11s_ease-out]"
       >
         <header className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
           <div className="min-w-0 flex-1">
             <p className="label-mono">
-              {diff?.available ? `${diff.branch} → ${diff.target}` : 'Diff'} · {diff?.files.length ?? 0} archivos ·{' '}
+              {diff?.available ? `${diff.branch} → ${diff.target}` : t('diff.heading')} · {t('diff.fileCount', { n: diff?.files.length ?? 0 })} ·{' '}
               <span className="text-gemini">+{adds}</span> <span className="text-danger">−{dels}</span>
             </p>
             <h2 className="mt-0.5 truncate text-[18px] font-light text-text">{task?.title}</h2>
           </div>
 
           {diff?.available && diff.files.length > 0 && (
-            <div className="flex items-center rounded-full border border-line bg-surface p-0.5 text-xs" role="group" aria-label="Modo de diff">
+            <div className="flex items-center rounded-full border border-line bg-surface p-0.5 text-xs" role="group" aria-label={t('diff.modeLabel')}>
               <button
                 type="button"
                 aria-pressed={viewMode === 'split'}
@@ -365,7 +369,7 @@ export function DiffView() {
                   viewMode === 'split' ? 'bg-cta text-cta-text font-medium' : 'text-text-2 hover:text-text',
                 )}
               >
-                <Columns2 size={13} /> Split
+                <Columns2 size={13} /> {t('diff.split')}
               </button>
               <button
                 type="button"
@@ -376,7 +380,7 @@ export function DiffView() {
                   viewMode === 'unified' ? 'bg-cta text-cta-text font-medium' : 'text-text-2 hover:text-text',
                 )}
               >
-                <Rows3 size={13} /> Unificado
+                <Rows3 size={13} /> {t('diff.unified')}
               </button>
             </div>
           )}
@@ -386,14 +390,14 @@ export function DiffView() {
               variant="cta"
               disabled={running}
               onClick={sendCommentsToAgent}
-              title="Lanza al agente sobre este mismo worktree con todas tus observaciones en línea"
+              title={t('diff.sendFixesTitle')}
               className="h-9 text-xs"
             >
-              <Send size={13} /> Enviar {comments.length} {comments.length === 1 ? 'corrección' : 'correcciones'} al agente
+              <Send size={13} /> {t('diff.sendFixes', { n: comments.length })}
             </Pill>
           )}
 
-          <Pill aria-label="Actualizar diff" onClick={() => send({ c: 'task.diff', taskId })} className="h-9 w-9 !px-0">
+          <Pill aria-label={t('diff.refresh')} onClick={() => send({ c: 'task.diff', taskId })} className="h-9 w-9 !px-0">
             <RefreshCw size={14} />
           </Pill>
 
@@ -409,26 +413,26 @@ export function DiffView() {
                   send({ c: 'task.discard', taskId });
                 }}
               >
-                <Trash2 size={14} /> {confirmDiscard ? '¿Borrar worktree?' : 'Descartar'}
+                <Trash2 size={14} /> {confirmDiscard ? t('diff.confirmDiscard') : t('diff.discard')}
               </Pill>
               <Pill
                 variant="cta"
                 disabled={running || busy || diff.files.length === 0}
-                title={running ? 'Espera a que termine la ejecución' : undefined}
+                title={running ? t('diff.waitForRun') : undefined}
                 className="h-9 text-xs"
                 onClick={() => {
                   setBusy(true);
                   send({ c: 'task.merge', taskId });
                 }}
               >
-                {busy ? <Loader2 size={14} className="animate-spin" /> : <GitMerge size={14} />} Fusionar en {diff.target}
+                {busy ? <Loader2 size={14} className="animate-spin" /> : <GitMerge size={14} />} {t('diff.mergeInto', { target: diff.target ?? '' })}
               </Pill>
             </>
           )}
 
           <button
             type="button"
-            aria-label="Cerrar"
+            aria-label={t('common.close')}
             onClick={() => openDiff(undefined)}
             className="grid h-9 w-9 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text"
           >
@@ -440,11 +444,11 @@ export function DiffView() {
           <div className="flex flex-wrap items-center gap-3 border-b border-warning/40 bg-warning/10 px-6 py-3 text-[12.5px]">
             <AlertTriangle size={16} className="shrink-0 text-warning" />
             <p className="min-w-0 flex-1 text-warning">
-              Conflictos al fusionar con <span className="font-mono">{diff.target}</span>:{' '}
+              {t('diff.conflictsBefore')}<span className="font-mono">{diff.target}</span>:{' '}
               <span className="font-mono text-text">{diff.conflicts.join(', ')}</span>
             </p>
             <Select
-              aria-label="Modelo para resolver conflictos"
+              aria-label={t('diff.resolveModelLabel')}
               value={resolveModel}
               onChange={(e) => setResolveModel(e.target.value)}
               className="h-9 max-w-[220px]"
@@ -461,29 +465,29 @@ export function DiffView() {
               }}
             >
               {running ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              {running ? 'Resolviendo…' : 'Resolver con un agente'}
+              {running ? t('diff.resolving') : t('diff.resolveWithAgent')}
             </Pill>
           </div>
         )}
 
         {!diff ? (
           <p className="m-auto flex items-center gap-2 text-sm text-text-muted">
-            <Loader2 size={15} className="animate-spin" /> Calculando el diff…
+            <Loader2 size={15} className="animate-spin" /> {t('common.computingDiff')}
           </p>
         ) : !diff.available ? (
           <p className="m-auto max-w-md text-center text-sm text-text-2">{diff.reason}</p>
         ) : diff.files.length === 0 ? (
-          <p className="m-auto text-sm text-text-muted">El worktree no tiene cambios todavía.</p>
+          <p className="m-auto text-sm text-text-muted">{t('diff.emptyWorktree')}</p>
         ) : (
           <div className="flex min-h-0 flex-1">
-            <aside className="flex w-[290px] shrink-0 flex-col border-r border-line bg-bg/40" aria-label="Árbol de archivos">
+            <aside className="flex w-[290px] shrink-0 flex-col border-r border-line bg-bg/40" aria-label={t('diff.treeLabel')}>
               <div className="border-b border-line p-2">
                 <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-2.5">
                   <Search size={12} className="text-text-muted" />
                   <input
                     value={fileQuery}
                     onChange={(e) => setFileQuery(e.target.value)}
-                    placeholder="Filtrar archivos…"
+                    placeholder={t('diff.filterFiles')}
                     className="h-8 min-w-0 flex-1 bg-transparent font-mono text-[11.5px] text-text placeholder:text-text-muted focus:outline-none"
                   />
                   {fileQuery && (
@@ -517,14 +521,14 @@ export function DiffView() {
                 <div className="flex items-center justify-between gap-3 border-b border-line bg-surface/50 px-4 py-2 font-mono text-[12px]">
                   <span className="min-w-0 truncate text-text">{shown.path}</span>
                   <span className="shrink-0 text-[11px] text-text-muted">
-                    Pasa el cursor por una línea y pulsa <span className="text-blueprint">+</span> para comentar al agente
+                    {t('diff.hintBefore')}<span className="text-blueprint">+</span>{t('diff.hintAfter')}
                   </span>
                 </div>
               )}
 
               <div className="min-h-0 flex-1 overflow-auto py-2">
                 {shown?.binary ? (
-                  <p className="p-6 text-sm text-text-muted">Archivo binario.</p>
+                  <p className="p-6 text-sm text-text-muted">{t('diff.binary')}</p>
                 ) : viewMode === 'unified' ? (
                   <div className="min-w-max font-mono text-[12px] leading-[1.6] [font-variant-ligatures:none]">
                     {parsedLines.map((l) => {
@@ -548,7 +552,7 @@ export function DiffView() {
                               <>
                                 <button
                                   type="button"
-                                  title="Añadir comentario en esta línea para el agente"
+                                  title={t('diff.addCommentTitle')}
                                   onClick={() => openComposer(l)}
                                   className="mr-1 grid w-5 shrink-0 place-items-center text-blueprint opacity-0 transition-opacity hover:text-white group-hover:opacity-100"
                                 >
@@ -582,7 +586,7 @@ export function DiffView() {
                               <p className="min-w-0 flex-1 whitespace-pre-wrap">{c.body}</p>
                               <button
                                 type="button"
-                                aria-label="Borrar comentario"
+                                aria-label={t('diff.deleteComment')}
                                 onClick={() => setComments((prev) => prev.filter((x) => x.id !== c.id))}
                                 className="text-text-muted hover:text-danger"
                               >
@@ -636,7 +640,7 @@ export function DiffView() {
                               </p>
                               <button
                                 type="button"
-                                aria-label="Borrar comentario"
+                                aria-label={t('diff.deleteComment')}
                                 onClick={() => setComments((prev) => prev.filter((x) => x.id !== c.id))}
                                 className="text-text-muted hover:text-danger"
                               >
@@ -659,7 +663,7 @@ export function DiffView() {
                   </div>
                 )}
                 {shown?.truncated && (
-                  <p className="px-4 pt-2 text-[12px] text-warning">Diff recortado: el archivo es muy grande.</p>
+                  <p className="px-4 pt-2 text-[12px] text-warning">{t('diff.truncated')}</p>
                 )}
               </div>
             </div>
@@ -681,6 +685,7 @@ function SplitCell({
   side: 'old' | 'new';
   onComment: (l: DiffLine) => void;
 }) {
+  const t = useT();
   if (!line) return <div className="bg-bg/35" />;
   const num = side === 'old' ? line.oldLine : line.newLine;
   return (
@@ -693,7 +698,7 @@ function SplitCell({
     >
       <button
         type="button"
-        title="Añadir comentario en esta línea para el agente"
+        title={t('diff.addCommentTitle')}
         onClick={() => onComment(line)}
         className="mr-1 grid w-4 shrink-0 place-items-center text-blueprint opacity-0 transition-opacity hover:text-white group-hover:opacity-100"
       >
@@ -728,10 +733,11 @@ function InlineCommentBox({
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   return (
     <div className="mx-6 my-2 flex flex-col gap-2 rounded-[12px] border border-blueprint/50 bg-surface p-3 font-sans shadow-lg">
       <div className="flex items-center justify-between">
-        <span className="label-mono !text-blueprint">Comentario en línea {line}</span>
+        <span className="label-mono !text-blueprint">{t('diff.commentOnLine', { line })}</span>
         <button type="button" onClick={onCancel} className="text-text-muted hover:text-text">
           <X size={13} />
         </button>
@@ -747,7 +753,7 @@ function InlineCommentBox({
             onSave();
           }
         }}
-        placeholder="Describe la corrección que quieres que haga el agente aquí… (⌘Enter para guardar)"
+        placeholder={t('diff.commentPlaceholder')}
         className="rounded-[10px] border border-line bg-bg-deep p-2.5 text-[12.5px] text-text placeholder:text-text-muted focus:border-blueprint focus:outline-none"
       />
       <div className="flex justify-end gap-2">
@@ -756,7 +762,7 @@ function InlineCommentBox({
           onClick={onCancel}
           className="h-7 rounded-full border border-line px-3 text-xs text-text-2 hover:bg-glass-hover"
         >
-          Cancelar
+          {t('common.cancel')}
         </button>
         <button
           type="button"
@@ -764,7 +770,7 @@ function InlineCommentBox({
           onClick={onSave}
           className="h-7 rounded-full bg-cta px-3.5 text-xs font-medium text-cta-text hover:opacity-90 disabled:opacity-40"
         >
-          Añadir comentario
+          {t('diff.addComment')}
         </button>
       </div>
     </div>

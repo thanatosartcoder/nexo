@@ -25,7 +25,7 @@ function fmtTokens(n: number): string {
 function duration(run: Run, now: number, t: Translate): string {
   const end = run.endedAt ? Date.parse(run.endedAt) : now;
   const s = Math.max(0, Math.round((end - Date.parse(run.startedAt)) / 1000));
-  return s >= 60 ? t('tasks.drawer.duration.minSec', { min: Math.floor(s / 60), sec: s % 60 }) : t('tasks.drawer.duration.sec', { sec: s });
+  return s >= 60 ? t('common.duration.minSec', { min: Math.floor(s / 60), sec: s % 60 }) : t('common.duration.sec', { sec: s });
 }
 
 function ModelSelect({
@@ -285,7 +285,7 @@ function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
           )}
           <Pill className="h-8 px-2.5 text-[11.5px]" onClick={copyAll}>
             {copied ? <Check size={12} /> : <Copy size={12} />}
-            {copied ? t('tasks.review.copied') : t('tasks.review.copyAll')}
+            {copied ? t('common.copied') : t('tasks.review.copyAll')}
           </Pill>
         </div>
       </div>
@@ -501,7 +501,7 @@ export function TaskDrawer() {
               onClick={() => openDiff(task.id)}
               className="inline-flex h-7 items-center gap-1.5 rounded-full border border-blueprint/50 bg-blueprint/12 px-2.5 text-[11.5px] font-medium text-blueprint transition-colors hover:bg-blueprint/22"
             >
-              <GitCompare size={12} /> {t('tasks.drawer.changes')}
+              <GitCompare size={12} /> {t('common.changes')}
             </button>
           )}
         </div>
@@ -775,18 +775,18 @@ export function TaskDrawer() {
         )}
 
         <div className="grid grid-cols-3 gap-3">
-          <Stat label={t('tasks.drawer.tokens')} value={fmtTokens(totalTokens)} />
+          <Stat label={t('common.tokens')} value={fmtTokens(totalTokens)} />
           <Stat label={t('tasks.drawer.cost')} value={`$${totalCost.toFixed(3)}`} />
-          <Stat label={t('tasks.drawer.time')} value={shown ? duration(shown, now, t) : '—'} />
+          <Stat label={t('common.time')} value={shown ? duration(shown, now, t) : '—'} />
         </div>
 
         {worktreePath && (
           <div className="flex gap-2">
             <Pill className="h-9 flex-1 text-[12.5px]" onClick={() => void openWorktree(worktreePath, 'editor')}>
-              <Code2 size={14} /> {t('tasks.drawer.openEditor')}
+              <Code2 size={14} /> {t('common.openEditor')}
             </Pill>
             <Pill className="h-9 flex-1 text-[12.5px]" onClick={() => void openWorktree(worktreePath, 'terminal')}>
-              <TerminalIcon size={14} /> {t('tasks.drawer.openTerminal')}
+              <TerminalIcon size={14} /> {t('common.openTerminal')}
             </Pill>
           </div>
         )}
@@ -827,7 +827,7 @@ export function TaskDrawer() {
                   consoleTab === 'agent' ? 'bg-cta font-medium text-cta-text' : 'text-text-2 hover:text-text',
                 )}
               >
-                {t('tasks.drawer.agentOutput')}
+                {t('common.agentOutput')}
               </button>
               <button
                 type="button"
@@ -930,7 +930,7 @@ export function TaskDrawer() {
 
         <div className="flex gap-2">
           <Pill className="flex-1" disabled={!live || !latest} onClick={() => openDiff(task.id)}>
-            <GitCompare size={14} /> {t('tasks.drawer.changes')}
+            <GitCompare size={14} /> {t('common.changes')}
           </Pill>
           <Pill className="flex-1" onClick={() => openArena(task.id)} title={t('tasks.drawer.arenaTitle')}>
             <Swords size={14} /> {t('tasks.drawer.arena')}
