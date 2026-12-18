@@ -183,7 +183,7 @@ const DoorNode = memo(function DoorNode({ data }: NodeProps<Node<DoorData>>) {
     <div
       onMouseEnter={() => setOver(true)}
       onMouseLeave={() => setOver(false)}
-      title={`Ir a ${door.module}`}
+      title={`Ir a ${door.module}${door.links?.length ? ` · ${door.links.length} ${door.links.length === 1 ? 'archivo conectado' : 'archivos conectados'}` : ''}`}
       style={{
         height: DOOR_H,
         minWidth: DOOR_W,

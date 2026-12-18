@@ -51,6 +51,15 @@ const PRE_TICKS = 40;
 const REDUCED_TICKS = 260;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const INTRO_MS = 520;
+/** Doors sit on a ring this far (world units) outside the core's extent. */
+const DOOR_GAP = 46;
+/** Minimum angle between two doors on the ring, and the most a door may slide from its neighbour's real direction. */
+const DOOR_MIN_ARC = 0.14;
+const DOOR_MAX_SLIDE = 1.1;
+/** Linked rooms whose own point is not revealed yet draw their door edge to the nearest revealed ancestor. */
+const REVEALED = 0.3;
+/** Door-label nudges (×17 px along the outward normal), preferring outward. */
+const LABEL_STEPS = [0, 1, 2, -1, 3, -2, 4, 5, 6, 7, 8, 9, 10];
 
 /** Luminous pastel palette for communities on the dark sky. */
 const COMMUNITY = ['#B79CFF', '#6FE3F0', '#B8F36B', '#FF8FC8', '#FFC966', '#7AA7FF', '#FFAD8A', '#7CF2B4', '#F2E36B', '#E08CFF'] as const;
@@ -71,7 +80,20 @@ interface Star extends SimulationNodeDatum {
   oy: number;
   lb: boolean;
 }
-type Link = SimulationLinkDatum<Star> & { same: boolean };
+type Link = SimulationLinkDatum<Star> & { same: boolean; w?: number };
+
+/** A door to a neighbouring building: a fixed node of the simulation, placed on the outer ring every tick. */
+interface DoorStar extends Star {
+  di: number;
+  module: string;
+  /** Unit direction toward the neighbour (spread evenly when the city does not know it). */
+  ux: number;
+  uy: number;
+  known: boolean;
+  /** Linked rooms: room index, its simulated ancestor (-1 if none) and the summed edge weight. */
+  links: { i: number; root: number; w: number }[];
+  set: Set<number>;
+}
 
 interface Graph {
   stars: Star[];
@@ -84,6 +106,7 @@ interface Graph {
   sprites: HTMLCanvasElement[];
   index: Map<string, number>;
   sim?: Simulation<Star, Link>;
+  doors: DoorStar[];
   nCore: number;
   communities: number;
   buildMs: number;
@@ -105,6 +128,90 @@ function rgba(hex: string, a: number): string {
 function cssColor(name: string, fallback: string): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return /^#[0-9a-f]{6}$/i.test(v) ? v : fallback;
+}
+
+const TAU = Math.PI * 2;
+const norm = (a: number) => ((a % TAU) + TAU) % TAU;
+const wrap = (a: number) => norm(a + Math.PI) - Math.PI;
+
+/** Centre and radius of the simulated core (points included). */
+function extent(stars: Star[], nCore: number): { cx: number; cy: number; R: number } {
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < nCore; i++) {
+    sx += stars[i]!.x!;
+    sy += stars[i]!.y!;
+  }
+  const cx = nCore ? sx / nCore : 0;
+  const cy = nCore ? sy / nCore : 0;
+  let R = 20;
+  for (let i = 0; i < nCore; i++) {
+    const s = stars[i]!;
+    R = Math.max(R, Math.hypot(s.x! - cx, s.y! - cy) + s.r);
+  }
+  return { cx, cy, R };
+}
+
+/**
+ * Puts every door on the outer ring: at its neighbour's direction, slid toward the weighted centroid of its linked
+ * rooms (more when that centroid is clearly off-centre, at most DOOR_MAX_SLIDE), then spread so no two doors are
+ * closer than DOOR_MIN_ARC. Pure function of the room positions, so it is deterministic. Returns the ring radius.
+ */
+function layoutDoors(stars: Star[], nCore: number, doors: DoorStar[]): number {
+  const { cx, cy, R } = extent(stars, nCore);
+  const rho = R + DOOR_GAP;
+  const m = doors.length;
+  const th = new Float64Array(m);
+  for (let d = 0; d < m; d++) {
+    const ds = doors[d]!;
+    const base = Math.atan2(ds.uy, ds.ux);
+    let sx = 0;
+    let sy = 0;
+    let sw = 0;
+    for (const l of ds.links) {
+      if (l.root < 0) continue;
+      const s = stars[l.root]!;
+      sx += (s.x! - cx) * l.w;
+      sy += (s.y! - cy) * l.w;
+      sw += l.w;
+    }
+    let t = base;
+    if (sw > 0) {
+      const mx = sx / sw;
+      const my = sy / sw;
+      const f = Math.min(1, Math.hypot(mx, my) / (0.35 * R));
+      const diff = wrap(Math.atan2(my, mx) - base);
+      t = ds.known ? base + Math.max(-DOOR_MAX_SLIDE, Math.min(DOOR_MAX_SLIDE, diff * 0.6 * f)) : base + diff * f;
+    }
+    th[d] = t;
+  }
+  if (m > 1) {
+    const gap = Math.min(DOOR_MIN_ARC, (TAU / m) * 0.95);
+    const ord = Array.from({ length: m }, (_, d) => d);
+    for (let it = 0; it < 60; it++) {
+      ord.sort((a, b) => norm(th[a]!) - norm(th[b]!) || a - b);
+      let moved = false;
+      for (let j = 0; j < m; j++) {
+        const a = ord[j]!;
+        const b = ord[(j + 1) % m]!;
+        const g = norm(th[b]! - th[a]!);
+        if (g < gap - 1e-9) {
+          const push = (gap - g) / 2;
+          th[a] = th[a]! - push;
+          th[b] = th[b]! + push;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+  for (let d = 0; d < m; d++) {
+    const ds = doors[d]!;
+    ds.x = ds.fx = cx + Math.cos(th[d]!) * rho;
+    ds.y = ds.fy = cy + Math.sin(th[d]!) * rho;
+    ds.vx = ds.vy = 0;
+  }
+  return rho;
 }
 
 function sprite(color: string): HTMLCanvasElement {
@@ -205,7 +312,14 @@ function louvain(n: number, nbr: number[][], nw: number[][]): Int32Array {
   return member;
 }
 
-function buildGraph(module: string, rooms: PlanRoom[], corridors: PlanCorridor[], reduced: boolean, carry: Map<string, { x: number; y: number }>): Graph {
+function buildGraph(
+  module: string,
+  rooms: PlanRoom[],
+  corridors: PlanCorridor[],
+  planDoors: PlanDoor[],
+  reduced: boolean,
+  carry: Map<string, { x: number; y: number }>,
+): Graph {
   const t0 = performance.now();
   const n = rooms.length;
   const index = new Map<string, number>();
@@ -324,6 +438,47 @@ function buildGraph(module: string, rooms: PlanRoom[], corridors: PlanCorridor[]
     }
   }
 
+  // Doors: fixed simulation nodes after the core, linked to the rooms that talk to that neighbour.
+  const unknown = planDoors.filter((d) => !d.dx && !d.dy).length;
+  let u = 0;
+  const doorStars: DoorStar[] = planDoors.map((d, di) => {
+    let ux = d.dx;
+    let uy = d.dy;
+    const known = !!(ux || uy);
+    if (!known) {
+      const a = -Math.PI / 2 + (u++ * TAU) / Math.max(unknown, 1);
+      ux = Math.cos(a);
+      uy = Math.sin(a);
+    }
+    const links: DoorStar['links'] = [];
+    for (const l of d.links ?? []) {
+      const i = index.get(l.path);
+      if (i === undefined) continue;
+      let root = i;
+      while (root >= nCore) root = stars[root]!.anchor;
+      links.push({ i, root: root >= 0 ? root : -1, w: Math.max(l.out + l.in, 1e-3) });
+    }
+    return {
+      i: nCore + di,
+      path: `door:${d.module}`,
+      name: d.module,
+      r: 0,
+      color: 0,
+      tier: 0,
+      anchor: -1,
+      ox: 0,
+      oy: 0,
+      lb: false,
+      di,
+      module: d.module,
+      ux,
+      uy,
+      known,
+      links,
+      set: new Set(links.map((l) => l.i)),
+    };
+  });
+
   const buckets: number[][][] = [0, 1, 2, 3].map(() => colors.map(() => []));
   for (let e = 0; e < es.length; e++) {
     const s = stars[es[e]!]!;
@@ -344,7 +499,26 @@ function buildGraph(module: string, rooms: PlanRoom[], corridors: PlanCorridor[]
       deg[b] = deg[b]! + 1;
       links.push({ source: a, target: b, same: raw[a] === raw[b] });
     }
-    sim = forceSimulation<Star, Link>(coreStars)
+    // Door → core-room springs: weak, scaled by the link's weight within that door, so the rooms that talk to a
+    // neighbour lean toward its door without tearing their community apart. Satellites only get a drawn edge.
+    const ring = { rho: layoutDoors(stars, nCore, doorStars) };
+    const doorLinks: Link[] = [];
+    for (const ds of doorStars) {
+      const maxW = ds.links.reduce((mm, l) => Math.max(mm, l.w), 1e-9);
+      for (const l of ds.links) if (l.i < nCore) doorLinks.push({ source: ds.i, target: l.i, same: false, w: l.w / maxW });
+    }
+    const doorDist = () => ring.rho * 0.6;
+    const doorForce = forceLink<Star, Link>(doorLinks)
+      .distance(doorDist)
+      .strength((l) => 0.012 + 0.05 * (l.w ?? 0));
+    const ringForce = () => {
+      const rho = layoutDoors(stars, nCore, doorStars);
+      if (Math.abs(rho - ring.rho) > ring.rho * 0.08) {
+        ring.rho = rho;
+        doorForce.distance(doorDist);
+      }
+    };
+    sim = forceSimulation<Star, Link>([...coreStars, ...doorStars])
       .randomSource(lcg(hash(module) ^ 0x9e3779b9))
       .alpha(reused > nCore / 2 ? 0.25 : 1)
       .alphaDecay(reduced ? 0.022 : 0.042)
@@ -359,8 +533,10 @@ function buildGraph(module: string, rooms: PlanRoom[], corridors: PlanCorridor[]
           })
           .strength((l) => (l.same ? 0.9 : 0.25) / Math.max(1, Math.min(deg[(l.source as Star).i]!, deg[(l.target as Star).i]!))),
       )
-      .force('charge', forceManyBody<Star>().strength((d) => -10 - d.r * 5).distanceMax(320).theta(0.95))
-      .force('collide', forceCollide<Star>((d) => d.r + 1.6).strength(0.8))
+      .force('doors', doorForce)
+      .force('ring', ringForce)
+      .force('charge', forceManyBody<Star>().strength((d) => (d.i >= nCore ? 0 : -10 - d.r * 5)).distanceMax(320).theta(0.95))
+      .force('collide', forceCollide<Star>((d) => (d.i >= nCore ? 0 : d.r + 1.6)).strength(0.8))
       .force('x', forceX<Star>(0).strength(0.045))
       .force('y', forceY<Star>(0).strength(0.045))
       .stop();
@@ -377,6 +553,7 @@ function buildGraph(module: string, rooms: PlanRoom[], corridors: PlanCorridor[]
     sprites: colors.map(sprite),
     index,
     sim,
+    doors: doorStars,
     nCore,
     communities: ordered.length,
     buildMs: performance.now() - t0,
@@ -400,7 +577,9 @@ export function Constellation(props: ConstellationProps) {
   const carryRef = useRef(new Map<string, { x: number; y: number }>());
 
   const { module, rooms, corridors, reduced } = props;
-  const graphKey = `${module}|${rooms.length}|${rooms[0]?.path ?? ''}|${rooms.at(-1)?.path ?? ''}|${corridors.length}`;
+  // Door geometry is part of the graph (fixed simulation nodes); the edit counts on doors only need a redraw.
+  const doorKey = props.doors.map((d) => `${d.module}:${d.links?.length ?? 0}:${d.links?.[0]?.path ?? ''}`).join(',');
+  const graphKey = `${module}|${rooms.length}|${rooms[0]?.path ?? ''}|${rooms.at(-1)?.path ?? ''}|${corridors.length}|${doorKey}`;
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -410,8 +589,10 @@ export function Constellation(props: ConstellationProps) {
     if (!ctx) return;
     const mountedAt = performance.now();
     const p0 = propsRef.current;
-    const g = buildGraph(p0.module, p0.rooms, p0.corridors, p0.reduced, carryRef.current);
+    const g = buildGraph(p0.module, p0.rooms, p0.corridors, p0.doors, p0.reduced, carryRef.current);
     const { stars, es, et, buckets, colors, sprites, nCore } = g;
+    const doorStars = g.doors;
+    const doorHues = doorStars.map((d) => hueOf(d.module));
     const n = stars.length;
     const BLUE = cssColor('--color-blueprint', '#7B9BD1');
     const AMBER = cssColor('--color-warning', '#E3B25E');
@@ -445,23 +626,9 @@ export function Constellation(props: ConstellationProps) {
     const frameMs: number[] = [];
     const tickMs: number[] = [];
     let frames = 0;
-    const doorPos: { x: number; y: number }[] = [];
 
     const bounds = () => {
-      let sx = 0;
-      let sy = 0;
-      for (let i = 0; i < nCore; i++) {
-        sx += stars[i]!.x!;
-        sy += stars[i]!.y!;
-      }
-      cx = nCore ? sx / nCore : 0;
-      cy = nCore ? sy / nCore : 0;
-      let r = 20;
-      for (let i = 0; i < nCore; i++) {
-        const s = stars[i]!;
-        r = Math.max(r, Math.hypot(s.x! - cx, s.y! - cy) + s.r);
-      }
-      R = r;
+      ({ cx, cy, R } = extent(stars, nCore));
     };
     const place = () => {
       for (let i = nCore; i < n; i++) {
@@ -476,20 +643,14 @@ export function Constellation(props: ConstellationProps) {
           s.y = cy + s.oy * d;
         }
       }
-      const doors = propsRef.current.doors;
-      doorPos.length = 0;
-      const unknown = doors.filter((d) => !d.dx && !d.dy).length;
-      let u = 0;
-      for (const d of doors) {
-        let dx = d.dx;
-        let dy = d.dy;
-        if (!dx && !dy) {
-          const a = -Math.PI / 2 + (u++ * Math.PI * 2) / Math.max(unknown, 1);
-          dx = Math.cos(a);
-          dy = Math.sin(a);
-        }
-        doorPos.push({ x: cx + dx * (R + 46), y: cy + dy * (R + 46) });
-      }
+      // Doors move with the simulation (ring force); without a live simulation they are placed here.
+      if (!simActive) layoutDoors(stars, nCore, doorStars);
+    };
+    /** Room a door edge ends at: the room itself once revealed, else its nearest revealed ancestor (-1: skip). */
+    const endpoint = (i: number) => {
+      let j = i;
+      while (j >= 0 && vis[j]! < REVEALED) j = j >= nCore ? stars[j]!.anchor : -1;
+      return j;
     };
     /** Camera that frames the core (and the doors) inside the free area right of the card. */
     const fitCam = (): Cam => {
@@ -497,8 +658,19 @@ export function Constellation(props: ConstellationProps) {
       const aw = Math.max(w - left - 40, 80);
       const ah = Math.max(h - 80, 80);
       const span = (R + 70) * 2;
-      const k = Math.min(Math.max(Math.min(aw / span, ah / span), MIN_K), 3);
-      return { k, x: left + aw / 2 - cx * k, y: 40 + ah / 2 - cy * k };
+      // Door labels sit outside the ring: keep screen room on the side(s) that have side labels.
+      const lab = Math.min(140, aw * 0.22);
+      let ll = 0;
+      let rl = 0;
+      for (const ds of doorStars) {
+        const ux = ds.x! - cx;
+        const ul = Math.hypot(ux, ds.y! - cy) || 1;
+        if (ux / ul <= -0.38) ll = lab;
+        else if (ux / ul >= 0.38) rl = lab;
+      }
+      const bw = aw - ll - rl;
+      const k = Math.min(Math.max(Math.min(bw / span, ah / span), MIN_K), 3);
+      return { k, x: left + ll + bw / 2 - cx * k, y: 40 + ah / 2 - cy * k };
     };
 
     const ratio = () => cam.k / fitK;
@@ -507,6 +679,7 @@ export function Constellation(props: ConstellationProps) {
       const path = stars[i]!.path;
       return (
         i === hovered ||
+        (hoverDoor >= 0 && !!doorStars[hoverDoor]?.set.has(i)) ||
         path === p.selected ||
         p.neighbors.out.has(path) ||
         p.neighbors.inn.has(path) ||
@@ -548,12 +721,13 @@ export function Constellation(props: ConstellationProps) {
       if (sky) ctx.drawImage(sky, 0, 0);
       const intro = p.reduced ? 1 : Math.min((now - mountedAt) / INTRO_MS, 1);
       const k = cam.k;
+      const door = hoverDoor >= 0 ? doorStars[hoverDoor] : undefined;
       const x0 = -cam.x / k - 20;
       const y0 = -cam.y / k - 20;
       const x1 = (w - cam.x) / k + 20;
       const y1 = (h - cam.y) / k + 20;
       const sel = p.selected !== undefined ? (g.index.get(p.selected) ?? -1) : -1;
-      const focus = sel >= 0 ? sel : hovered;
+      const focus = door ? -1 : sel >= 0 ? sel : hovered;
       const tiers = [1, tierAlpha(1), tierAlpha(2), tierAlpha(3)];
       rs = Math.min(1, (2.2 * fitK) / k);
       for (let i = 0; i < n; i++) {
@@ -563,6 +737,7 @@ export function Constellation(props: ConstellationProps) {
       }
       const dimOf = (i: number) => {
         const path = stars[i]!.path;
+        if (door) return door.set.has(i) ? 1 : 0.12;
         if (sel >= 0) return i === sel || p.neighbors.out.has(path) || p.neighbors.inn.has(path) ? 1 : 0.12;
         if (p.matches) return p.matches.has(path) ? 1 : 0.2;
         return 1;
@@ -571,7 +746,7 @@ export function Constellation(props: ConstellationProps) {
       ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * cam.x, dpr * cam.y);
       ctx.lineCap = 'round';
       // Corridors, batched per tier and colour.
-      const baseEdge = (sel >= 0 ? 0.05 : p.matches ? 0.07 : hovered >= 0 ? 0.11 : 0.2) * intro;
+      const baseEdge = (sel >= 0 || door ? 0.05 : p.matches ? 0.07 : hovered >= 0 ? 0.11 : 0.2) * intro;
       ctx.lineWidth = 1 / k;
       for (let t = 0; t < 4; t++) {
         const ta = tiers[t]!;
@@ -619,6 +794,41 @@ export function Constellation(props: ConstellationProps) {
             ctx.lineTo(b.x!, b.y!);
           }
           ctx.strokeStyle = col;
+          ctx.stroke();
+        }
+      }
+
+      // Door edges in the door's colour: which files talk to each neighbouring building. Hovering a door lights its
+      // edges; a selected (or hovered) room lights its own door edges.
+      const hotRoom = door ? -1 : sel >= 0 ? sel : hovered;
+      const doorBase = (door ? 0.035 : sel >= 0 ? 0.05 : p.matches ? 0.08 : hovered >= 0 ? 0.13 : 0.24) * intro;
+      const ends = new Set<number>();
+      for (const ds of doorStars) {
+        const on = ds === door;
+        ctx.beginPath();
+        ends.clear();
+        let hot = false;
+        for (const l of ds.links) {
+          const j = endpoint(l.i);
+          if (j < 0 || ends.has(j)) continue;
+          ends.add(j);
+          if (j === hotRoom) {
+            hot = true;
+            continue;
+          }
+          ctx.moveTo(ds.x!, ds.y!);
+          ctx.lineTo(stars[j]!.x!, stars[j]!.y!);
+        }
+        ctx.strokeStyle = doorHues[ds.di]!;
+        ctx.lineWidth = (on ? 1.5 : 1.1) / k;
+        ctx.globalAlpha = on ? 0.8 * intro : doorBase;
+        ctx.stroke();
+        if (hot) {
+          ctx.beginPath();
+          ctx.moveTo(ds.x!, ds.y!);
+          ctx.lineTo(stars[hotRoom]!.x!, stars[hotRoom]!.y!);
+          ctx.lineWidth = 1.6 / k;
+          ctx.globalAlpha = 0.9 * intro;
           ctx.stroke();
         }
       }
@@ -679,28 +889,37 @@ export function Constellation(props: ConstellationProps) {
       ctx.textBaseline = 'middle';
       const taken: [number, number, number, number][] = [];
       const free = (a: number, b: number, c: number, d: number) => !taken.some(([e, f, gg, hh]) => a < gg && c > e && b < hh && d > f);
+      // Doors: label on the outward side (left half → left, right half → right, top/bottom → above/below), nudged
+      // outward along the ring's normal until it no longer overlaps another door label.
+      const scx = cx * k + cam.x;
+      const scy = cy * k + cam.y;
+      let hint: { x: number; y: number; text: string; hue: string } | undefined;
       p.doors.forEach((d, di) => {
-        const pos = doorPos[di];
-        if (!pos) return;
-        const sx = pos.x * k + cam.x;
-        const sy = pos.y * k + cam.y;
-        const hue = hueOf(d.module);
+        const ds = doorStars[di];
+        if (!ds || ds.module !== d.module) return;
+        const sx = ds.x! * k + cam.x;
+        const sy = ds.y! * k + cam.y;
+        const hue = doorHues[di]!;
         const over = di === hoverDoor;
-        ctx.globalAlpha = intro;
+        const linkedToSel = sel >= 0 && ds.set.has(sel);
+        const faded = (door && !over) || (!door && sel >= 0 && !linkedToSel);
+        ctx.globalAlpha = intro * (faded ? 0.35 : 1);
         ctx.globalCompositeOperation = 'lighter';
         const gr = over ? 30 : 22;
         ctx.drawImage(doorSprite(hue), sx - gr, sy - gr, gr * 2, gr * 2);
         ctx.globalCompositeOperation = 'source-over';
-        // A short comet tail pointing back at the building.
-        const tx = cx * k + cam.x - sx;
-        const ty = cy * k + cam.y - sy;
-        const tl = Math.hypot(tx, ty) || 1;
-        ctx.strokeStyle = rgba(hue, 0.35);
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(sx + (tx / tl) * 10, sy + (ty / tl) * 10);
-        ctx.lineTo(sx + (tx / tl) * 46, sy + (ty / tl) * 46);
-        ctx.stroke();
+        if (!ds.links.length) {
+          // No linked room to draw to: keep a short tail pointing back at the building.
+          const tx = scx - sx;
+          const ty = scy - sy;
+          const tl = Math.hypot(tx, ty) || 1;
+          ctx.strokeStyle = rgba(hue, 0.35);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(sx + (tx / tl) * 10, sy + (ty / tl) * 10);
+          ctx.lineTo(sx + (tx / tl) * 46, sy + (ty / tl) * 46);
+          ctx.stroke();
+        }
         ctx.fillStyle = hue;
         ctx.beginPath();
         ctx.arc(sx, sy, over ? 7.5 : 6, 0, Math.PI * 2);
@@ -712,14 +931,56 @@ export function Constellation(props: ConstellationProps) {
         ctx.stroke();
         const text = `${d.module} · ${d.out + d.in}${d.edits ? ` · ${d.edits} obras` : ''}`;
         const tw = ctx.measureText(text).width;
-        const lx = (tx > 0 ? sx - 16 - tw : sx + 16);
+        const ux = ds.x! - cx;
+        const uy = ds.y! - cy;
+        const ul = Math.hypot(ux, uy) || 1;
+        const side = Math.abs(ux / ul) >= 0.38;
+        const lx = side ? (ux > 0 ? sx + 16 : sx - 16 - tw) : sx - tw / 2;
+        const ly0 = side ? sy : sy + (uy < 0 ? -20 : 20);
+        const dir = uy < 0 ? -1 : 1;
+        let ly = ly0;
+        for (const o of LABEL_STEPS) {
+          const y = ly0 + o * 17 * dir;
+          if (free(lx - 4, y - 9, lx + tw + 4, y + 9)) {
+            ly = y;
+            break;
+          }
+        }
+        ctx.globalAlpha = intro * (faded ? 0.45 : 1);
+        if (Math.abs(ly - ly0) > 1) {
+          // Nudged: a thin leader keeps the label tied to its door.
+          ctx.strokeStyle = rgba(hue, 0.5);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(side ? (ux > 0 ? lx - 3 : lx + tw + 3) : sx, ly);
+          ctx.stroke();
+        }
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(4,5,10,0.85)';
-        ctx.strokeText(text, lx, sy);
+        ctx.strokeText(text, lx, ly);
         ctx.fillStyle = over ? TEXT : hue;
-        ctx.fillText(text, lx, sy);
-        taken.push([lx - 4, sy - 9, lx + tw + 4, sy + 9]);
+        ctx.fillText(text, lx, ly);
+        taken.push([lx - 4, ly - 9, lx + tw + 4, ly + 9]);
+        if (over) {
+          const nLinked = ds.links.length;
+          hint = {
+            x: lx,
+            y: ly + 16,
+            hue,
+            text: `Clic para entrar${nLinked ? ` · ${nLinked} ${nLinked === 1 ? 'archivo conectado' : 'archivos conectados'}` : ''}`,
+          };
+        }
       });
+      if (hint) {
+        ctx.globalAlpha = intro;
+        const hw = ctx.measureText(hint.text).width;
+        ctx.fillStyle = 'rgba(4,5,10,0.82)';
+        ctx.fillRect(hint.x - 5, hint.y - 9, hw + 10, 18);
+        ctx.fillStyle = rgba(hint.hue, 0.95);
+        ctx.fillText(hint.text, hint.x, hint.y);
+        taken.push([hint.x - 5, hint.y - 9, hint.x + hw + 5, hint.y + 9]);
+      }
 
       const order: number[] = [];
       const seen = new Set<number>();
@@ -731,13 +992,14 @@ export function Constellation(props: ConstellationProps) {
       };
       push(sel);
       push(hovered);
+      if (door) for (const l of door.links) if (order.length < 42) push(l.i);
       if (sel >= 0) for (const path of [...p.neighbors.out, ...p.neighbors.inn]) if (order.length < 40) push(g.index.get(path) ?? -1);
       if (p.matches) for (const path of p.matches) if (order.length < 60) push(g.index.get(path) ?? -1);
       for (const path of p.edited) push(g.index.get(path) ?? -1);
       const forcedCount = order.length;
-      if (sel < 0 && !p.matches) for (let i = 0; i < Math.min(KEY_LABELS, n); i++) push(i);
+      if (sel < 0 && !p.matches && !door) for (let i = 0; i < Math.min(KEY_LABELS, n); i++) push(i);
       const zr = ratio();
-      if (zr > 1.6 && sel < 0) for (let i = 0; i < n && order.length < MAX_LABELS; i++) {
+      if (zr > 1.6 && sel < 0 && !door) for (let i = 0; i < n && order.length < MAX_LABELS; i++) {
           const st = stars[i]!;
           if (vis[i]! > 0.6 && st.r * rs * k > 3 && st.x! > x0 && st.x! < x1 && st.y! > y0 && st.y! < y1) push(i);
         }
@@ -756,6 +1018,7 @@ export function Constellation(props: ConstellationProps) {
         const lx = sx + s.r * rs * k * (i === hovered ? 1.45 : 1) + 5;
         const box: [number, number, number, number] = [lx - 2, sy - 8, lx + tw + 2, sy + 8];
         const must = i === sel || i === hovered;
+        if (door && !door.set.has(i) && !must) continue;
         if (!must && !free(...box)) continue;
         taken.push(box);
         const strong = must || p.matches?.has(s.path);
@@ -924,9 +1187,9 @@ export function Constellation(props: ConstellationProps) {
     };
     const hit = (ex: number, ey: number): { star: number; door: number } => {
       const { sx, sy, x, y } = toWorld(ex, ey);
-      for (let d = 0; d < doorPos.length; d++) {
-        const pos = doorPos[d]!;
-        if (Math.hypot(pos.x * cam.k + cam.x - sx, pos.y * cam.k + cam.y - sy) < 14) return { star: -1, door: d };
+      for (let d = 0; d < doorStars.length; d++) {
+        const ds = doorStars[d]!;
+        if (Math.hypot(ds.x! * cam.k + cam.x - sx, ds.y! * cam.k + cam.y - sy) < 14) return { star: -1, door: d };
       }
       let best = -1;
       let bd = Infinity;
@@ -1009,7 +1272,7 @@ export function Constellation(props: ConstellationProps) {
       setCursor();
       if (!d || d.moved) return;
       const p = propsRef.current;
-      if (d.door >= 0) p.onDoor(p.doors[d.door]!.module);
+      if (d.door >= 0) p.onDoor(doorStars[d.door]!.module);
       else if (d.star >= 0) {
         const path = stars[d.star]!.path;
         p.onSelect(path === p.selected ? undefined : path);
