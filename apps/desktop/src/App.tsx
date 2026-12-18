@@ -14,6 +14,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { MapScreen } from './screens/MapScreen';
 import { useHub } from './state/store';
 import { useLocale } from './i18n';
+import { shouldSendLocale } from './i18n/localeSync';
 
 // Secondary screens and heavy overlays load on demand to keep initial startup & parse time small.
 const TaskDrawer = lazy(() => import('./components/TaskDrawer').then((m) => ({ default: m.TaskDrawer })));
@@ -81,9 +82,9 @@ function TrayBridge() {
   const quickShortcut = useHub((s) => s.settings?.quickCaptureShortcut);
   const send = useHub((s) => s.send);
   const locale = useLocale((s) => s.locale);
-  const coreLocale = useHub((s) => s.settings?.locale);
   const coreLang = locale === 'es' || locale === 'xx' ? 'es' : 'en';
   const lastPayloadRef = useRef('');
+  const lastLocaleSentRef = useRef('');
   const lastShortcutRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -112,10 +113,13 @@ function TrayBridge() {
     if (inTauri()) void invoke('set_locale', { locale: coreLang }).catch(() => undefined);
   }, [coreLang]);
   useEffect(() => {
-    if ((connected === 'ws' || connected === 'in-process') && coreLocale !== coreLang) {
-      send({ c: 'settings.update', patch: { locale: coreLang } });
-    }
-  }, [connected, coreLocale, coreLang, send]);
+    // Push on (re)connect and on our own language change only; not when the core's locale differs, or two
+    // clients with different languages would keep overwriting each other.
+    const key = shouldSendLocale(lastLocaleSentRef.current, connected, coreLang);
+    if (key === null) return;
+    lastLocaleSentRef.current = key;
+    send({ c: 'settings.update', patch: { locale: coreLang } });
+  }, [connected, coreLang, send]);
 
   useEffect(() => {
     if (!inTauri()) return;
