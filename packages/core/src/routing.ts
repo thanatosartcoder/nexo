@@ -92,7 +92,7 @@ export class Routing {
   ): Promise<{ result: Classification; usage?: UsageEvent; model?: ModelRef }> {
     const heuristic = this.heuristic(title, description, knownModules);
     if (!this.settings().llmClassifier) return { result: heuristic };
-    const prompt = classifyPrompt({ title, description }, heuristic);
+    const prompt = classifyPrompt({ title, description }, heuristic, this.settings().locale ?? 'es');
     const answer = await this.structured(prompt, CLASSIFY_SCHEMA, parseClassification);
     if (!answer) return { result: heuristic };
     const { value, usage, model } = answer;

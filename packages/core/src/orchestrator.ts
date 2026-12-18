@@ -1839,7 +1839,7 @@ export class Orchestrator {
       const scopedFiles = files.filter((f) => fileMatchesPaths(f, node.paths));
       const summary = summarizeSubtree(node.name, node.paths, scopedFiles);
       const answer = await this.routing.structured(
-        organizeSubCityPrompt(node.name, summary),
+        organizeSubCityPrompt(node.name, summary, this.locale()),
         CITY_ORGANIZE_SCHEMA,
         (out) => parseOrganizedCity(out, scopedFiles),
         candidates,
@@ -1859,7 +1859,7 @@ export class Orchestrator {
 
     const summary = summarizeRepoTree(this.cfg.repoPath, files);
     const answer = await this.routing.structured(
-      organizeCityPrompt(summary),
+      organizeCityPrompt(summary, this.locale()),
       CITY_ORGANIZE_SCHEMA,
       (out) => parseOrganizedCity(out, files),
       candidates,

@@ -14,6 +14,11 @@ export const AGENT = {
     '- Run a single simple command per terminal call (do not chain with &&, ;, | or redirections).',
   ].join('\n'),
 
+  reuseMerged: 'Its work is already merged into the main branch: look for it in the code.',
+  reuseUnmerged: 'Its work is not merged yet (it lives in its own worktree): use it as a reference, do not copy it blindly.',
+  reuseHeader: (title: string, where: string): string => `## Similar previous work\nThe task "${title}" solved something similar. ${where}`,
+  reuseOutro: 'Reuse its decisions, files and approach where they help this task; do not repeat research that is already done.',
+
   rulesHeader: '## Active rules\n\n',
 
   prReviewInstruction:

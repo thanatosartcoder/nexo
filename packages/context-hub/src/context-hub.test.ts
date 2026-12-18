@@ -84,7 +84,7 @@ describe('ContextStore', () => {
     const h = store.getHandoff('t1')!;
     expect(h.payload.pending).toEqual(['docs']);
     const prompt = buildHandoffPrompt(h, '# Contexto', 'usa pnpm');
-    expect(prompt).toContain('Pendiente:\n- docs');
+    expect(prompt).toContain('Pending:\n- docs');
     expect(prompt).toContain('usa pnpm');
   });
 
@@ -95,7 +95,7 @@ describe('ContextStore', () => {
     const ctx = await store.getProjectContext('fechas');
     expect(ctx).toContain('Monorepo pnpm');
     expect(ctx).toContain('**Fechas en UTC**');
-    expect(ctx).toContain('Memoria relacionada con «fechas»');
+    expect(ctx).toContain('Memory related to "fechas"');
   });
 });
 
@@ -126,13 +126,13 @@ describe('MCP server', () => {
   it('write_handoff then get_handoff, using the taskId from the run env', async () => {
     await call('write_handoff', { goal: 'CSV', done: ['a'], pending: ['b'], files: [], decisions: [] });
     const r = await call('get_handoff', {});
-    expect(r.text).toContain('Traspaso de la tarea task-env (desde gemini-4-neon)');
-    expect(r.text).toContain('Pendiente:\n- b');
+    expect(r.text).toContain('Handoff for task task-env (from gemini-4-neon)');
+    expect(r.text).toContain('Pending:\n- b');
   });
 
   it('write_handoff accepts risks as a list', async () => {
     await call('write_handoff', { goal: 'g', done: [], pending: [], files: [], decisions: [], risks: ['sin tests', 'sin tsc'] });
-    expect((await call('get_handoff', {})).text).toContain('Riesgos: sin tests; sin tsc');
+    expect((await call('get_handoff', {})).text).toContain('Risks: sin tests; sin tsc');
   });
 
   it('save_decision is searchable through search_memory', async () => {
@@ -184,24 +184,24 @@ describe('MCP code graph tools', () => {
   it('key_files defaults to the building of the task', async () => {
     const call = await connect(true);
     const out = await call('key_files');
-    expect(out.split('\n')[0]).toBe('Archivos clave de «pagos»:');
+    expect(out.split('\n')[0]).toBe('Key files of "pagos":');
     expect(out).toContain('src/pagos/calc.ts · total · Totals for payments');
     expect(out).not.toContain('src/reportes');
   });
 
   it('key_files without a task building ranks the whole repo', async () => {
     const call = await connect(false);
-    expect((await call('key_files')).split('\n')[0]).toBe('Archivos clave del repositorio:');
+    expect((await call('key_files')).split('\n')[0]).toBe('Key files of the repository:');
   });
 
   it('find_files and related_files answer in compact lines', async () => {
     const call = await connect(true);
     expect(await call('find_files', { query: 'payments' })).toContain('src/pagos/calc.ts');
-    expect(await call('find_files', { query: 'zzz' })).toBe('Sin resultados para «zzz».');
+    expect(await call('find_files', { query: 'zzz' })).toBe('No results for "zzz".');
     const rel = await call('related_files', { path: 'src/pagos/index.ts' });
-    expect(rel).toContain('Importa:\n- src/pagos/calc.ts (pagos)');
-    expect(rel).toContain('Lo importan:\n- (ninguno)');
-    expect(await call('related_files', { path: 'x.ts' })).toBe('«x.ts» no está en el índice de código.');
+    expect(rel).toContain('Imports:\n- src/pagos/calc.ts (pagos)');
+    expect(rel).toContain('Imported by:\n- (none)');
+    expect(await call('related_files', { path: 'x.ts' })).toBe('"x.ts" is not in the code index.');
   });
 
   it('says the index is not ready when it is empty', async () => {
@@ -212,6 +212,6 @@ describe('MCP code graph tools', () => {
     const c = new Client({ name: 'test', version: '0' });
     await c.connect(b);
     const r = (await c.callTool({ name: 'find_files', arguments: { query: 'x' } })) as { content: { text: string }[] };
-    expect(r.content[0]!.text).toBe('Índice de código no disponible todavía; usa grep/glob.');
+    expect(r.content[0]!.text).toBe('Code index not available yet; use grep/glob.');
   });
 });

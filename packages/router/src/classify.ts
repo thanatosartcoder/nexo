@@ -1,3 +1,5 @@
+import { AGENT, type ReplyLanguage } from './agent-text';
+
 /** Task complexity (SPEC §7.1): 1 = trivial … 5 = architecture / hard bugs. */
 export interface Classification {
   level: number;
@@ -82,15 +84,16 @@ export const CLASSIFY_SCHEMA = {
   required: ['level', 'reasons', 'estimatedTokens'],
 } as const;
 
-export function classifyPrompt(input: HeuristicInput, heuristic: Classification): string {
+/** `replyLanguage` is the UI language: the reasons are labels the person sees. */
+export function classifyPrompt(input: HeuristicInput, heuristic: Classification, replyLanguage: ReplyLanguage = 'es'): string {
   return [
-    'Clasifica la complejidad de esta tarea de programación para elegir qué modelo la hace.',
-    'Escala: 1 = renombrar/docs, 2 = tests simples o ajustes, 3 = feature normal, 4 = arquitectura, refactor grande o bug difícil, 5 = cambio de sistema completo.',
-    `Las heurísticas sugieren nivel ${heuristic.level} (${heuristic.reasons.join('; ')}).`,
-    'Da como máximo 3 razones en español, cada una de 2 a 5 palabras, en minúsculas y sin punto final, como etiquetas (ej.: «toca autenticación», «feature normal», «varios módulos»). Estima los tokens que gastará un agente.',
+    AGENT.classifyIntro,
+    AGENT.classifyScale,
+    AGENT.classifyHeuristic(heuristic.level, heuristic.reasons),
+    AGENT.classifyReasons(replyLanguage),
     '',
-    `Tarea: ${input.title}`,
-    input.description ? `Detalle: ${input.description}` : '',
+    AGENT.classifyTask(input.title),
+    input.description ? AGENT.classifyDetail(input.description) : '',
   ]
     .filter((l) => l !== '')
     .join('\n');

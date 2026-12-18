@@ -3,6 +3,7 @@ import type { ModelRef } from '@hub/shared';
 import {
   DEFAULT_TABLE,
   candidatesFor,
+  classifyPrompt,
   classifyHeuristic,
   forecast,
   hourlyRate,
@@ -172,5 +173,29 @@ describe('shortReason', () => {
   it('applies to LLM classifications', () => {
     const c = parseClassification({ level: 2, reasons: ['Es una tarea sencilla que solo requiere crear un archivo con una función.'], estimatedTokens: 20000 });
     expect(c?.reasons[0]).toBe('es una tarea sencilla que solo requiere…');
+  });
+});
+
+describe('classifyPrompt', () => {
+  const h = classifyHeuristic({ title: 'Cambiar login' });
+  const input = { title: 'Corregir validación del año', description: 'Añade tests' };
+
+  it('asks for the reasons in Spanish by default and in English on request', () => {
+    expect(classifyPrompt(input, h)).toContain('in Spanish');
+    expect(classifyPrompt(input, h, 'en')).toContain('in English');
+    expect(classifyPrompt(input, h, 'en')).not.toContain('in Spanish');
+  });
+
+  it('writes the instructions in English and passes the task text untouched', () => {
+    const p = classifyPrompt(input, h);
+    expect(p).toContain('Classify the complexity');
+    expect(p).toContain('Task: Corregir validación del año');
+    expect(p).toContain('Detail: Añade tests');
+  });
+});
+
+describe('classifyPrompt examples', () => {
+  it('shows Spanish examples with accents when replying in Spanish', () => {
+    expect(classifyPrompt({ title: 't' }, classifyHeuristic({ title: 't' }))).toContain('"toca autenticación"');
   });
 });

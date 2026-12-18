@@ -462,7 +462,7 @@ describe('Similar previous work (Plan 2, Fase 5.3)', () => {
 
     await orch.handle({ c: 'run.start', taskId: b.id, reuseFrom: a.id });
     await until(() => prompts.length === 2);
-    expect(prompts[1]).toMatch(/^Exportar reportes de compras a CSV\n\n## Trabajo previo parecido\nLa tarea «Exportar reportes de ventas a CSV»/);
+    expect(prompts[1]).toMatch(/^Exportar reportes de compras a CSV\n\n## Similar previous work\nThe task "Exportar reportes de ventas a CSV"/);
     expect(prompts[1]).toMatch(/Separador ;/);
     await orch.idle();
     orch.close();
