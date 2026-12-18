@@ -25,6 +25,7 @@ export const MIGRATED = [
   'components/LanguageBar.tsx',
   'plan/BuildingPlan.tsx',
   'plan/Constellation.tsx',
+  'components/CommandPalette.tsx',
 ];
 
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;
