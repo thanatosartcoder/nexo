@@ -11,7 +11,7 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
-import { t, type MessageKey } from '../i18n';
+import { bothLanguages, t, type MessageKey } from '../i18n';
 import type { Section } from '../state/store';
 
 export type PaletteGroup = 'recent' | 'actions' | 'sections' | 'tasks' | 'flows' | 'prompts' | 'rules' | 'worktrees' | 'pullRequests';
@@ -38,18 +38,18 @@ export const GROUP_LABEL: Record<PaletteGroup, MessageKey> = {
   pullRequests: 'palette.group.pullRequests',
 };
 
-// Keywords are search aliases in both languages (not shown), so either language finds the section.
-export const SECTIONS: { id: Section; label: MessageKey; keywords: string; icon: LucideIcon }[] = [
-  { id: 'map', label: 'nav.map', keywords: 'ciudad edificios modulos city buildings modules', icon: MapIcon },
-  { id: 'tasks', label: 'nav.tasks', keywords: 'kanban tablero cola board queue', icon: ListTodo },
-  { id: 'canvas', label: 'nav.canvas', keywords: 'pipeline nodos flujo vivo nodes live', icon: Workflow },
-  { id: 'workflows', label: 'nav.workflows', keywords: 'yaml plantillas disparadores templates triggers flujos', icon: Route },
-  { id: 'context', label: 'nav.context', keywords: 'memoria decisiones traspasos notas documentos prompts reglas memory decisions handoffs notes documents rules', icon: BrainCircuit },
-  { id: 'worktrees', label: 'nav.worktrees', keywords: 'git ramas limpiar branches clean', icon: FolderGit2 },
-  { id: 'prs', label: 'nav.prs', keywords: 'pull request pr github ci checks review merge', icon: GitPullRequest },
-  { id: 'quotas', label: 'nav.quotas', keywords: 'uso informe semanal usage weekly report cuotas ahorro savings', icon: Gauge },
-  { id: 'achievements', label: 'nav.achievements', keywords: 'xp nivel cosmeticos level cosmetics logros premios awards', icon: Trophy },
-  { id: 'settings', label: 'nav.settings', keywords: 'modelos editor tests notificaciones models notifications ajustes preferences', icon: Settings },
+// Search synonyms live in the dictionaries (palette.keywords.*): bothLanguages() matches them in Spanish and English.
+export const SECTIONS: { id: Section; label: MessageKey; keywords: MessageKey; icon: LucideIcon }[] = [
+  { id: 'map', label: 'nav.map', keywords: 'palette.keywords.section.map', icon: MapIcon },
+  { id: 'tasks', label: 'nav.tasks', keywords: 'palette.keywords.section.tasks', icon: ListTodo },
+  { id: 'canvas', label: 'nav.canvas', keywords: 'palette.keywords.section.canvas', icon: Workflow },
+  { id: 'workflows', label: 'nav.workflows', keywords: 'palette.keywords.section.workflows', icon: Route },
+  { id: 'context', label: 'nav.context', keywords: 'palette.keywords.section.context', icon: BrainCircuit },
+  { id: 'worktrees', label: 'nav.worktrees', keywords: 'palette.keywords.section.worktrees', icon: FolderGit2 },
+  { id: 'prs', label: 'nav.prs', keywords: 'palette.keywords.section.prs', icon: GitPullRequest },
+  { id: 'quotas', label: 'nav.quotas', keywords: 'palette.keywords.section.quotas', icon: Gauge },
+  { id: 'achievements', label: 'nav.achievements', keywords: 'palette.keywords.section.achievements', icon: Trophy },
+  { id: 'settings', label: 'nav.settings', keywords: 'palette.keywords.section.settings', icon: Settings },
 ];
 
 /** "Go to <screen>" commands, titled with the screen name in the current language. */
@@ -58,17 +58,20 @@ export function sectionItems(setSection: (s: Section) => void): PaletteItem[] {
     id: `section:${s.id}`,
     group: 'sections' as const,
     title: t('palette.goTo', { name: t(s.label) }),
-    keywords: s.keywords,
+    keywords: `${bothLanguages(s.label)} ${bothLanguages(s.keywords)}`,
     icon: s.icon,
     run: () => setSection(s.id),
   }));
 }
 
+/** Lower case without accents, so «diagnostico» finds «diagnóstico». */
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
 /** Items whose visible (translated) text or keywords contain every word of the query. */
 export function matchItems(items: PaletteItem[], query: string): PaletteItem[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
   return items.filter((item) => {
-    const hay = `${item.title} ${item.subtitle ?? ''} ${item.keywords ?? ''} ${t(GROUP_LABEL[item.group])}`.toLowerCase();
+    const hay = fold(`${item.title} ${item.subtitle ?? ''} ${item.keywords ?? ''} ${bothLanguages(GROUP_LABEL[item.group])}`);
     return words.every((w) => hay.includes(w));
   });
 }

@@ -23,7 +23,7 @@ import {
 import { draftFromEntry } from '../state/flowDraft';
 import { useHub } from '../state/store';
 import { cx } from './primitives';
-import { useLocale, useT } from '../i18n';
+import { bothLanguages, preloadEnglish, useLocale, useT } from '../i18n';
 import { GROUP_LABEL, matchItems, sectionItems, type PaletteItem } from './paletteSearch';
 
 const RECENT_KEY = 'hub-ia:recent-commands';
@@ -80,6 +80,8 @@ export function CommandPalette() {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const [recent, setRecent] = useState<string[]>(() => readRecent());
+  // Search matches both languages: English is loaded on first open, then the items are rebuilt with it.
+  const [bothLoaded, setBothLoaded] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -105,6 +107,10 @@ export function CommandPalette() {
     setTimeout(() => inputRef.current?.focus(), 10);
   }, [open, live, worktrees, send]);
 
+  useEffect(() => {
+    if (open && !bothLoaded) void preloadEnglish().then(() => setBothLoaded(true), () => undefined);
+  }, [open, bothLoaded]);
+
   const openTaskObj = useMemo(() => tasks.find((x) => x.id === openTaskId), [tasks, openTaskId]);
   const openWf = useMemo(
     () => workflows.find((w) => w.taskId === openTaskId && (w.status === 'running' || w.status === 'paused' || w.status === 'waiting_approval')),
@@ -121,7 +127,7 @@ export function CommandPalette() {
       group: 'actions',
       title: t('palette.newTask'),
       subtitle: t('palette.newTaskHint'),
-      keywords: 'nueva crear task new create', // i18n-ignore search aliases, not shown
+      keywords: bothLanguages('palette.keywords.newTask'),
       icon: Plus,
       run: () => setTimeout(() => document.getElementById('new-task')?.focus(), 20),
     });
@@ -133,7 +139,7 @@ export function CommandPalette() {
           group: 'actions',
           title: t('palette.pauseFlow', { name: openWf.name }),
           subtitle: openTaskObj.title,
-          keywords: 'pausar detener flujo pause stop', // i18n-ignore search aliases, not shown
+          keywords: bothLanguages('palette.keywords.pauseFlow'),
           icon: Pause,
           run: () => send({ c: 'workflow.pause', taskId: openTaskObj.id }),
         });
@@ -143,7 +149,7 @@ export function CommandPalette() {
           group: 'actions',
           title: t('palette.resumeFlow', { name: openWf.name }),
           subtitle: openTaskObj.title,
-          keywords: 'reanudar seguir flujo resume continue', // i18n-ignore search aliases, not shown
+          keywords: bothLanguages('palette.keywords.resumeFlow'),
           icon: Play,
           run: () => send({ c: 'workflow.resume', taskId: openTaskObj.id }),
         });
@@ -153,7 +159,7 @@ export function CommandPalette() {
         group: 'actions',
         title: openTaskObj.queuedAt ? t('palette.queueStop') : t('palette.queueWait'),
         subtitle: openTaskObj.title,
-        keywords: 'cuota cola esperar quota queue wait', // i18n-ignore search aliases, not shown
+        keywords: bothLanguages('palette.keywords.queue'),
         icon: Clock,
         run: () => send({ c: 'run.queue', taskId: openTaskObj.id, queued: !openTaskObj.queuedAt }),
       });
@@ -162,7 +168,7 @@ export function CommandPalette() {
         group: 'actions',
         title: t('palette.viewDiff'),
         subtitle: openTaskObj.title,
-        keywords: 'diff cambios fusionar merge changes', // i18n-ignore search aliases, not shown
+        keywords: bothLanguages('palette.keywords.diff'),
         icon: FileDiff,
         run: () => openDiff(openTaskObj.id),
       });
@@ -173,7 +179,7 @@ export function CommandPalette() {
             group: 'actions',
             title: t('palette.applyFlow', { name: f.name }),
             subtitle: t('palette.applyTo', { title: openTaskObj.title }),
-            keywords: `aplicar flujo apply ${f.slug}`,
+            keywords: `${bothLanguages('palette.keywords.applyFlow')} ${f.slug}`,
             icon: Route,
             run: () => send({ c: 'flow.apply', taskId: openTaskObj.id, slug: f.slug }),
           });
@@ -187,7 +193,7 @@ export function CommandPalette() {
         group: 'actions',
         title: t('palette.pauseAll'),
         subtitle: t('palette.pauseAllHint', { flows: activeWorkflows.length, runs: activeRuns.length }),
-        keywords: 'pausar detener todo pause stop all', // i18n-ignore search aliases, not shown
+        keywords: bothLanguages('palette.keywords.pauseAll'),
         icon: Pause,
         run: () => {
           for (const w of activeWorkflows) send({ c: 'workflow.pause', taskId: w.taskId });
@@ -202,7 +208,7 @@ export function CommandPalette() {
         group: 'actions',
         title: t('palette.doctor'),
         subtitle: t('palette.doctorHint'),
-        keywords: 'doctor diagnostico reparar statusline salud cli diagnostics repair health', // i18n-ignore search aliases, not shown
+        keywords: bothLanguages('palette.keywords.doctor'),
         icon: Stethoscope,
         run: () => openDoctor('doctor'),
       });
@@ -211,7 +217,7 @@ export function CommandPalette() {
         group: 'actions',
         title: t('palette.onboarding'),
         subtitle: t('palette.onboardingHint'),
-        keywords: 'onboarding guia inicio configuracion guide start setup', // i18n-ignore search aliases, not shown
+        keywords: bothLanguages('palette.keywords.onboarding'),
         icon: Compass,
         run: () => openDoctor('onboarding'),
       });
@@ -220,7 +226,7 @@ export function CommandPalette() {
         group: 'actions',
         title: t('palette.cityOrganize'),
         subtitle: t('palette.cityOrganizeHint'),
-        keywords: 'ciudad mapa ia modulos city map ai modules', // i18n-ignore search aliases, not shown
+        keywords: bothLanguages('palette.keywords.cityOrganize'),
         icon: Sparkles,
         run: () => {
           setSection('map');
@@ -233,7 +239,7 @@ export function CommandPalette() {
         group: 'actions',
         title: t('palette.cityRelayout'),
         subtitle: t('palette.cityRelayoutHint'),
-        keywords: 'ciudad mapa relayout city map layout', // i18n-ignore search aliases, not shown
+        keywords: bothLanguages('palette.keywords.cityRelayout'),
         icon: LayoutGrid,
         run: () => {
           setSection('map');
@@ -277,7 +283,7 @@ export function CommandPalette() {
         group: 'prompts',
         title: p.title,
         subtitle: `/${p.slug}${p.description ? ` · ${p.description}` : ''}`,
-        keywords: `prompt plantilla template ${p.slug} ${p.tags.join(' ')}`,
+        keywords: `${bothLanguages('palette.keywords.prompt')} ${p.slug} ${p.tags.join(' ')}`,
         icon: MessageSquareText,
         run: () => {
           setContextTab('prompts', p.id);
@@ -292,7 +298,7 @@ export function CommandPalette() {
         group: 'rules',
         title: r.title,
         subtitle: r.autoApply ? t('palette.ruleAuto', { slug: r.slug }) : `/${r.slug}`,
-        keywords: `regla norma rule policy ${r.slug} ${r.tags.join(' ')}`,
+        keywords: `${bothLanguages('palette.keywords.rule')} ${r.slug} ${r.tags.join(' ')}`,
         icon: ScrollText,
         run: () => {
           setContextTab('rules', r.id);
@@ -337,7 +343,7 @@ export function CommandPalette() {
           id: `plan:${b.module}`,
           group: 'actions',
           title: t('palette.plan', { module: b.module }),
-          keywords: 'plano grafo archivos edificio imports plan graph files building', // i18n-ignore search aliases, not shown
+          keywords: bothLanguages('palette.keywords.plan'),
           icon: MapIcon,
           run: () => openPlan(b.module),
         });
@@ -345,7 +351,7 @@ export function CommandPalette() {
     }
 
     return items;
-  }, [live, openTaskObj, openWf, activeWorkflows, activeRuns, flows, tasks, prompts, rules, worktrees, prs, buildings, cityScope, openPlan, send, setSection, setContextTab, openTask, openDiff, openDoctor, setDraft, selectPr, t, locale]);
+  }, [live, openTaskObj, openWf, activeWorkflows, activeRuns, flows, tasks, prompts, rules, worktrees, prs, buildings, cityScope, openPlan, send, setSection, setContextTab, openTask, openDiff, openDoctor, setDraft, selectPr, t, locale, bothLoaded]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

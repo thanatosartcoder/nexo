@@ -22,11 +22,33 @@ export const getLocale = (): Locale => current;
 /** Locale for Intl APIs (the pseudo-locale formats like English). */
 export const intlLocale = (): 'es' | 'en' => (current === 'es' ? 'es' : 'en');
 
+let EN: Map<string, string> | undefined;
+
+/** The English dictionary, loaded on demand once and shared by setLocale and search. */
+async function english(): Promise<Map<string, string>> {
+  if (!EN) {
+    const { en } = await import('./en');
+    EN = flatten(en);
+  }
+  return EN;
+}
+
 async function dictionaryFor(l: Locale): Promise<Map<string, string>> {
   if (l === 'es') return ES;
   if (l === 'xx') return new Map([...ES].map(([k, v]) => [k, pseudoize(v)]));
-  const { en } = await import('./en');
-  return flatten(en);
+  return english();
+}
+
+/** Loads English without switching to it, so search can match both languages (see bothLanguages). */
+export function preloadEnglish(): Promise<unknown> {
+  return english();
+}
+
+/** Search text only, never shown: a key's Spanish text plus its English once loaded (preloadEnglish). */
+export function bothLanguages(key: MessageKey): string {
+  const es = ES.get(key) ?? '';
+  const en = EN?.get(key);
+  return en && en !== es ? `${es} ${en}` : es;
 }
 
 export async function setLocale(l: Locale, opts: { persist?: boolean } = {}): Promise<void> {

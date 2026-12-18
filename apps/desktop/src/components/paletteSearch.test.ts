@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { setLocale } from '../i18n';
+import { preloadEnglish, setLocale } from '../i18n';
 import { matchItems, sectionItems } from './paletteSearch';
+
+const ids = (query: string) => matchItems(sectionItems(() => {}), query).map((h) => h.id);
 
 describe('palette search', () => {
   beforeEach(async () => setLocale('es', { persist: false }));
@@ -13,8 +15,21 @@ describe('palette search', () => {
   });
 
   it('finds Ajustes in Spanish and keeps Spanish keywords working in English', async () => {
-    expect(matchItems(sectionItems(() => {}), 'ajustes').map((h) => h.id)).toEqual(['section:settings']);
+    expect(ids('ajustes')).toEqual(['section:settings']);
     await setLocale('en', { persist: false });
-    expect(matchItems(sectionItems(() => {}), 'ajustes').map((h) => h.id)).toEqual(['section:settings']);
+    expect(ids('ajustes')).toEqual(['section:settings']);
+  });
+
+  it('matches an English query while the UI is in Spanish (labels and synonyms from en.ts)', async () => {
+    await preloadEnglish();
+    expect(ids('achievements')).toEqual(['section:achievements']);
+    expect(ids('branches')).toEqual(['section:worktrees']);
+  });
+
+  it('matches a Spanish synonym while the UI is in English, with or without accents', async () => {
+    await setLocale('en', { persist: false });
+    expect(ids('tablero')).toEqual(['section:tasks']);
+    expect(ids('cosmeticos')).toEqual(['section:achievements']);
+    expect(ids('cosméticos')).toEqual(['section:achievements']);
   });
 });
