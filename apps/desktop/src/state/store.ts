@@ -4,6 +4,7 @@ import type { CoreStatus } from './core';
 import { emptyGame } from './game';
 import { notifySystem } from './notifications';
 import { emitShellEvent } from './shellBus';
+import { describeMsg, t } from '../i18n';
 import { applyTheme, loadSavedTheme } from './theme';
 import { isThemeId } from '@hub/ui';
 import type {
@@ -628,17 +629,26 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       }
       case 'handoff.written':
-        pushToast({ kind: 'info', text: 'Traspaso listo. El siguiente agente arranca con el contexto del Context Hub.' });
+        pushToast({ kind: 'info', text: t('toasts.handoffReady') });
         break;
       case 'error':
         set({ generating: false, organizingCity: false, prLoading: false, prActionBusy: undefined });
-        pushToast({ kind: 'error', text: e.message });
+        pushToast({ kind: 'error', text: describeMsg(e.msg, e.message) });
         break;
-      case 'notice':
-        pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text: e.message });
-        if (/Tests del proyecto en rojo/.test(e.message)) notifySystem('testsFailed', 'Tests en rojo', e.message);
-        else if (/^(PR #|CI falló)/.test(e.message)) notifySystem('prOrCi', 'Actividad en GitHub', e.message);
+      case 'notice': {
+        const body = describeMsg(e.msg, e.message);
+        // Forwarded notices: message is already `[repo] `-prefixed, msg is not.
+        const text = e.repo && e.msg ? `[${e.repo}] ${body}` : body;
+        pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text });
+        const code = e.msg?.code;
+        // i18n-ignore: regex fallbacks match legacy Spanish core messages that carry no code
+        if (code === 'tests.failed' || (!code && /Tests del proyecto en rojo/.test(e.message)))
+          notifySystem('testsFailed', t('toasts.testsFailedTitle'), text);
+        // i18n-ignore: regex fallback for legacy Spanish core messages without a code
+        else if (code === 'pr.flowApplied' || code === 'ci.flowApplied' || (!code && /^(PR #|CI falló)/.test(e.message)))
+          notifySystem('prOrCi', t('toasts.githubActivityTitle'), text);
         break;
+      }
       case 'flows.updated':
         set({ flows: e.flows });
         break;
@@ -651,14 +661,18 @@ export const useHub = create<HubState>((set, get) => ({
         });
         pushToast({
           kind: e.warnings.length ? 'warn' : 'info',
-          text: `${e.source ? `Flujo generado desde ${e.source}` : 'Flujo generado'} con ${e.model}. Revísalo y guárdalo.${e.warnings.length ? ` Avisos: ${e.warnings.join('; ')}` : ''}`,
+          text:
+            (e.source
+              ? t('toasts.flowGeneratedFrom', { source: e.source, model: e.model })
+              : t('toasts.flowGenerated', { model: e.model })) +
+            (e.warnings.length ? t('toasts.warningsSuffix', { warnings: e.warnings.join('; ') }) : ''),
         });
         break;
       case 'permission.requested':
         set((s) => ({
           pendingPermissions: [...s.pendingPermissions.filter((p) => p.id !== e.request.id), e.request],
         }));
-        notifySystem('approvalPending', 'Permiso de comando', `«${e.request.taskTitle}» pide ejecutar: ${e.request.command}`, {
+        notifySystem('approvalPending', t('toasts.permissionTitle'), t('toasts.permissionBody', { title: e.request.taskTitle, command: e.request.command }), {
           sound: 'permissionRequested',
           action: { type: 'permission', taskId: e.request.taskId },
         });
@@ -774,7 +788,7 @@ export const useHub = create<HubState>((set, get) => ({
       }
       case 'pr.detailError':
         set((s) => ({
-          prDetailErrors: { ...s.prDetailErrors, [e.number]: e.message },
+          prDetailErrors: { ...s.prDetailErrors, [e.number]: describeMsg(e.msg, e.message) },
         }));
         break;
       case 'pr.diff':
@@ -797,7 +811,8 @@ export const useHub = create<HubState>((set, get) => ({
           },
         });
         break;
-      case 'pr.actionResult':
+      case 'pr.actionResult': {
+        const text = describeMsg(e.msg, e.message);
         set((s) => ({
           prActionBusy: undefined,
           prLastAction: {
@@ -805,20 +820,27 @@ export const useHub = create<HubState>((set, get) => ({
             action: e.action,
             number: e.number,
             ok: e.ok,
-            message: e.message,
+            message: text,
             url: e.url,
           },
         }));
-        pushToast({ kind: e.ok ? 'info' : 'error', text: e.message });
+        pushToast({ kind: e.ok ? 'info' : 'error', text });
         break;
+      }
       case 'workflow.finished':
         pushToast({
           kind: 'info',
-          text: 'Flujo terminado: revisa los cambios y fusiona.',
-          actionLabel: 'Ver cambios',
+          text: t('toasts.workflowFinished'),
+          actionLabel: t('toasts.viewChanges'),
           onAction: () => get().openDiff(e.taskId),
         });
-        notifySystem('workflowFinished', 'Flujo terminado', `«${e.slug}» terminó en ${e.module || 'el repo'}. Revisa los cambios.`, {
+        notifySystem(
+          'workflowFinished',
+          t('toasts.workflowFinishedTitle'),
+          e.module
+            ? t('toasts.workflowFinishedInModule', { slug: e.slug, module: e.module })
+            : t('toasts.workflowFinishedInRepo', { slug: e.slug }),
+          {
           action: { type: 'diff', taskId: e.taskId },
         });
         break;
@@ -869,7 +891,7 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'game.reward': {
         if (e.achievement) {
-          pushToast({ kind: 'info', text: `Logro desbloqueado: ${e.achievement.name}. Su premio ya está equipado en el mapa.` });
+          pushToast({ kind: 'info', text: t('toasts.achievementUnlocked', { name: e.achievement.name }) });
           break;
         }
         pushToast({ kind: 'xp', text: `+${e.amount} XP` });
@@ -884,7 +906,7 @@ export const useHub = create<HubState>((set, get) => ({
         const w = e.workflow;
         const prev = get().workflows.find((x) => x.id === w.id);
         if (w.status === 'waiting_approval' && prev?.status !== 'waiting_approval') {
-          notifySystem('approvalPending', 'Aprobación pendiente', w.note || `«${w.name}» espera tu visto bueno.`, {
+          notifySystem('approvalPending', t('toasts.approvalPendingTitle'), w.note || t('toasts.approvalPendingBody', { name: w.name }), {
             action: { type: 'task', taskId: w.taskId },
           });
         }
@@ -904,11 +926,11 @@ export const useHub = create<HubState>((set, get) => ({
         if (q.model === '*' && !q.stale) {
           const name = q.provider === 'claude' ? 'Claude' : q.provider === 'gemini' ? 'Gemini' : q.provider;
           if (q.usedPct >= 100 && (!prev || prev.usedPct < 100)) {
-            notifySystem('quotaExhausted', 'Cuota agotada', `${name} (${q.window}) llegó al 100 %.`, { action: { type: 'quotas' } });
+            notifySystem('quotaExhausted', t('toasts.quotaExhaustedTitle'), t('toasts.quotaExhaustedBody', { name, window: q.window }), { action: { type: 'quotas' } });
           } else if (prev && prev.usedPct >= 95 && q.usedPct < 90) {
             const waiting = get().tasks.some((t) => t.queuedAt) || get().workflows.some((w) => w.status === 'paused' && w.note?.startsWith('Esperando cuota'));
             if (waiting) {
-              notifySystem('quotaRecovered', 'Cuota recuperada', `${name} vuelve a tener cuota para el trabajo en espera.`, {
+              notifySystem('quotaRecovered', t('toasts.quotaRecoveredTitle'), t('toasts.quotaRecoveredBody', { name }), {
                 action: { type: 'quotas' },
               });
             }
@@ -951,7 +973,7 @@ export const useHub = create<HubState>((set, get) => ({
         pushToast({
           kind: 'undo',
           taskId: e.taskId,
-          text: p ? `Ahora en ${p.to.label}. El contexto viajó por el Context Hub.` : 'Proveedor cambiado.',
+          text: p ? t('toasts.switchConfirmed', { label: p.to.label }) : t('toasts.switchConfirmedPlain'),
         });
         break;
       }
@@ -959,7 +981,7 @@ export const useHub = create<HubState>((set, get) => ({
         set({ proposal: undefined });
         break;
       case 'switch.undone':
-        pushToast({ kind: 'info', text: 'Cambio deshecho. La tarea volvió a su modelo original.' });
+        pushToast({ kind: 'info', text: t('toasts.switchUndone') });
         break;
       case 'xp.gained': {
         const p = get().player;

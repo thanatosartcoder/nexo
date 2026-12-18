@@ -39,6 +39,10 @@ describe('t and describeMsg', () => {
     expect(describeMsg(msg('error.raw', { detail: 'fatal: bad ref' }), 'x')).toBe('fatal: bad ref');
     expect(describeMsg(undefined, 'texto antiguo')).toBe('texto antiguo');
   });
+  it('has English store toasts without Spanish characters', async () => {
+    await setLocale('en', { persist: false });
+    expect(t('toasts.handoffReady')).not.toMatch(/[áéíóúñ]/);
+  });
   it('wraps text in the pseudo-locale', async () => {
     await setLocale('xx', { persist: false });
     expect(t('common.close')).toBe('⟦Cérrár⟧');

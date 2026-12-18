@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { t } from '../i18n';
 import { useHub } from './store';
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -17,9 +18,9 @@ export async function openWorktree(path: string, target: 'editor' | 'terminal'):
   if (!isTauri()) {
     try {
       await navigator.clipboard.writeText(path);
-      toast('info', `Ruta copiada al portapapeles: ${path}`);
+      toast('info', t('toasts.pathCopied', { path }));
     } catch {
-      toast('info', `Worktree en: ${path}`);
+      toast('info', t('toasts.worktreeAt', { path }));
     }
     return;
   }
