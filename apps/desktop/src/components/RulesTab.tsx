@@ -7,7 +7,7 @@ import { Field, TextInput } from './fields';
 import { BodyEditor, LibrarySearch, ScopeChips, ScopeFields, copyText, parseTags, useLibraryFilter, useScopeContext } from './LibraryParts';
 import { Count, Glass, Pill, Toggle, cx } from './primitives';
 import { useHub } from '../state/store';
-import { roleName } from '../state/flowDraft';
+import { roleName } from '../state/roleLabels';
 import { useT } from '../i18n';
 
 /** Roles a rule can be limited to; approval steps never run an agent. */

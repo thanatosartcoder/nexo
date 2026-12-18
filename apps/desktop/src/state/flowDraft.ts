@@ -1,8 +1,11 @@
 import { parse, stringify } from 'yaml';
 import type { FlowEntry } from '@hub/shared';
-import { ROLES, estimateFlow, flowToYaml, validateFlow, type FlowIssue, type FlowRole } from '@hub/workflows';
+import { estimateFlow, flowToYaml, validateFlow, type FlowIssue, type FlowRole } from '@hub/workflows';
 import { describeMsg, t } from '../i18n';
 import { useHub, type FlowDraft } from './store';
+import { roleName } from './roleLabels';
+
+export { roleGuide, roleName } from './roleLabels';
 
 type Obj = Record<string, any>;
 
@@ -43,18 +46,6 @@ export function checkDraft(flow: Obj, known: ReadonlySet<string>): DraftCheck {
 export function issueFor(check: DraftCheck, path: string): string | undefined {
   const issue = [...check.issues, ...check.warnings].find((i) => i.path === path);
   return issue ? describeMsg(issue.msg, issue.message) : undefined;
-}
-
-const isRole = (role: string): role is FlowRole => (ROLES as readonly string[]).includes(role);
-
-/** Role name in the UI language (unknown roles show as written). */
-export function roleName(role: string): string {
-  return isRole(role) ? t(`roles.${role}`) : role;
-}
-
-/** What each role does, in the UI language. */
-export function roleGuide(role: FlowRole): string {
-  return t(`roles.guide.${role}`);
 }
 
 interface StepLike {
