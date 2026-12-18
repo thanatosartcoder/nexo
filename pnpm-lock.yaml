@@ -20,6 +20,9 @@ importers:
       '@fontsource/jetbrains-mono':
         specifier: ^5.3.1
         version: 5.3.1
+      '@hub/city':
+        specifier: workspace:*
+        version: link:../../packages/city
       '@hub/fake-core':
         specifier: workspace:*
         version: link:../../packages/fake-core

@@ -48,6 +48,7 @@ import type {
   WorkspaceProfile,
   CodeGraphStats,
   CodeIndexStatus,
+  BuildingPlan,
 } from '@hub/shared';
 
 /** Max output chunks kept per run in memory (the core keeps the full log). */
@@ -182,6 +183,17 @@ interface HubState {
   contextTab: ContextTab;
   codeIndex?: CodeIndexStatus;
   codeGraphStats?: CodeGraphStats;
+  /** Fase 17b: the map shows the 3D city or a building plan. */
+  mapView: 'city' | 'plan';
+  plan?: BuildingPlan;
+  planModule?: string;
+  planTaskId?: string;
+  planError?: string;
+  /** Buildings visited through doors, for «Volver». */
+  planHistory: string[];
+  openPlan: (module: string, opts?: { taskId?: string; viaDoor?: boolean }) => void;
+  backPlan: () => void;
+  closePlan: () => void;
   /** Rule or prompt to select when opening its tab (⌘K, "Nueva regla"). */
   selectedLibraryId?: string;
   setContextTab: (tab: ContextTab, selectedId?: string) => void;
@@ -351,6 +363,8 @@ export const useHub = create<HubState>((set, get) => ({
   },
   player: { xp: 0, level: 1, streakDays: 0 },
   section: 'map',
+  mapView: 'city',
+  planHistory: [],
   similar: {},
   memoryEntries: [],
   rules: [],
@@ -407,6 +421,29 @@ export const useHub = create<HubState>((set, get) => ({
     set({ diffTaskId });
     if (diffTaskId) get().send({ c: 'task.diff', taskId: diffTaskId });
   },
+  openPlan: (module, opts = {}) => {
+    const s = get();
+    const planHistory = opts.viaDoor && s.planModule ? [...s.planHistory, s.planModule] : opts.viaDoor ? s.planHistory : [];
+    const planTaskId = opts.viaDoor ? s.planTaskId : opts.taskId;
+    set({
+      section: 'map',
+      mapView: 'plan',
+      planModule: module,
+      planTaskId,
+      planHistory,
+      planError: undefined,
+      plan: s.plan?.module === module && s.planTaskId === planTaskId ? s.plan : undefined,
+    });
+    s.send({ c: 'codeGraph.plan', module, ...(planTaskId ? { taskId: planTaskId } : {}) });
+  },
+  backPlan: () => {
+    const s = get();
+    const prev = s.planHistory.at(-1);
+    if (!prev) return s.closePlan();
+    set({ planHistory: s.planHistory.slice(0, -1), planModule: prev, plan: undefined, planError: undefined });
+    s.send({ c: 'codeGraph.plan', module: prev, ...(s.planTaskId ? { taskId: s.planTaskId } : {}) });
+  },
+  closePlan: () => set({ mapView: 'city', plan: undefined, planModule: undefined, planTaskId: undefined, planError: undefined, planHistory: [] }),
   openMemory: (opts) =>
     set({
       section: 'context',
@@ -500,6 +537,12 @@ export const useHub = create<HubState>((set, get) => ({
                 worktrees: undefined,
                 similar: {},
                 codeGraphStats: undefined,
+                mapView: 'city',
+                plan: undefined,
+                planModule: undefined,
+                planTaskId: undefined,
+                planError: undefined,
+                planHistory: [],
                 memoryEntries: [],
                 contextMd: '',
                 docCandidates: undefined,
@@ -619,6 +662,18 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'codeIndex.updated':
         set({ codeIndex: e.status });
+        {
+          const s = get();
+          if (s.mapView === 'plan' && s.planModule && e.status.state === 'idle') {
+            s.send({ c: 'codeGraph.plan', module: s.planModule, ...(s.planTaskId ? { taskId: s.planTaskId } : {}) });
+          }
+        }
+        break;
+      case 'codeGraph.plan':
+        if (e.plan.module === get().planModule) set({ plan: e.plan, planError: undefined });
+        break;
+      case 'codeGraph.planError':
+        if (e.module === get().planModule) set({ planError: e.error });
         break;
       case 'codeGraph.stats':
         set({ codeGraphStats: e.stats });
