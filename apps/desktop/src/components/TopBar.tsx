@@ -11,57 +11,63 @@ import { ProviderIcon, cx } from './primitives';
 import { LanguageBar } from './LanguageBar';
 import { QuotasPanel } from './QuotasPanel';
 import { chooseProject, inTauri, pickFolder } from '../state/core';
-import { useT, type MessageKey } from '../i18n';
+import { useT } from '../i18n';
 
-/** Labels are dictionary keys, except product names and data (flow names) which `FilterPill` shows as-is. */
+type Translate = ReturnType<typeof useT>;
+
+/** Filter definition with labels already translated by whoever builds it; `FilterPill` renders them as-is. */
 interface FilterDef<K extends keyof Filters> {
   key: K;
-  label: MessageKey;
+  label: string;
   options: { value: Filters[K]; label: string }[];
 }
 
-const FILTERS = [
-  {
+function filterPills(t: Translate) {
+  const all = t('topbar.filters.all');
+  const provider: FilterDef<'provider'> = {
     key: 'provider',
-    label: 'topbar.filters.provider',
+    label: t('topbar.filters.provider'),
     options: [
-      { value: undefined, label: 'topbar.filters.all' },
+      { value: undefined, label: all },
       { value: 'claude', label: 'Claude' },
       { value: 'gemini', label: 'Gemini' },
     ],
-  } satisfies FilterDef<'provider'>,
-  {
+  };
+  const level: FilterDef<'level'> = {
     key: 'level',
-    label: 'topbar.filters.level',
+    label: t('topbar.filters.level'),
     options: [
-      { value: undefined, label: 'topbar.filters.all' },
-      { value: 'low', label: 'topbar.filters.levelLow' },
-      { value: 'mid', label: 'topbar.filters.levelMid' },
-      { value: 'high', label: 'topbar.filters.levelHigh' },
+      { value: undefined, label: all },
+      { value: 'low', label: t('topbar.filters.levelLow') },
+      { value: 'mid', label: t('topbar.filters.levelMid') },
+      { value: 'high', label: t('topbar.filters.levelHigh') },
     ],
-  } satisfies FilterDef<'level'>,
-  {
+  };
+  const status: FilterDef<'status'> = {
     key: 'status',
-    label: 'topbar.filters.status',
+    label: t('topbar.filters.status'),
     options: [
-      { value: undefined, label: 'topbar.filters.all' },
-      { value: 'todo', label: 'topbar.filters.statusTodo' },
-      { value: 'running', label: 'topbar.filters.statusRunning' },
-      { value: 'review', label: 'topbar.filters.statusReview' },
-      { value: 'done', label: 'topbar.filters.statusDone' },
+      { value: undefined, label: all },
+      { value: 'todo', label: t('topbar.filters.statusTodo') },
+      { value: 'running', label: t('topbar.filters.statusRunning') },
+      { value: 'review', label: t('topbar.filters.statusReview') },
+      { value: 'done', label: t('topbar.filters.statusDone') },
     ],
-  } satisfies FilterDef<'status'>,
-] as const;
+  };
+  return [
+    <FilterPill key="provider" def={provider} />,
+    <FilterPill key="level" def={level} />,
+    <FilterPill key="status" def={status} />,
+  ];
+}
 
 function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
-  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const value = useFilters((s) => s[def.key]);
   const setFilter = useFilters((s) => s.set);
   const current = def.options.find((o) => o.value === value);
-  const optionText = (label: string) => (label.startsWith('topbar.') ? t(label as MessageKey) : label);
-  const defLabel = t(def.label);
+  const defLabel = def.label;
   const active = value !== undefined;
 
   useEffect(() => {
@@ -94,7 +100,7 @@ function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
           active ? 'border-cta/60 bg-cta/10 text-text' : 'border-line-strong text-text-2 hover:bg-glass-hover',
         )}
       >
-        {active ? optionText(current?.label ?? '') : defLabel}
+        {active ? current?.label ?? '' : defLabel}
         <ChevronDown size={14} className={cx('transition-transform', open && 'rotate-180')} />
       </button>
       {open && (
@@ -104,7 +110,7 @@ function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
           className="absolute left-0 top-[calc(100%+8px)] z-40 min-w-44 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           {def.options.map((o) => (
-            <li key={o.label}>
+            <li key={String(o.value ?? 'all')}>
               <button
                 type="button"
                 role="option"
@@ -118,7 +124,7 @@ function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
                   o.value === value ? 'bg-glass-hover text-text' : 'text-text-2 hover:bg-glass-hover',
                 )}
               >
-                {optionText(o.label)}
+                {o.label}
               </button>
             </li>
           ))}
@@ -129,14 +135,15 @@ function FilterPill<K extends keyof Filters>({ def }: { def: FilterDef<K> }) {
 }
 
 function FlowFilterPill() {
+  const t = useT();
   const flows = useHub((s) => s.flows);
   const options: { value: Filters['workflow']; label: string }[] = [
-    { value: undefined, label: 'topbar.filters.all' },
-    { value: '__any__', label: 'topbar.filters.withFlow' },
-    { value: '__none__', label: 'topbar.filters.withoutFlow' },
+    { value: undefined, label: t('topbar.filters.all') },
+    { value: '__any__', label: t('topbar.filters.withFlow') },
+    { value: '__none__', label: t('topbar.filters.withoutFlow') },
     ...flows.filter((f) => !f.error).map((f) => ({ value: f.slug, label: f.name })),
   ];
-  return <FilterPill def={{ key: 'workflow', label: 'topbar.filters.flow', options }} />;
+  return <FilterPill def={{ key: 'workflow', label: t('topbar.filters.flow'), options }} />;
 }
 
 function QuotaPill({ provider, onOpen, open }: { provider: Provider; onOpen: () => void; open: boolean }) {
@@ -961,9 +968,7 @@ export function TopBar() {
       <RepoSwitcher />
       <div className="mx-2 h-5 w-px bg-line-strong" aria-hidden />
       <div className="flex items-center gap-2">
-        {FILTERS.map((f) => (
-          <FilterPill key={f.key} def={f as FilterDef<keyof Filters>} />
-        ))}
+        {filterPills(t)}
         <FlowFilterPill />
       </div>
       <div className="flex-1" data-tauri-drag-region />
