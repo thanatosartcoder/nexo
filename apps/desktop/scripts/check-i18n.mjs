@@ -18,6 +18,13 @@ export const MIGRATED = [
   'components/SwitchNotice.tsx',
   'components/CoreGate.tsx',
   'state/core.ts',
+  'screens/MapScreen.tsx',
+  'city/City.tsx',
+  'city/Minimap.tsx',
+  'city/BuildingMesh.tsx',
+  'components/LanguageBar.tsx',
+  'plan/BuildingPlan.tsx',
+  'plan/Constellation.tsx',
 ];
 
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;

@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   Loader2,
   LocateFixed,
+  // i18n-ignore scanner false positive: icon import alias
   Map as MapIcon,
   Maximize2,
   PanelLeftClose,
@@ -33,20 +34,21 @@ import { LanguageBar } from '../components/LanguageBar';
 import { TaskList } from '../components/TaskList';
 import { Glass, Pill, cx } from '../components/primitives';
 import { useHub } from '../state/store';
-import { fmt } from '../i18n';
+import { fmt, useT, type MessageKey } from '../i18n';
 
 const BuildingPlan = lazy(() => import('../plan/BuildingPlan').then((m) => ({ default: m.BuildingPlan })));
 
-const LAYERS: { id: CityLayer; label: string; desc: string }[] = [
-  { id: 'normal', label: 'Normal', desc: 'Arcilla + proveedor trabajando' },
-  { id: 'churn', label: 'Calor · 30 d', desc: 'Commits recientes por módulo' },
-  { id: 'untested', label: 'Sin tests', desc: 'Proporción de archivos de test' },
-  { id: 'complexity', label: 'Tamaño / LOC', desc: 'Densidad de líneas de código' },
-  { id: 'failures', label: 'Fallos de agentes', desc: 'Tasa de error en ejecuciones' },
+const LAYERS: { id: CityLayer; label: MessageKey; desc: MessageKey }[] = [
+  { id: 'normal', label: 'map.layerNormal', desc: 'map.layerNormalDesc' },
+  { id: 'churn', label: 'map.layerChurn', desc: 'map.layerChurnDesc' },
+  { id: 'untested', label: 'map.layerUntested', desc: 'map.layerUntestedDesc' },
+  { id: 'complexity', label: 'map.layerComplexity', desc: 'map.layerComplexityDesc' },
+  { id: 'failures', label: 'map.layerFailures', desc: 'map.layerFailuresDesc' },
 ];
 
 /** Compact GitHub-style language bar for the active repository (Plan 4, Fase 10.1). */
 function RepoLanguagesPill() {
+  const t = useT();
   const langs = useHub((s) => s.repoLanguages);
   const projectName = useHub((s) => s.projectName);
   const [open, setOpen] = useState(false);
@@ -74,7 +76,7 @@ function RepoLanguagesPill() {
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Composición de lenguajes del repositorio"
+        title={t('map.languagesTitle')}
         onClick={() => setOpen((o) => !o)}
         className={cx(
           'glass inline-flex h-10 items-center gap-2.5 rounded-full px-3.5 text-xs transition-colors hover:bg-glass-hover',
@@ -99,12 +101,12 @@ function RepoLanguagesPill() {
       {open && (
         <div
           role="dialog"
-          aria-label="Lenguajes del repositorio"
+          aria-label={t('map.languagesDialog')}
           className="absolute left-0 top-[calc(100%+8px)] z-40 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-4 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <span className="label-mono inline-flex items-center gap-1.5">
-              <Code2 size={12} /> Lenguajes · {projectName || 'Repo'}
+              <Code2 size={12} /> {t('map.languagesHeading', { name: projectName || t('map.repoFallback') })}
             </span>
             <span className="font-mono text-[10.5px] text-text-muted">{fmt.number(totalLoc)} L</span>
           </div>
@@ -116,19 +118,20 @@ function RepoLanguagesPill() {
 }
 
 function BreadcrumbBar() {
+  const t = useT();
   const scope = useHub((s) => s.cityScope);
   const enterCity = useHub((s) => s.enterCity);
   if (!scope.length) return null;
 
   return (
     <nav
-      aria-label="Ubicación en la ciudad"
+      aria-label={t('map.locationLabel')}
       className="glass flex max-w-full items-center gap-1 overflow-x-auto rounded-full px-2.5 py-1.5 text-xs"
     >
       <button
         type="button"
         onClick={() => enterCity(scope.slice(0, -1))}
-        title="Subir un nivel (Backspace)"
+        title={t('map.goUp')}
         className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-2 transition-colors hover:bg-glass-hover hover:text-text"
       >
         <ArrowLeft size={14} />
@@ -138,7 +141,7 @@ function BreadcrumbBar() {
         onClick={() => enterCity([])}
         className="shrink-0 rounded-full px-2 py-1 text-text-2 transition-colors hover:bg-glass-hover hover:text-text"
       >
-        Ciudad
+        {t('map.city')}
       </button>
       {scope.map((seg, i) => {
         const last = i === scope.length - 1;
@@ -164,15 +167,16 @@ function BreadcrumbBar() {
 }
 
 function FlowPanel() {
+  const t = useT();
   const workflow = useHub((s) => s.workflow);
   const selectModule = useHub((s) => s.selectModule);
   const hasTopBar = useHub((s) => s.cityScope.length > 0 || s.repoLanguages.length > 0 || Boolean(s.cityImpact));
   if (!workflow) return null;
   return (
     <Glass className={cx('absolute left-5 w-[260px] p-4', hasTopBar ? 'top-[76px]' : 'top-5')}>
-      <p className="label-mono">Flujo · {workflow.name}</p>
+      <p className="label-mono">{t('map.flowHeading', { name: workflow.name })}</p>
       <h3 className="mt-1.5 text-[15px] font-light text-text">
-        Aplicar flujo a{' '}
+        {t('map.applyFlowTo')}{' '}
         <button type="button" className="font-normal text-gemini underline-offset-4 hover:underline" onClick={() => selectModule(workflow.module)}>
           {workflow.module}
         </button>
@@ -199,7 +203,7 @@ function FlowPanel() {
             </span>
             <span className={cx(s.state === 'active' && 'font-medium')}>{roleLabel(s.role)}</span>
             {s.model && <span className="font-mono text-[11px] text-text-muted">· {s.model.label.replace(/^(Claude|Gemini 4) /, '')}</span>}
-            <span className="sr-only">{s.state === 'done' ? 'hecho' : s.state === 'active' ? 'en curso' : s.state === 'waiting_approval' ? 'espera aprobación' : 'pendiente'}</span>
+            <span className="sr-only">{s.state === 'done' ? t('map.stepDone') : s.state === 'active' ? t('map.stepActive') : s.state === 'waiting_approval' ? t('map.stepWaiting') : t('map.stepPending')}</span>
           </li>
         ))}
       </ol>
@@ -209,6 +213,7 @@ function FlowPanel() {
 
 /** Facts, files and per-module memory about the selected building (SPEC §10.1, Fase 8.3, Plan 3). */
 function BuildingCard() {
+  const t = useT();
   const selected = useHub((s) => s.selectedModule);
   const b = useHub((s) => s.buildings.find((x) => x.module === s.selectedModule));
   const cityScope = useHub((s) => s.cityScope);
@@ -237,16 +242,17 @@ function BuildingCard() {
   const outDeps = (b.externalDeps ?? []).filter((d) => d.direction === 'out').slice(0, 4);
   const inDeps = (b.externalDeps ?? []).filter((d) => d.direction === 'in').slice(0, 4);
   const totalTypedFiles = (b.codeFiles ?? 0) + (b.testFiles ?? 0);
+  const noTests = t('map.noTests');
   const rows: [string, string][] = [
-    ['Líneas de código', b.loc !== undefined ? fmt.number(b.loc) : '—'],
-    ['Archivos', b.files !== undefined ? String(b.files) : '—'],
+    [t('map.rowLoc'), b.loc !== undefined ? fmt.number(b.loc) : '—'],
+    [t('map.rowFiles'), b.files !== undefined ? String(b.files) : '—'],
     ...(totalTypedFiles > 0
-      ? ([['Tests', b.testFiles ? `${b.testFiles} / ${totalTypedFiles} arch` : 'Sin tests']] as [string, string][])
+      ? ([[t('map.rowTests'), b.testFiles ? t('map.testsRatio', { n: b.testFiles, total: totalTypedFiles }) : noTests]] as [string, string][])
       : []),
-    ['Commits en 30 días', String(b.churn30d)],
-    ...(!inside ? ([['Pisos ganados', String(b.floorsEarned)]] as [string, string][]) : []),
+    [t('map.rowCommits'), String(b.churn30d)],
+    ...(!inside ? ([[t('map.rowFloors'), String(b.floorsEarned)]] as [string, string][]) : []),
   ];
-  const modTasks = tasks.filter((t) => t.module === b.module || (inside && t.module === cityScope[0])).slice(-5).reverse();
+  const modTasks = tasks.filter((task) => task.module === b.module || (inside && task.module === cityScope[0])).slice(-5).reverse();
   const modMemory = memoryEntries
     .filter((e) => e.source === 'decision' || e.source === 'handoff' || e.source === 'note' || e.source === 'doc')
     .slice(0, 8);
@@ -260,17 +266,17 @@ function BuildingCard() {
     <Glass className="absolute bottom-20 right-5 flex max-h-[460px] w-[310px] flex-col p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="label-mono">{inside ? 'Sub-módulo' : 'Módulo'}</p>
+          <p className="label-mono">{inside ? t('map.kindSubmodule') : t('map.kindModule')}</p>
           <h3 className="mt-0.5 truncate text-[15px] text-text" title={b.module}>
             {b.module}
           </h3>
         </div>
-        <div role="tablist" aria-label="Vista del módulo" className="flex shrink-0 gap-1">
+        <div role="tablist" aria-label={t('map.viewLabel')} className="flex shrink-0 gap-1">
           {(
             [
-              ['summary', 'Resumen'],
-              ['files', 'Archivos'],
-              ['memory', 'Memoria'],
+              ['summary', 'map.tabSummary'],
+              ['files', 'map.tabFiles'],
+              ['memory', 'map.tabMemory'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -284,7 +290,7 @@ function BuildingCard() {
                 tab === id ? 'bg-cta text-cta-text' : 'text-text-muted hover:bg-glass-hover hover:text-text',
               )}
             >
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -299,7 +305,7 @@ function BuildingCard() {
               className="flex h-9 w-full items-center gap-2 rounded-[12px] border border-blueprint/50 px-3 text-left text-[13px] font-medium text-text transition-colors hover:bg-glass-hover"
             >
               <LayoutGrid size={15} className="text-blueprint" />
-              Plano
+              {t('plan.title')}
             </button>
           )}
           {b.hasChildren && live && (
@@ -310,8 +316,9 @@ function BuildingCard() {
             >
               <span className="inline-flex items-center gap-2">
                 <ArrowDownRight size={15} className="text-cta" />
-                Entrar ({b.childCount} submódulo{b.childCount === 1 ? '' : 's'})
+                {t('map.enterBuilding', { n: b.childCount ?? 0 })}
               </span>
+              {/* i18n-ignore Enter is a key name */}
               <span className="font-mono text-[10px] text-text-muted">Enter</span>
             </button>
           )}
@@ -319,13 +326,13 @@ function BuildingCard() {
             {rows.map(([k, v]) => (
               <div key={k} className="flex justify-between gap-3">
                 <dt className="text-text-muted">{k}</dt>
-                <dd className={cx('font-mono', v === 'Sin tests' ? 'text-warning' : 'text-text-2')}>{v}</dd>
+                <dd className={cx('font-mono', v === noTests ? 'text-warning' : 'text-text-2')}>{v}</dd>
               </div>
             ))}
           </dl>
           {b.languages && b.languages.length > 0 && (
             <div className="border-t border-line pt-2.5">
-              <p className="label-mono mb-1.5">Lenguajes</p>
+              <p className="label-mono mb-1.5">{t('map.languages')}</p>
               <LanguageBar languages={b.languages} />
             </div>
           )}
@@ -334,15 +341,15 @@ function BuildingCard() {
               {b.paths.length <= 2 ? b.paths.join(' · ') : `${b.paths.slice(0, 2).join(' · ')} +${b.paths.length - 2}`}
             </p>
           )}
-          {deps.length > 0 && <p className="text-xs text-text-muted">Conectado con {deps.join(', ')}</p>}
+          {deps.length > 0 && <p className="text-xs text-text-muted">{t('map.connectedWith', { list: deps.join(', ') })}</p>}
           {outDeps.length > 0 && (
             <p className="text-xs text-text-muted">
-              Usa fuera: {outDeps.map((d) => `${d.module} (${d.weight})`).join(', ')}
+              {t('map.usesOutside', { list: outDeps.map((d) => `${d.module} (${d.weight})`).join(', ') })}
             </p>
           )}
           {inDeps.length > 0 && (
             <p className="text-xs text-text-muted">
-              Usado por: {inDeps.map((d) => `${d.module} (${d.weight})`).join(', ')}
+              {t('map.usedBy', { list: inDeps.map((d) => `${d.module} (${d.weight})`).join(', ') })}
             </p>
           )}
         </div>
@@ -351,7 +358,7 @@ function BuildingCard() {
       {tab === 'files' && (
         <div className="mt-3 flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden text-[12px]">
           {topFiles.length === 0 ? (
-            <p className="text-text-muted">Sin archivos de código registrados en este módulo.</p>
+            <p className="text-text-muted">{t('map.noCodeFiles')}</p>
           ) : (
             <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5">
               {topFiles.map((f) => (
@@ -379,7 +386,9 @@ function BuildingCard() {
                 const title = quickTask.trim();
                 if (!title) return;
                 const scopeLabel = [...cityScope, b.module].join('/');
-                const desc = b.paths?.length ? `Módulo: ${scopeLabel}\nRutas: ${b.paths.join(', ')}` : `Módulo: ${scopeLabel}`;
+                const desc = b.paths?.length
+                  ? t('map.quickTaskDescPaths', { scope: scopeLabel, paths: b.paths.join(', ') })
+                  : t('map.quickTaskDesc', { scope: scopeLabel });
                 send({ c: 'task.create', title, description: desc, module: cityScope[0] ?? b.module });
                 setQuickTask('');
               }}
@@ -387,12 +396,12 @@ function BuildingCard() {
               <input
                 value={quickTask}
                 onChange={(e) => setQuickTask(e.target.value)}
-                placeholder={`Nueva tarea en ${b.module}…`}
+                placeholder={t('map.newTaskIn', { module: b.module })}
                 className="h-8 min-w-0 flex-1 rounded-full border border-line-strong bg-glass px-3 text-xs text-text placeholder:text-text-muted focus:border-cta focus:outline-none"
               />
               <button
                 type="submit"
-                title="Crear tarea en este módulo"
+                title={t('map.createTaskHere')}
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-cta text-cta-text hover:opacity-90"
               >
                 <Plus size={14} />
@@ -405,9 +414,9 @@ function BuildingCard() {
       {tab === 'memory' && (
         <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto text-[12px]">
           <div>
-            <p className="label-mono mb-1">Decisiones y traspasos</p>
+            <p className="label-mono mb-1">{t('map.memoryHeading')}</p>
             {modMemory.length === 0 ? (
-              <p className="text-text-muted">Sin decisiones ni traspasos todavía.</p>
+              <p className="text-text-muted">{t('map.noMemory')}</p>
             ) : (
               <ul className="space-y-1">
                 {modMemory.map((m) => (
@@ -419,12 +428,12 @@ function BuildingCard() {
                     >
                       <span className="label-mono text-[10px] text-gold">
                         {m.source === 'decision'
-                          ? 'Decisión'
+                          ? t('map.sourceDecision')
                           : m.source === 'handoff'
-                            ? 'Traspaso'
+                            ? t('map.sourceHandoff')
                             : m.source === 'doc'
-                              ? 'Doc'
-                              : 'Nota'}
+                              ? t('map.sourceDoc')
+                              : t('map.sourceNote')}
                       </span>
                       <p className="truncate text-text">{m.title}</p>
                     </button>
@@ -435,16 +444,16 @@ function BuildingCard() {
           </div>
           {modTasks.length > 0 && (
             <div>
-              <p className="label-mono mb-1">Tareas recientes</p>
+              <p className="label-mono mb-1">{t('map.recentTasks')}</p>
               <ul className="space-y-1">
-                {modTasks.map((t) => (
-                  <li key={t.id}>
+                {modTasks.map((task) => (
+                  <li key={task.id}>
                     <button
                       type="button"
-                      onClick={() => openTask(t.id)}
+                      onClick={() => openTask(task.id)}
                       className="w-full truncate rounded-[8px] px-2 py-1 text-left text-text-2 hover:bg-glass hover:text-text"
                     >
-                      {t.title}
+                      {task.title}
                     </button>
                   </li>
                 ))}
@@ -452,7 +461,7 @@ function BuildingCard() {
             </div>
           )}
           <Pill className="mt-auto h-8 w-full justify-center text-[12px]" onClick={() => openMemory({ module: inside ? cityScope[0] : b.module })}>
-            <BrainCircuit size={13} /> Abrir en Context Hub
+            <BrainCircuit size={13} /> {t('map.openContextHub')}
           </Pill>
         </div>
       )}
@@ -461,43 +470,44 @@ function BuildingCard() {
 }
 
 function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boolean }) {
+  const t = useT();
   const items = impactActive
     ? [
-        { c: '#69B3F2', label: 'Módulos tocados' },
-        { c: '#4A90D9', label: 'Calles de impacto' },
-        { c: '#5A4D43', label: 'Sin cambios' },
+        { c: '#69B3F2', label: t('map.legendTouched') },
+        { c: '#4A90D9', label: t('map.legendImpactRoads') },
+        { c: '#5A4D43', label: t('map.legendUnchanged') },
       ]
     : layer === 'churn'
       ? [
-          { c: '#B9AB99', label: 'Sin cambios (30 d)' },
-          { c: '#E3B25E', label: 'Actividad media' },
-          { c: '#E05A47', label: 'Zona caliente (más commits)' },
-          { c: color.road, label: 'Calles = imports' },
+          { c: '#B9AB99', label: t('map.legendChurnNone') },
+          { c: '#E3B25E', label: t('map.legendChurnMid') },
+          { c: '#E05A47', label: t('map.legendChurnHot') },
+          { c: color.road, label: t('map.legendRoadsShort') },
         ]
       : layer === 'untested'
         ? [
-            { c: '#5FA67A', label: 'Con tests' },
-            { c: '#E3B25E', label: 'Cobertura parcial' },
-            { c: '#E05A47', label: 'Sin archivos de test' },
+            { c: '#5FA67A', label: t('map.legendWithTests') },
+            { c: '#E3B25E', label: t('map.legendPartialTests') },
+            { c: '#E05A47', label: t('map.legendNoTestFiles') },
           ]
         : layer === 'complexity'
           ? [
-              { c: '#8BA4C4', label: 'Compacto' },
-              { c: '#E3B25E', label: 'Medio' },
-              { c: '#E05A47', label: 'Mayor densidad LOC' },
+              { c: '#8BA4C4', label: t('map.legendCompact') },
+              { c: '#E3B25E', label: t('map.legendMedium') },
+              { c: '#E05A47', label: t('map.legendDense') },
             ]
           : layer === 'failures'
             ? [
-                { c: '#B9AB99', label: 'Sin fallos' },
-                { c: '#E3B25E', label: 'Fallos ocasionales' },
-                { c: '#E05A47', label: 'Alta tasa de error' },
+                { c: '#B9AB99', label: t('map.legendNoFailures') },
+                { c: '#E3B25E', label: t('map.legendSomeFailures') },
+                { c: '#E05A47', label: t('map.legendHighFailures') },
               ]
             : [
-                { c: color.gemini, label: 'Gemini trabajando' },
-                { c: color.claude, label: 'Claude trabajando' },
-                { c: color.clayTop, label: 'Altura = líneas de código + pisos ganados' },
-                { c: color.road, label: 'Calles = imports entre módulos' },
-                { c: color.hardhat, label: 'Operario = agente' },
+                { c: color.gemini, label: t('map.legendGeminiWorking') },
+                { c: color.claude, label: t('map.legendClaudeWorking') },
+                { c: color.clayTop, label: t('map.legendHeight') },
+                { c: color.road, label: t('map.legendRoads') },
+                { c: color.hardhat, label: t('map.legendWorker') },
               ];
   return (
     <div className="glass absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-5 whitespace-nowrap rounded-full px-5 py-2.5">
@@ -513,6 +523,7 @@ function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boole
 
 /** Layer selector popover (Plan 4, Fase 10.3). Solid surface + menu-in (zero WKWebView flicker). */
 function LayerMenu({ layer, onChange }: { layer: CityLayer; onChange: (l: CityLayer) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -534,20 +545,20 @@ function LayerMenu({ layer, onChange }: { layer: CityLayer; onChange: (l: CityLa
       <Pill
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Cambiar capa de color del mapa 3D"
+        title={t('map.layersTitle')}
         className={cx('h-10 text-[13px]', layer !== 'normal' && 'border-warning/60 bg-warning/15 text-text')}
         onClick={() => setOpen((o) => !o)}
       >
         <Layers size={15} className={layer !== 'normal' ? 'text-warning' : undefined} />
-        {layer === 'normal' ? 'Capas' : current.label}
+        {layer === 'normal' ? t('map.layersButton') : t(current.label)}
       </Pill>
       {open && (
         <div
           role="menu"
-          aria-label="Capas del mapa"
+          aria-label={t('map.layersMenu')}
           className="absolute right-0 top-[calc(100%+8px)] z-40 w-64 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
-          <p className="label-mono px-2.5 py-1.5">Capa del mapa</p>
+          <p className="label-mono px-2.5 py-1.5">{t('map.layersHeading')}</p>
           {LAYERS.map((l) => {
             const active = l.id === layer;
             return (
@@ -562,12 +573,13 @@ function LayerMenu({ layer, onChange }: { layer: CityLayer; onChange: (l: CityLa
                 }}
                 className={cx(
                   'flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left transition-colors',
+                  // i18n-ignore scanner false positive: class names
                   active ? 'bg-cta/12 text-text' : 'text-text-2 hover:bg-glass-hover hover:text-text',
                 )}
               >
                 <span className="min-w-0">
-                  <span className="block text-xs font-medium">{l.label}</span>
-                  <span className="block text-[11px] text-text-muted">{l.desc}</span>
+                  <span className="block text-xs font-medium">{t(l.label)}</span>
+                  <span className="block text-[11px] text-text-muted">{t(l.desc)}</span>
                 </span>
                 {active && <Check size={13} className="shrink-0 text-cta" />}
               </button>
@@ -581,6 +593,7 @@ function LayerMenu({ layer, onChange }: { layer: CityLayer; onChange: (l: CityLa
 
 /** Impact X-Ray picker for tasks and git branches (Plan 4, Fase 10.2). */
 function ImpactMenu() {
+  const t = useT();
   const mode = useHub((s) => s.mode);
   const impact = useHub((s) => s.cityImpact);
   const tasks = useHub((s) => s.tasks);
@@ -605,7 +618,7 @@ function ImpactMenu() {
 
   if (mode !== 'live') return null;
 
-  const activeTasks = tasks.filter((t) => t.status === 'running' || t.status === 'review').slice(0, 6);
+  const activeTasks = tasks.filter((task) => task.status === 'running' || task.status === 'review').slice(0, 6);
   const q = branchQuery.trim().toLowerCase();
   const filteredBranches = branches.filter((b) => !q || b.toLowerCase().includes(q)).slice(0, 8);
 
@@ -614,21 +627,21 @@ function ImpactMenu() {
       <Pill
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Rayos X de Impacto: resalta qué edificios y calles toca una tarea o rama"
+        title={t('map.impactTitle')}
         className={cx('h-10 text-[13px]', impact && 'border-[#69B3F2]/60 bg-[#69B3F2]/15 text-[#DCEFFF]')}
         onClick={() => setOpen((o) => !o)}
       >
         <Radar size={15} className={impact ? 'text-[#69B3F2]' : undefined} />
-        Rayos X
+        {t('map.impactButton')}
       </Pill>
       {open && (
         <div
           role="menu"
-          aria-label="Rayos X de Impacto"
+          aria-label={t('map.impactHeading')}
           className="absolute right-0 top-[calc(100%+8px)] z-40 w-76 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-2 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           <div className="flex items-center justify-between px-2 py-1">
-            <span className="label-mono">Rayos X de Impacto</span>
+            <span className="label-mono">{t('map.impactHeading')}</span>
             {impact && (
               <button
                 type="button"
@@ -638,30 +651,31 @@ function ImpactMenu() {
                 }}
                 className="font-mono text-[10.5px] text-danger hover:underline"
               >
-                Desactivar
+                {t('map.impactOff')}
               </button>
             )}
           </div>
           {activeTasks.length > 0 && (
             <div className="mt-1">
-              <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-text-muted">Tareas con worktree</p>
+              <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-text-muted">{t('map.impactTasks')}</p>
               <ul className="space-y-0.5">
-                {activeTasks.map((t) => {
-                  const selected = impact?.kind === 'task' && impact.id === t.id;
+                {activeTasks.map((task) => {
+                  const selected = impact?.kind === 'task' && impact.id === task.id;
                   return (
-                    <li key={t.id}>
+                    <li key={task.id}>
                       <button
                         type="button"
                         onClick={() => {
-                          send({ c: 'city.impact', taskId: t.id });
+                          send({ c: 'city.impact', taskId: task.id });
                           setOpen(false);
                         }}
                         className={cx(
                           'flex w-full items-center justify-between gap-2 rounded-[9px] px-2.5 py-1.5 text-left text-xs transition-colors',
+                          // i18n-ignore scanner false positive: class names
                           selected ? 'bg-[#69B3F2]/15 text-[#DCEFFF]' : 'text-text-2 hover:bg-glass-hover hover:text-text',
                         )}
                       >
-                        <span className="truncate">{t.title}</span>
+                        <span className="truncate">{task.title}</span>
                         {selected && <Check size={12} className="shrink-0 text-[#69B3F2]" />}
                       </button>
                     </li>
@@ -671,11 +685,11 @@ function ImpactMenu() {
             </div>
           )}
           <div className="mt-2">
-            <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-text-muted">Ramas git</p>
+            <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-text-muted">{t('map.impactBranches')}</p>
             <input
               value={branchQuery}
               onChange={(e) => setBranchQuery(e.target.value)}
-              placeholder="Filtrar rama…"
+              placeholder={t('map.filterBranch')}
               className="mb-1.5 h-8 w-full rounded-full border border-line bg-surface px-3 font-mono text-[11px] text-text placeholder:text-text-muted focus:outline-none focus:ring-1 focus:ring-cta/60"
             />
             <ul className="max-h-44 space-y-0.5 overflow-y-auto">
@@ -691,17 +705,18 @@ function ImpactMenu() {
                       }}
                       className={cx(
                         'flex w-full items-center gap-2 rounded-[9px] px-2.5 py-1.5 text-left font-mono text-[11.5px] transition-colors',
+                        // i18n-ignore scanner false positive: class names
                         selected ? 'bg-[#69B3F2]/15 text-[#DCEFFF]' : 'text-text-2 hover:bg-glass-hover hover:text-text',
                       )}
                     >
                       <GitBranch size={12} className="shrink-0 text-text-muted" />
                       <span className="min-w-0 flex-1 truncate">{br}</span>
-                      {br === currentBranch && <span className="text-[10px] text-text-muted">actual</span>}
+                      {br === currentBranch && <span className="text-[10px] text-text-muted">{t('map.currentBranch')}</span>}
                     </button>
                   </li>
                 );
               })}
-              {filteredBranches.length === 0 && <li className="px-2.5 py-2 text-center text-xs text-text-muted">Sin ramas</li>}
+              {filteredBranches.length === 0 && <li className="px-2.5 py-2 text-center text-xs text-text-muted">{t('map.noBranches')}</li>}
             </ul>
           </div>
         </div>
@@ -711,6 +726,7 @@ function ImpactMenu() {
 }
 
 export function MapScreen() {
+  const t = useT();
   const buildings = useHub((s) => s.buildings);
   const selected = useHub((s) => s.selectedModule);
   const selectModule = useHub((s) => s.selectModule);
@@ -930,7 +946,7 @@ export function MapScreen() {
       {!listCollapsed && <TaskList />}
       <div className="glass relative min-w-0 flex-1 overflow-hidden rounded-[var(--radius-canvas)] !bg-transparent">
         {mapView === 'plan' ? (
-          <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-text-muted">Dibujando el plano…</div>}>
+          <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-text-muted">{t('plan.drawing')}</div>}>
             <BuildingPlan />
           </Suspense>
         ) : (
@@ -957,7 +973,7 @@ export function MapScreen() {
         )}
         {mapView === 'plan' && (
           <Pill
-            aria-label={listCollapsed ? 'Mostrar lista de tareas' : 'Ocultar lista de tareas'}
+            aria-label={listCollapsed ? t('map.showTaskList') : t('map.hideTaskList')}
             className="absolute bottom-5 left-5 z-20 w-11 !px-0"
             onClick={toggleList}
           >
@@ -971,15 +987,15 @@ export function MapScreen() {
           {cityImpact && (
             <div className="glass inline-flex h-10 items-center gap-2 rounded-full border-[#69B3F2]/50 bg-[#1B3A5C]/80 px-3.5 text-xs text-[#DCEFFF]">
               <Radar size={13} className="shrink-0 text-[#69B3F2]" />
-              <span className="max-w-[180px] truncate font-medium" title={`${cityImpact.label} vs ${cityImpact.baseBranch}`}>
+              <span className="max-w-[180px] truncate font-medium" title={t('map.impactChipTitle', { label: cityImpact.label, base: cityImpact.baseBranch })}>
                 {cityImpact.label}
               </span>
               <span className="font-mono text-[10.5px] text-[#9CC9F5]">
-                {cityImpact.totalFiles} arch · {cityImpact.modules.length} mód.
+                {t('map.impactChipCount', { files: cityImpact.totalFiles, modules: cityImpact.modules.length })}
               </span>
               <button
                 type="button"
-                aria-label="Cerrar Rayos X"
+                aria-label={t('map.impactClose')}
                 onClick={() => send({ c: 'city.impact' })}
                 className="rounded-full p-0.5 text-[#9CC9F5] hover:bg-white/10 hover:text-white"
               >
@@ -1006,8 +1022,8 @@ export function MapScreen() {
         )}
         <div className="absolute right-5 top-5 flex items-center gap-2">
           <Pill
-            aria-label={listCollapsed ? 'Mostrar lista de tareas' : 'Ocultar lista de tareas'}
-            title={listCollapsed ? 'Mostrar lista lateral de tareas' : 'Colapsar lista lateral para ver el mapa a pantalla completa'}
+            aria-label={listCollapsed ? t('map.showTaskList') : t('map.hideTaskList')}
+            title={listCollapsed ? t('map.showTaskListTitle') : t('map.hideTaskListTitle')}
             className="w-11 !px-0"
             onClick={toggleList}
           >
@@ -1015,8 +1031,8 @@ export function MapScreen() {
           </Pill>
           <div className="relative">
             <Pill
-              aria-label="Buscar edificio en el mapa"
-              title="Buscar edificio por nombre o ruta"
+              aria-label={t('map.searchBuilding')}
+              title={t('map.searchBuildingTitle')}
               className={cx('w-11 !px-0', searchOpen && 'border-cta/60 bg-cta/15 text-text')}
               onClick={() => setSearchOpen((o) => !o)}
             >
@@ -1034,7 +1050,7 @@ export function MapScreen() {
                       if (e.key === 'Escape') setSearchOpen(false);
                       else if (e.key === 'Enter' && searchMatches[0]) jumpToBuilding(searchMatches[0].module);
                     }}
-                    placeholder="Buscar edificio…"
+                    placeholder={t('map.searchPlaceholder')}
                     className="h-9 min-w-0 flex-1 bg-transparent text-xs text-text placeholder:text-text-muted focus:outline-none"
                   />
                   {searchQuery && (
@@ -1054,12 +1070,12 @@ export function MapScreen() {
                         <span className="truncate font-medium text-text">{b.module}</span>
                         <span className="shrink-0 font-mono text-[10px] text-text-muted">
                           {b.churn30d > 0 ? `${b.churn30d}c · ` : ''}
-                          {b.files ?? 0} arch
+                          {t('map.filesCount', { n: b.files ?? 0 })}
                         </span>
                       </button>
                     </li>
                   ))}
-                  {searchMatches.length === 0 && <li className="px-2.5 py-3 text-center text-xs text-text-muted">Sin coincidencias</li>}
+                  {searchMatches.length === 0 && <li className="px-2.5 py-3 text-center text-xs text-text-muted">{t('map.noMatches')}</li>}
                 </ul>
               </div>
             )}
@@ -1070,8 +1086,8 @@ export function MapScreen() {
             aria-pressed={followAgent}
             title={
               activeAgentBuilding
-                ? `Seguir agente activo en «${activeAgentBuilding.module}»`
-                : 'Seguir agente (enfoca automáticamente el edificio cuando un agente trabaja)'
+                ? t('map.followAgentIn', { module: activeAgentBuilding.module })
+                : t('map.followAgent')
             }
             className={cx('w-11 !px-0', followAgent && 'border-gemini/60 bg-gemini/15 text-gemini')}
             onClick={handleFollowClick}
@@ -1079,8 +1095,8 @@ export function MapScreen() {
             <LocateFixed size={16} />
           </Pill>
           <Pill
-            aria-label="Vista panorámica"
-            title="Volver a la vista panorámica completa"
+            aria-label={t('map.panoramic')}
+            title={t('map.panoramicTitle')}
             className="w-11 !px-0"
             onClick={handleResetView}
           >
@@ -1088,8 +1104,8 @@ export function MapScreen() {
           </Pill>
           <Pill
             aria-pressed={showMinimap}
-            aria-label={showMinimap ? 'Ocultar minimapa' : 'Mostrar minimapa'}
-            title={showMinimap ? 'Ocultar minimapa 2D' : 'Mostrar minimapa 2D'}
+            aria-label={showMinimap ? t('map.hideMinimap') : t('map.showMinimap')}
+            title={showMinimap ? t('map.hideMinimapTitle') : t('map.showMinimapTitle')}
             className={cx('w-11 !px-0', showMinimap && 'border-cta/50 bg-cta/12 text-text')}
             onClick={() => setMinimapOpen(!showMinimap)}
           >
@@ -1099,11 +1115,11 @@ export function MapScreen() {
             <Pill
               variant="warning"
               disabled={!!proposal}
-              title={mode === 'live' ? 'Solo desarrollo: marca la cuota de 5 h al 95 % para probar el cambio de proveedor' : undefined}
+              title={mode === 'live' ? t('map.simulateTitle') : undefined}
               onClick={() => send({ c: 'dev.simulateQuota', provider: simProvider, pct: 95 })}
               className="h-10 text-[13px]"
             >
-              Simular: {simProvider === 'claude' ? 'Claude' : 'Gemini'} al 95%
+              {t('map.simulate', { provider: simProvider === 'claude' ? 'Claude' : 'Gemini' })}
             </Pill>
           )}
           {mode === 'live' && (
@@ -1112,8 +1128,8 @@ export function MapScreen() {
                 disabled={organizingCity}
                 title={
                   currentScopeName
-                    ? `Usa un modelo barato sobre las subcarpetas de «${currentScopeName}» (sin leer código) para organizar su interior y guardarlo en .hub/city.json`
-                    : 'Usa un modelo barato sobre el árbol de carpetas (sin leer código) para agrupar módulos reales y guardarlos en .hub/city.json'
+                    ? t('map.organizeScopeTitle', { name: currentScopeName })
+                    : t('map.organizeTitle')
                 }
                 className="h-10 text-[13px]"
                 onClick={() => {
@@ -1123,27 +1139,27 @@ export function MapScreen() {
               >
                 {organizingCity ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
                 {organizingCity
-                  ? 'Organizando…'
+                  ? t('map.organizing')
                   : currentScopeName
-                    ? `Organizar ${currentScopeName} con IA`
-                    : 'Organizar con IA'}
+                    ? t('map.organizeScope', { name: currentScopeName })
+                    : t('map.organize')}
               </Pill>
               {currentScopeName && cityCustomized && (
                 <Pill
-                  title={`Restablece el interior de «${currentScopeName}» a la detección automática de subcarpetas`}
+                  title={t('map.resetScopeTitle', { name: currentScopeName })}
                   className="h-10 text-[13px]"
                   onClick={() => send({ c: 'city.resetScope', scope: cityScope })}
                 >
                   <Undo2 size={15} />
-                  Restablecer
+                  {t('map.reset')}
                 </Pill>
               )}
               <Pill
-                aria-label="Reorganizar la ciudad"
+                aria-label={t('map.relayout')}
                 title={
                   currentScopeName
-                    ? `Vuelve a ubicar los sub-edificios de «${currentScopeName}» según los imports.`
-                    : 'Vuelve a ubicar los edificios según los imports. Los pisos ganados se conservan.'
+                    ? t('map.relayoutScopeTitle', { name: currentScopeName })
+                    : t('map.relayoutTitle')
                 }
                 className="w-11 !px-0"
                 onClick={() => send({ c: 'city.relayout', ...(cityScope.length ? { scope: cityScope } : {}) })}
@@ -1152,10 +1168,10 @@ export function MapScreen() {
               </Pill>
             </>
           )}
-          <Pill aria-label="Girar a la izquierda" className="w-11 !px-0" onClick={() => setTurns((t) => t - 1)}>
+          <Pill aria-label={t('map.rotateLeft')} className="w-11 !px-0" onClick={() => setTurns((n) => n - 1)}>
             <RotateCcw size={16} />
           </Pill>
-          <Pill aria-label="Girar a la derecha" className="w-11 !px-0" onClick={() => setTurns((t) => t + 1)}>
+          <Pill aria-label={t('map.rotateRight')} className="w-11 !px-0" onClick={() => setTurns((n) => n + 1)}>
             <RotateCw size={16} />
           </Pill>
         </div>

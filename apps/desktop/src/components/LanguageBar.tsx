@@ -1,6 +1,6 @@
 import type { LanguageSlice } from '@hub/shared';
 import { cx } from './primitives';
-import { fmt } from '../i18n';
+import { fmt, useT } from '../i18n';
 
 /** GitHub-style proportional language bar + colored dot percentages (Plan 4, Fase 10.1). */
 export function LanguageBar({
@@ -12,6 +12,7 @@ export function LanguageBar({
   compact?: boolean;
   className?: string;
 }) {
+  const t = useT();
   if (!languages || languages.length === 0) return null;
   const shown = compact ? languages.slice(0, 4) : languages;
   return (
@@ -19,7 +20,7 @@ export function LanguageBar({
       <div
         className={cx('flex w-full overflow-hidden rounded-full bg-surface-raised', compact ? 'h-1.5' : 'h-2')}
         role="img"
-        aria-label={`Lenguajes: ${languages.map((l) => `${l.name} ${l.pct}%`).join(', ')}`}
+        aria-label={t('city.languagesLabel', { list: languages.map((l) => `${l.name} ${l.pct}%`).join(', ') })}
       >
         {languages.map((l, i) => (
           <span
@@ -29,7 +30,7 @@ export function LanguageBar({
               backgroundColor: l.color,
             }}
             className={cx(i > 0 && 'border-l border-bg/70')}
-            title={`${l.name} · ${l.pct}% (${fmt.number(l.loc)} líneas)`}
+            title={t('city.languageSlice', { name: l.name, pct: l.pct, loc: fmt.number(l.loc) })}
           />
         ))}
       </div>
@@ -38,7 +39,7 @@ export function LanguageBar({
           <li
             key={l.name}
             className="inline-flex items-center gap-1.5 text-[11px]"
-            title={`${l.name}: ${fmt.number(l.loc)} líneas de código`}
+            title={t('city.languageLoc', { name: l.name, loc: fmt.number(l.loc) })}
           >
             <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: l.color }} aria-hidden />
             <span className="text-text-2">{l.name}</span>

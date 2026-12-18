@@ -12,6 +12,7 @@ import {
 } from 'd3-force';
 import type { PlanCorridor, PlanDoor, PlanRoom } from '@hub/shared';
 import { hueOf } from './hue';
+import { t, useT } from '../i18n';
 
 /**
  * Constellation style of the building plan (§8.13): every file is a glowing point coloured by its import community,
@@ -568,6 +569,7 @@ interface Cam {
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export function Constellation(props: ConstellationProps) {
+  useT(); // re-render the accessible label on a language change; canvas text is drawn through t() on each frame
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const propsRef = useRef(props);
@@ -929,7 +931,9 @@ export function Constellation(props: ConstellationProps) {
         ctx.beginPath();
         ctx.arc(sx, sy, over ? 12 : 10, 0, Math.PI * 2);
         ctx.stroke();
-        const text = `${d.module} · ${d.out + d.in}${d.edits ? ` · ${d.edits} obras` : ''}`;
+        const text = d.edits
+          ? t('plan.doorLabelEdits', { module: d.module, count: d.out + d.in, edits: d.edits })
+          : t('plan.doorLabel', { module: d.module, count: d.out + d.in });
         const tw = ctx.measureText(text).width;
         const ux = ds.x! - cx;
         const uy = ds.y! - cy;
@@ -968,7 +972,7 @@ export function Constellation(props: ConstellationProps) {
             x: lx,
             y: ly + 16,
             hue,
-            text: `Clic para entrar${nLinked ? ` · ${nLinked} ${nLinked === 1 ? 'archivo conectado' : 'archivos conectados'}` : ''}`,
+            text: nLinked ? t('plan.clickToEnterLinked', { n: nLinked }) : t('plan.clickToEnter'),
           };
         }
       });
@@ -993,6 +997,7 @@ export function Constellation(props: ConstellationProps) {
       push(sel);
       push(hovered);
       if (door) for (const l of door.links) if (order.length < 42) push(l.i);
+      // i18n-ignore scanner false positive: comparison, no text
       if (sel >= 0) for (const path of [...p.neighbors.out, ...p.neighbors.inn]) if (order.length < 40) push(g.index.get(path) ?? -1);
       if (p.matches) for (const path of p.matches) if (order.length < 60) push(g.index.get(path) ?? -1);
       for (const path of p.edited) push(g.index.get(path) ?? -1);
@@ -1348,7 +1353,7 @@ export function Constellation(props: ConstellationProps) {
 
   return (
     <div ref={wrapRef} className="absolute inset-0" style={{ background: SKY_OUT, touchAction: 'none' }}>
-      <canvas ref={canvasRef} aria-label="Constelación de archivos del edificio" role="img" />
+      <canvas ref={canvasRef} aria-label={t('plan.constellationLabel')} role="img" />
     </div>
   );
 }
