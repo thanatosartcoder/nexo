@@ -35,6 +35,14 @@ describe('t and describeMsg', () => {
     await setLocale('en', { persist: false });
     expect(describeMsg(m, 'x')).toBe('PR #7 merged on GitHub (squash).');
   });
+  it('names the step by its role id in the UI language', () => {
+    const named = msg('flow.approved', { flow: 'F', step: 'Reviewer', stepRole: 'investigator' });
+    expect(describeMsg(named, 'x')).toBe('Flujo «F»: aprobado; sigue con Investigador.');
+    const group = msg('flow.approved', { flow: 'F', step: 'Tester + Docs', stepRoles: 'tester,docs' });
+    expect(describeMsg(group, 'x')).toBe('Flujo «F»: aprobado; sigue con Tester + Docs.');
+    const own = msg('flow.approved', { flow: 'F', step: 'Mi paso' });
+    expect(describeMsg(own, 'x')).toBe('Flujo «F»: aprobado; sigue con Mi paso.');
+  });
   it('shows error.raw untranslated and uses the fallback without msg', () => {
     expect(describeMsg(msg('error.raw', { detail: 'fatal: bad ref' }), 'x')).toBe('fatal: bad ref');
     expect(describeMsg(undefined, 'texto antiguo')).toBe('texto antiguo');

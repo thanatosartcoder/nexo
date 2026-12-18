@@ -12,6 +12,7 @@ import { StatusBadge } from './TaskCard';
 import { Terminal } from './Terminal';
 import { WorktreeTerminal } from './WorktreeTerminal';
 import { quotaBlock, whenShort } from '../state/quotaBlock';
+import { stepLabel } from '../state/flowDraft';
 import { describeMsg, useT } from '../i18n';
 
 type Translate = ReturnType<typeof useT>;
@@ -106,7 +107,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
           {wf.steps.map((s, i) => (
             <li
               key={i}
-              title={s.model ? `${s.label} · ${s.model.label}` : s.label}
+              title={s.model ? `${stepLabel(s)} · ${s.model.label}` : stepLabel(s)}
               className={cx(
                 'h-1.5 flex-1 rounded-full',
                 s.state === 'done'
@@ -126,7 +127,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
         {wf.status === 'waiting_approval' && wf.id ? (
           <div className="mt-2.5 flex flex-col gap-2">
             <input
-              aria-label={t('tasks.flow.approvalNoteAria')}
+              aria-label={t('common.approvalNoteAria')}
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder={t('tasks.flow.approvalNotePlaceholder')}
@@ -142,7 +143,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
                   setNote('');
                 }}
               >
-                {t('tasks.flow.approve')}
+                {t('common.approve')}
               </Pill>
               <Pill
                 variant="warning"
@@ -153,7 +154,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
                   setNote('');
                 }}
               >
-                {t('tasks.flow.requestChanges')}
+                {t('common.requestChanges')}
               </Pill>
               <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
                 {t('common.cancel')}

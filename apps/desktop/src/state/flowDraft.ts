@@ -1,6 +1,7 @@
 import { parse, stringify } from 'yaml';
 import type { FlowEntry } from '@hub/shared';
-import { estimateFlow, flowToYaml, validateFlow, type FlowIssue, type FlowRole } from '@hub/workflows';
+import { ROLES, estimateFlow, flowToYaml, validateFlow, type FlowIssue, type FlowRole } from '@hub/workflows';
+import { describeMsg, t } from '../i18n';
 import { useHub, type FlowDraft } from './store';
 
 type Obj = Record<string, any>;
@@ -19,7 +20,7 @@ export function draftFromEntry(entry: FlowEntry): FlowDraft {
 export function newDraft(defaultModel = 'gemini-4-neon'): FlowDraft {
   return {
     origin: 'new',
-    flow: { name: 'Nuevo flujo', trigger: { type: 'manual' }, steps: [{ role: 'implementer', model: defaultModel }] },
+    flow: { name: t('flows.newFlowName'), trigger: { type: 'manual' }, steps: [{ role: 'implementer', model: defaultModel }] },
     dirty: true,
   };
 }
@@ -40,7 +41,36 @@ export function checkDraft(flow: Obj, known: ReadonlySet<string>): DraftCheck {
 
 /** Issues for one field path, e.g. "pasos[2].modelo". */
 export function issueFor(check: DraftCheck, path: string): string | undefined {
-  return [...check.issues, ...check.warnings].find((i) => i.path === path)?.message;
+  const issue = [...check.issues, ...check.warnings].find((i) => i.path === path);
+  return issue ? describeMsg(issue.msg, issue.message) : undefined;
+}
+
+const isRole = (role: string): role is FlowRole => (ROLES as readonly string[]).includes(role);
+
+/** Role name in the UI language (unknown roles show as written). */
+export function roleName(role: string): string {
+  return isRole(role) ? t(`roles.${role}`) : role;
+}
+
+/** What each role does, in the UI language. */
+export function roleGuide(role: FlowRole): string {
+  return t(`roles.guide.${role}`);
+}
+
+interface StepLike {
+  role?: string;
+  name?: string;
+  parallel?: StepLike[];
+  branches?: StepLike[];
+}
+
+/** `step.name`, else the translated role; an unnamed parallel group joins its branches with " + ". */
+export function stepLabel(step: StepLike): string {
+  if (step.name) return step.name;
+  const group = step.parallel ?? step.branches;
+  if (group) return group.map(stepLabel).join(' + ');
+  if (step.role === 'parallel') return t('canvas.parallel');
+  return roleName(String(step.role ?? ''));
 }
 
 /** YAML for saving: normalized when valid, as-is otherwise (the core reports the errors). */
@@ -83,7 +113,7 @@ export function useDraftActions() {
       update((f) => {
         const list = steps(f);
         const step: Obj = role === 'approval' ? { role } : { role, model };
-        if (role === 'custom') step.instructions = 'Describe qué hace este paso.';
+        if (role === 'custom') step.instructions = t('flows.customInstructions');
         list.splice(at ?? list.length, 0, step);
         f.steps = list;
         return f;

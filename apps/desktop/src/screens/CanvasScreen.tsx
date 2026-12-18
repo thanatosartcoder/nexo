@@ -17,13 +17,14 @@ import {
 import '@xyflow/react/dist/style.css';
 import { BrainCircuit, Check, CircleAlert, Hand, Pause, Play, RotateCcw, Square, Trash2 } from 'lucide-react';
 import type { ModelRef, WorkflowStepView, WorkflowView } from '@hub/shared';
-import { ROLE_GUIDE, ROLE_LABEL, isParallelStep, resolveGoto, type FlowRole } from '@hub/workflows';
+import { isParallelStep, resolveGoto, type FlowRole } from '@hub/workflows';
 import { color, providerColor } from '@hub/ui';
 import { StepFields } from '../components/StepFields';
 import { ModelOptions, Select, TextArea } from '../components/fields';
 import { Glass, Pill, ProviderIcon, cx } from '../components/primitives';
-import { checkDraft, draftFromEntry, fmtTokens, stepPath, useDraftActions } from '../state/flowDraft';
+import { checkDraft, draftFromEntry, fmtTokens, roleGuide, roleName, stepLabel, stepPath, useDraftActions } from '../state/flowDraft';
 import { useHub } from '../state/store';
+import { describeMsg, useT } from '../i18n';
 
 const GAP_X = 290;
 const PALETTE: FlowRole[] = ['planner', 'investigator', 'implementer', 'reviewer', 'tester', 'docs', 'approval', 'custom'];
@@ -66,6 +67,7 @@ function providerOf(m?: ModelRef, id?: string): 'claude' | 'gemini' | 'opencode'
 }
 
 function StepNode({ data }: NodeProps<Node<StepData>>) {
+  const t = useT();
   const isApproval = data.role === 'approval';
   const p = isApproval ? undefined : providerOf(data.model, data.modelId);
   const accent = isApproval ? color.warning : p ? providerColor[p] : color.textMuted;
@@ -94,23 +96,23 @@ function StepNode({ data }: NodeProps<Node<StepData>>) {
         {data.tests ? (
           <span
             className={cx('h-2.5 w-2.5 shrink-0 rounded-full', data.tests.ok ? 'bg-gemini' : 'bg-danger')}
-            title={data.tests.ok ? `Tests en verde (${(data.tests.durationMs / 1000).toFixed(1)} s)` : `Tests en rojo (${(data.tests.durationMs / 1000).toFixed(1)} s)`}
-            aria-label={data.tests.ok ? 'tests en verde' : 'tests en rojo'}
+            title={t(data.tests.ok ? 'canvas.node.testsGreen' : 'canvas.node.testsRed', { s: (data.tests.durationMs / 1000).toFixed(1) })}
+            aria-label={t(data.tests.ok ? 'canvas.node.testsGreenAria' : 'canvas.node.testsRedAria')}
           />
         ) : data.role === 'tester' && data.state !== undefined ? (
-          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-text-muted/40" title="Tests sin ejecutar todavía" aria-label="tests sin ejecutar" />
+          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-text-muted/40" title={t('canvas.node.testsPending')} aria-label={t('canvas.node.testsPendingAria')} />
         ) : null}
-        {data.state === 'done' && <Check size={15} className="text-gemini" aria-label="hecho" />}
-        {data.state === 'active' && <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-text" aria-label="en curso" />}
-        {data.state === 'waiting_approval' && <Hand size={15} className="text-warning" aria-label="espera aprobación" />}
-        {data.state === 'paused' && <Pause size={14} className="text-warning" aria-label="en pausa" />}
-        {data.state === 'failed' && <CircleAlert size={15} className="text-danger" aria-label="falló" />}
-        {data.invalid && <CircleAlert size={15} className="text-danger" aria-label="con errores" />}
+        {data.state === 'done' && <Check size={15} className="text-gemini" aria-label={t('canvas.node.done')} />}
+        {data.state === 'active' && <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-text" aria-label={t('canvas.node.active')} />}
+        {data.state === 'waiting_approval' && <Hand size={15} className="text-warning" aria-label={t('canvas.node.waitingApproval')} />}
+        {data.state === 'paused' && <Pause size={14} className="text-warning" aria-label={t('canvas.node.paused')} />}
+        {data.state === 'failed' && <CircleAlert size={15} className="text-danger" aria-label={t('canvas.node.failed')} />}
+        {data.invalid && <CircleAlert size={15} className="text-danger" aria-label={t('canvas.node.invalid')} />}
       </div>
       {isApproval ? (
         <>
-          <p className="mt-2 truncate font-mono text-[11px] text-warning">aprobación humana</p>
-          <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-text-muted">{data.message || 'Espera tu visto bueno para seguir.'}</p>
+          <p className="mt-2 truncate font-mono text-[11px] text-warning">{t('canvas.node.humanApproval')}</p>
+          <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-text-muted">{data.message || t('canvas.node.approvalDefault')}</p>
         </>
       ) : (
         <>
@@ -118,16 +120,16 @@ function StepNode({ data }: NodeProps<Node<StepData>>) {
             {p && <ProviderIcon provider={p} size={12} />}
             <span className="truncate">{data.model?.label ?? data.modelId}</span>
           </p>
-          {data.fallback && <p className="truncate font-mono text-[10.5px] text-text-muted">respaldo · {data.fallback}</p>}
+          {data.fallback && <p className="truncate font-mono text-[10.5px] text-text-muted">{t('canvas.node.fallback', { model: data.fallback })}</p>}
           {data.attempt && data.onFail && (
             <p className="mt-1 font-mono text-[10.5px] text-warning">
-              intento {data.attempt}/{data.onFail.max + 1}
+              {t('canvas.node.attempt', { n: data.attempt, max: data.onFail.max + 1 })}
             </p>
           )}
           <div className="mt-2.5">
             <div className="flex justify-between font-mono text-[10.5px] text-text-muted">
               <span>{data.tokens !== undefined ? fmtTokens(data.tokens) : `~${fmtTokens(data.estimate ?? 0)}`}</span>
-              <span>{data.max ? `tope ${fmtTokens(data.max)}` : data.tokens !== undefined && data.estimate ? `est. ${fmtTokens(data.estimate)}` : ''}</span>
+              <span>{data.max ? t('canvas.node.cap', { n: fmtTokens(data.max) }) : data.tokens !== undefined && data.estimate ? t('canvas.node.estimate', { n: fmtTokens(data.estimate) }) : ''}</span>
             </div>
             <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-raised">
               <div className="h-full rounded-full" style={{ width: `${pct ?? 0}%`, background: pct !== undefined && pct >= 100 ? color.danger : accent }} />
@@ -140,12 +142,14 @@ function StepNode({ data }: NodeProps<Node<StepData>>) {
 }
 
 function HubNode() {
+  const t = useT();
   return (
     <div className="glass flex items-center gap-2.5 rounded-full px-5 py-3">
       <Handle type="source" position={Position.Top} className="!h-2 !w-2 !border-0 !bg-transparent" />
       <BrainCircuit size={18} className="text-blueprint" />
+      {/* i18n-ignore product name */}
       <span className="text-[13px] text-text">Context Hub</span>
-      <span className="font-mono text-[10.5px] text-text-muted">memoria · decisiones · traspasos</span>
+      <span className="font-mono text-[10.5px] text-text-muted">{t('canvas.node.hubDesc')}</span>
     </div>
   );
 }
@@ -169,6 +173,7 @@ function Palette({
   onAdd: (role: FlowRole, model?: string) => void;
   why?: string;
 }) {
+  const t = useT();
   const disabled = mode === 'off';
   const [picking, setPicking] = useState<{ role: FlowRole; model: string } | null>(null);
   useEffect(() => {
@@ -192,7 +197,7 @@ function Palette({
   };
   return (
     <Glass className="relative flex w-[170px] shrink-0 flex-col gap-1.5 p-3">
-      <p className="label-mono px-1 pb-1">Bloques</p>
+      <p className="label-mono px-1 pb-1">{t('canvas.palette.blocks')}</p>
       {PALETTE.map((r) => (
         <button
           key={r}
@@ -207,38 +212,38 @@ function Palette({
           onClick={() => handleClick(r)}
           title={
             disabled
-              ? (why ?? 'Abre un flujo en el editor para añadir pasos')
+              ? (why ?? t('canvas.palette.disabled'))
               : mode === 'live' && r === 'custom'
-                ? 'Un paso personalizado necesita instrucciones: añádelo desde el editor'
+                ? t('canvas.palette.customNeedsInstructions')
                 : mode === 'live'
-                  ? 'Clic para elegir modelo, o arrastra para añadir con el modelo sugerido'
-                  : 'Arrastra al canvas o haz clic para añadir al final'
+                  ? t('canvas.palette.liveTitle')
+                  : t('canvas.palette.draftTitle')
           }
           className={cx(
             'h-11 cursor-grab rounded-[12px] border px-3 text-left text-[13px] transition-colors active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40',
             picking?.role === r ? 'border-cta/60 bg-glass-hover text-text' : 'border-line text-text-2 hover:border-line-strong hover:text-text',
           )}
         >
-          {ROLE_LABEL[r]}
+          {roleName(r)}
         </button>
       ))}
       {picking && mode === 'live' && (
         <div
           role="dialog"
-          aria-label={`Elegir modelo para ${ROLE_LABEL[picking.role]}`}
+          aria-label={t('canvas.palette.pickModelAria', { role: roleName(picking.role) })}
           onKeyDown={(e) => e.key === 'Escape' && setPicking(null)}
           className="glass absolute left-[178px] top-10 z-30 flex w-[250px] flex-col gap-2.5 rounded-[16px] p-3.5 shadow-xl !bg-panel-solid/95"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="label-mono">Añadir · {ROLE_LABEL[picking.role]}</span>
-            <button type="button" onClick={() => setPicking(null)} className="text-[12px] text-text-muted hover:text-text" aria-label="Cerrar">
+            <span className="label-mono">{t('canvas.palette.addRole', { role: roleName(picking.role) })}</span>
+            <button type="button" onClick={() => setPicking(null)} className="text-[12px] text-text-muted hover:text-text" aria-label={t('common.close')}>
               ✕
             </button>
           </div>
           <p className="text-[11.5px] text-text-muted">
-            Propuesto: <span className="text-text-2">{models.find((m) => m.model === proposedFor(picking.role))?.label ?? proposedFor(picking.role)}</span>
+            {t('canvas.palette.proposed')} <span className="text-text-2">{models.find((m) => m.model === proposedFor(picking.role))?.label ?? proposedFor(picking.role)}</span>
           </p>
-          <Select aria-label="Modelo del paso" value={picking.model} onChange={(e) => setPicking({ ...picking, model: e.target.value })}>
+          <Select aria-label={t('canvas.palette.modelAria')} value={picking.model} onChange={(e) => setPicking({ ...picking, model: e.target.value })}>
             <ModelOptions models={models} value={picking.model} />
           </Select>
           <div className="flex gap-2">
@@ -250,14 +255,14 @@ function Palette({
                 setPicking(null);
               }}
             >
-              Añadir
+              {t('common.add')}
             </Pill>
-            <Pill onClick={() => setPicking(null)}>Cancelar</Pill>
+            <Pill onClick={() => setPicking(null)}>{t('common.cancel')}</Pill>
           </div>
         </div>
       )}
       <p className="mt-auto px-1 text-[11px] leading-snug text-text-muted">
-        {mode === 'live' ? 'Clic para elegir modelo o arrastra al canvas con el sugerido.' : mode === 'off' && why ? why : 'Arrastra los pasos para reordenarlos.'}
+        {mode === 'live' ? t('canvas.palette.liveHint') : mode === 'off' && why ? why : t('canvas.palette.draftHint')}
       </p>
     </Glass>
   );
@@ -265,13 +270,14 @@ function Palette({
 
 /** Token timeline per step (SPEC §12.1 #2): spent (live) or estimated, with the budget mark. */
 function Timeline({ steps, budget }: { steps: { label: string; tokens?: number; estimate?: number; provider?: 'claude' | 'gemini' | 'opencode' }[]; budget?: number }) {
+  const t = useT();
   const values = steps.map((s) => s.tokens ?? s.estimate ?? 0);
   const total = values.reduce((a, b) => a + b, 0);
   const scale = Math.max(total, budget ?? 0, 1);
   return (
     <Glass className="px-5 py-3.5">
       <div className="flex items-baseline justify-between">
-        <p className="label-mono">Línea de tiempo de tokens</p>
+        <p className="label-mono">{t('canvas.timeline.title')}</p>
         <p className="font-mono text-[12px] text-text-2">
           {fmtTokens(total)}
           {budget ? ` / ${fmtTokens(budget)}` : ''}
@@ -281,7 +287,7 @@ function Timeline({ steps, budget }: { steps: { label: string; tokens?: number; 
         {steps.map((s, i) => (
           <div
             key={i}
-            title={`${s.label}: ${fmtTokens(values[i]!)}${s.tokens === undefined ? ' (estimado)' : ''}`}
+            title={t(s.tokens === undefined ? 'canvas.timeline.tipEstimated' : 'canvas.timeline.tip', { label: s.label, tokens: fmtTokens(values[i]!) })}
             className="flex h-full min-w-0 items-center overflow-hidden px-2"
             style={{
               width: `${(values[i]! / scale) * 100}%`,
@@ -292,16 +298,17 @@ function Timeline({ steps, budget }: { steps: { label: string; tokens?: number; 
             <span className="truncate font-mono text-[10.5px] text-cta-text">{s.label}</span>
           </div>
         ))}
-        {budget && <div className="absolute inset-y-0 w-0.5 bg-danger" style={{ left: `${Math.min(99.5, (budget / scale) * 100)}%` }} aria-label="Presupuesto" />}
+        {budget && <div className="absolute inset-y-0 w-0.5 bg-danger" style={{ left: `${Math.min(99.5, (budget / scale) * 100)}%` }} aria-label={t('canvas.timeline.budgetAria')} />}
       </div>
     </Glass>
   );
 }
 
 function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
+  const t = useT();
   const send = useHub((s) => s.send);
   const openTask = useHub((s) => s.openTask);
-  const task = useHub((s) => s.tasks.find((t) => t.id === wf.taskId));
+  const task = useHub((s) => s.tasks.find((tk) => tk.id === wf.taskId));
   const step = index !== undefined ? wf.steps[index] : undefined;
   const [approvalNote, setApprovalNote] = useState('');
   useEffect(() => setApprovalNote(''), [wf.id, wf.step, wf.status]);
@@ -311,35 +318,38 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
     <Glass className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto p-5">
       <div>
         <p className="label-mono">
-          En vivo ·{' '}
-          {wf.status === 'running'
-            ? 'en marcha'
-            : waitingApproval
-              ? 'espera tu aprobación'
-              : wf.status === 'paused'
-                ? 'en pausa'
-                : wf.status === 'done'
-                  ? 'terminado'
-                  : wf.status === 'failed'
-                    ? 'falló'
-                    : 'cancelado'}
+          {t('canvas.live.status', {
+            status: t(
+              wf.status === 'running'
+                ? 'canvas.live.running'
+                : waitingApproval
+                  ? 'canvas.live.waitingApproval'
+                  : wf.status === 'paused'
+                    ? 'canvas.live.paused'
+                    : wf.status === 'done'
+                      ? 'canvas.live.done'
+                      : wf.status === 'failed'
+                        ? 'canvas.live.failed'
+                        : 'canvas.live.cancelled',
+            ),
+          })}
         </p>
         <h3 className="mt-1 text-[17px] font-light text-text">{wf.name}</h3>
         <button type="button" onClick={() => openTask(wf.taskId)} className="mt-0.5 text-left text-[13px] text-text-2 underline-offset-4 hover:underline">
           {task?.title ?? wf.taskId}
         </button>
-        {wf.note && <p className="mt-2 rounded-[12px] border border-warning/40 px-3 py-2 text-[12px] text-warning">{wf.note}</p>}
+        {wf.note && <p className="mt-2 rounded-[12px] border border-warning/40 px-3 py-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
       </div>
       {waitingApproval && wf.id ? (
         <div className="flex flex-col gap-2.5 rounded-[14px] border border-warning/45 p-3">
           <p className="label-mono flex items-center gap-1.5 !text-warning">
-            <Hand size={13} /> Aprobación pendiente
+            <Hand size={13} /> {t('canvas.live.approvalPending')}
           </p>
           <TextArea
             rows={3}
-            aria-label="Nota de aprobación o cambios"
+            aria-label={t('common.approvalNoteAria')}
             value={approvalNote}
-            placeholder="Nota opcional para seguir, o qué cambiar en el paso anterior…"
+            placeholder={t('canvas.live.approvalPlaceholder')}
             onChange={(e) => setApprovalNote(e.target.value)}
           />
           <div className="flex flex-col gap-2">
@@ -351,22 +361,22 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
                 setApprovalNote('');
               }}
             >
-              <Check size={14} /> Aprobar
+              <Check size={14} /> {t('common.approve')}
             </Pill>
             <div className="flex gap-2">
               <Pill
                 variant="warning"
                 className="flex-1"
                 disabled={!canReject}
-                title={(wf.step ?? 0) === 0 ? 'No hay un paso anterior que repetir' : !approvalNote.trim() ? 'Escribe qué cambios hacen falta' : undefined}
+                title={(wf.step ?? 0) === 0 ? t('canvas.live.noPreviousStep') : !approvalNote.trim() ? t('canvas.live.writeChanges') : undefined}
                 onClick={() => {
                   send({ c: 'workflow.reject', workflowRunId: wf.id!, note: approvalNote.trim() });
                   setApprovalNote('');
                 }}
               >
-                <RotateCcw size={14} /> Pedir cambios
+                <RotateCcw size={14} /> {t('common.requestChanges')}
               </Pill>
-              <Pill onClick={() => send({ c: 'workflow.cancel', taskId: wf.taskId })} aria-label="Cancelar flujo">
+              <Pill onClick={() => send({ c: 'workflow.cancel', taskId: wf.taskId })} aria-label={t('canvas.live.cancelFlow')}>
                 <Square size={14} />
               </Pill>
             </div>
@@ -376,16 +386,16 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
         <div className="flex gap-2">
           {wf.status === 'running' && (
             <Pill className="flex-1" onClick={() => send({ c: 'workflow.pause', taskId: wf.taskId })}>
-              <Pause size={14} /> Pausar
+              <Pause size={14} /> {t('canvas.live.pause')}
             </Pill>
           )}
           {wf.status === 'paused' && (
             <Pill variant="cta" className="flex-1" onClick={() => send({ c: 'workflow.resume', taskId: wf.taskId })}>
-              <Play size={14} /> Reanudar
+              <Play size={14} /> {t('canvas.live.resume')}
             </Pill>
           )}
           {(wf.status === 'running' || wf.status === 'paused') && (
-            <Pill onClick={() => send({ c: 'workflow.cancel', taskId: wf.taskId })} aria-label="Cancelar flujo">
+            <Pill onClick={() => send({ c: 'workflow.cancel', taskId: wf.taskId })} aria-label={t('canvas.live.cancelFlow')}>
               <Square size={14} />
             </Pill>
           )}
@@ -394,12 +404,12 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
       {step ? (
         <div className="flex flex-col gap-2 border-t border-line pt-4 text-[13px]">
           <div className="flex items-center justify-between gap-2">
-            <p className="label-mono">Paso {index! + 1} · {step.label}</p>
+            <p className="label-mono">{t('canvas.live.stepTitle', { n: index! + 1, label: stepLabel(step) })}</p>
             {step.state === 'pending' && (wf.status === 'running' || wf.status === 'paused' || waitingApproval) && (
               <button
                 type="button"
-                aria-label="Quitar paso"
-                title="Quitar este paso de la ejecución"
+                aria-label={t('canvas.live.removeStep')}
+                title={t('canvas.live.removeStepTitle')}
                 onClick={() => send({ c: 'workflow.removeStep', workflowRunId: wf.id!, index: index! })}
                 className="grid h-9 w-9 place-items-center rounded-full text-text-muted hover:text-danger"
               >
@@ -409,17 +419,17 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
           </div>
           {step.role === 'approval' ? (
             <>
-              <p className="text-warning">Aprobación humana · sin consumo de tokens</p>
+              <p className="text-warning">{t('canvas.live.humanApproval')}</p>
               {step.message && <p className="text-text-2">{step.message}</p>}
             </>
           ) : step.branches?.length ? (
             <>
-              <p className="text-text">Grupo en paralelo ({step.branches.length} ramas)</p>
+              <p className="text-text">{t('canvas.live.parallelGroup', { n: step.branches.length })}</p>
               <ul className="space-y-1.5">
                 {step.branches.map((b, bi) => (
                   <li key={bi} className="rounded-[10px] border border-line px-2.5 py-1.5 text-[12px]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-text">{b.label}</span>
+                      <span className="text-text">{stepLabel(b)}</span>
                       <span className="font-mono text-[10.5px] text-text-muted">{fmtTokens(b.tokens ?? 0)}</span>
                     </div>
                     <p className="font-mono text-[10.5px] text-text-2">{b.model?.label ?? '—'}</p>
@@ -427,24 +437,26 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
                 ))}
               </ul>
               <p className="font-mono text-text-2">
-                Total: {fmtTokens(step.tokens ?? 0)} tokens · est. {fmtTokens(step.estimate ?? 0)}
+                {t('canvas.live.total', { tokens: fmtTokens(step.tokens ?? 0), estimate: fmtTokens(step.estimate ?? 0) })}
               </p>
             </>
           ) : (
             <>
               <p className="text-text">{step.model?.label ?? '—'}</p>
-              {step.fallback && <p className="text-text-2">Respaldo: {step.fallback.label}</p>}
+              {step.fallback && <p className="text-text-2">{t('canvas.live.fallbackLabel', { model: step.fallback.label })}</p>}
               <p className="font-mono text-text-2">
-                {fmtTokens(step.tokens ?? 0)} tokens{step.maxTokens ? ` de ${fmtTokens(step.maxTokens)}` : ''} · est. {fmtTokens(step.estimate ?? 0)}
+                {step.maxTokens
+                  ? t('canvas.live.tokensOf', { tokens: fmtTokens(step.tokens ?? 0), max: fmtTokens(step.maxTokens), estimate: fmtTokens(step.estimate ?? 0) })
+                  : t('canvas.live.tokens', { tokens: fmtTokens(step.tokens ?? 0), estimate: fmtTokens(step.estimate ?? 0) })}
               </p>
             </>
           )}
-          {step.role !== 'parallel' && <p className="text-[12px] leading-relaxed text-text-muted">{ROLE_GUIDE[step.role as FlowRole]}</p>}
+          {step.role !== 'parallel' && <p className="text-[12px] leading-relaxed text-text-muted">{roleGuide(step.role as FlowRole)}</p>}
           {step.tests && (
             <div className={cx('mt-1 rounded-[12px] border p-2.5 text-[11.5px]', step.tests.ok ? 'border-gemini/40' : 'border-danger/45')}>
               <p className={cx('label-mono flex items-center gap-1.5', step.tests.ok ? '!text-gemini' : '!text-danger')}>
                 <span className={cx('h-2 w-2 rounded-full', step.tests.ok ? 'bg-gemini' : 'bg-danger')} />
-                Tests {step.tests.ok ? 'en verde' : 'en rojo'} · {(step.tests.durationMs / 1000).toFixed(1)} s
+                {t(step.tests.ok ? 'canvas.live.testsGreen' : 'canvas.live.testsRed', { s: (step.tests.durationMs / 1000).toFixed(1) })}
               </p>
               {step.tests.tail && (
                 <pre className="mt-1.5 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-[8px] bg-bg-deep p-2 font-mono text-[10.5px] leading-snug text-text-2">
@@ -455,18 +467,19 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
           )}
           {(step.runIds?.length ?? 0) > 0 && (
             <Pill className="mt-1" onClick={() => openTask(wf.taskId)}>
-              Ver salida del agente
+              {t('canvas.live.viewOutput')}
             </Pill>
           )}
         </div>
       ) : (
-        <p className="text-[13px] text-text-muted">Elige un nodo para ver su modelo, tokens y rol.</p>
+        <p className="text-[13px] text-text-muted">{t('canvas.live.pickNode')}</p>
       )}
     </Glass>
   );
 }
 
 function DraftInspector({ index, check }: { index?: number; check: ReturnType<typeof checkDraft> }) {
+  const t = useT();
   const draft = useHub((s) => s.draft);
   const { removeStep } = useDraftActions();
   const steps: Record<string, any>[] = Array.isArray(draft?.flow.steps) ? draft!.flow.steps : [];
@@ -476,36 +489,37 @@ function DraftInspector({ index, check }: { index?: number; check: ReturnType<ty
       {step ? (
         <>
           <div className="flex items-center justify-between">
-            <p className="label-mono">Inspector · paso {index! + 1}</p>
-            <button type="button" aria-label="Quitar paso" disabled={steps.length === 1} onClick={() => removeStep(index!)} className="grid h-11 w-11 place-items-center rounded-full text-text-muted hover:text-danger disabled:opacity-30">
+            <p className="label-mono">{t('canvas.inspector.title', { n: index! + 1 })}</p>
+            <button type="button" aria-label={t('canvas.inspector.removeAria')} disabled={steps.length === 1} onClick={() => removeStep(index!)} className="grid h-11 w-11 place-items-center rounded-full text-text-muted hover:text-danger disabled:opacity-30">
               <Trash2 size={16} />
             </button>
           </div>
           {isParallelStep(step) ? (
             <div className="space-y-2 text-[12.5px] text-text-2">
-              <p className="text-text">Grupo en paralelo ({step.parallel.length} pasos)</p>
+              <p className="text-text">{t('canvas.inspector.parallelGroup', { n: step.parallel.length })}</p>
               <ul className="space-y-1.5">
                 {step.parallel.map((sub: Record<string, any>, bi: number) => (
                   <li key={bi} className="rounded-[10px] border border-line px-2.5 py-1.5">
-                    <p className="text-text">{sub.name || ROLE_LABEL[sub.role as FlowRole] || sub.role}</p>
+                    <p className="text-text">{stepLabel(sub)}</p>
                     <p className="font-mono text-[11px] text-text-muted">{sub.model}</p>
                   </li>
                 ))}
               </ul>
-              <p className="text-[11.5px] text-text-muted">Edita los subpasos desde Flujos de trabajo (pestaña YAML).</p>
+              <p className="text-[11.5px] text-text-muted">{t('canvas.inspector.editSubsteps')}</p>
             </div>
           ) : (
             <StepFields index={index!} step={step} check={check} compact />
           )}
         </>
       ) : (
-        <p className="text-[13px] text-text-muted">Elige un nodo para editar su modelo, respaldo, tope de tokens, herramientas MCP e instrucciones.</p>
+        <p className="text-[13px] text-text-muted">{t('canvas.inspector.pickNode')}</p>
       )}
     </Glass>
   );
 }
 
 function Pipeline({ target }: { target: Target }) {
+  const t = useT();
   const draft = useHub((s) => s.draft);
   const models = useHub((s) => s.models);
   const defaultModel = useHub((s) => s.defaultModel?.model ?? 'gemini-4-neon');
@@ -523,7 +537,7 @@ function Pipeline({ target }: { target: Target }) {
     if (wf) {
       return wf.steps.map((s, i) => ({
         index: i,
-        label: s.label ?? (s.role === 'parallel' ? 'En paralelo' : ROLE_LABEL[s.role as FlowRole]),
+        label: stepLabel(s),
         role: s.role,
         model: s.model,
         modelId: s.model?.model,
@@ -535,7 +549,7 @@ function Pipeline({ target }: { target: Target }) {
         branches: s.branches?.map((b, bi) => ({
           index: i,
           branchBadge: `${i + 1}${String.fromCharCode(97 + bi)}`,
-          label: b.label ?? ROLE_LABEL[b.role as FlowRole],
+          label: stepLabel(b),
           role: b.role,
           model: b.model,
           modelId: b.model?.model,
@@ -556,16 +570,12 @@ function Pipeline({ target }: { target: Target }) {
     return draftSteps.map((s, i) => {
       const gotoIdx = s.onFail?.goto !== undefined ? resolveGoto(draftSteps as { role?: string; name?: string; parallel?: { role: string; name?: string }[] }[], i, s.onFail.goto) : undefined;
       const targetStep = gotoIdx !== undefined ? draftSteps[gotoIdx] : undefined;
-      const targetLabel = targetStep
-        ? isParallelStep(targetStep)
-          ? targetStep.name || targetStep.parallel.map((p: Record<string, any>) => p.name || ROLE_LABEL[p.role as FlowRole] || p.role).join(' + ')
-          : targetStep.name || ROLE_LABEL[targetStep.role as FlowRole] || String(targetStep.role)
-        : undefined;
+      const targetLabel = targetStep ? stepLabel(targetStep) : undefined;
       if (isParallelStep(s)) {
         const branches: StepData[] = s.parallel.map((sub: Record<string, any>, bi: number) => ({
           index: i,
           branchBadge: `${i + 1}${String.fromCharCode(97 + bi)}`,
-          label: sub.name || ROLE_LABEL[sub.role as FlowRole] || String(sub.role),
+          label: stepLabel(sub),
           role: sub.role,
           model: models.find((m) => m.model === sub.model),
           modelId: sub.model,
@@ -576,7 +586,7 @@ function Pipeline({ target }: { target: Target }) {
         }));
         return {
           index: i,
-          label: s.name || branches.map((b) => b.label).join(' + '),
+          label: stepLabel(s),
           role: 'parallel',
           branches,
           ...(s.onFail && gotoIdx !== undefined && targetLabel
@@ -589,7 +599,7 @@ function Pipeline({ target }: { target: Target }) {
       }
       return {
         index: i,
-        label: s.name || ROLE_LABEL[s.role as FlowRole] || String(s.role),
+        label: stepLabel(s),
         role: s.role,
         model: models.find((m) => m.model === s.model),
         modelId: s.model,
@@ -604,7 +614,7 @@ function Pipeline({ target }: { target: Target }) {
         selected: selected === i,
       };
     });
-  }, [wf, draftSteps, models, check, selected]);
+  }, [wf, draftSteps, models, check, selected, t]);
 
   const layout = useCallback((): Node[] => {
     const stepNodes: Node[] = [];
@@ -670,7 +680,7 @@ function Pipeline({ target }: { target: Target }) {
           target: targetIds[0]!,
           targetHandle: 'retry-dst',
           type: 'smoothstep',
-          label: `si falla · máx. ${d.onFail.max}`,
+          label: t('canvas.retryEdge', { max: d.onFail.max }),
           labelStyle: { fill: color.warning, fontSize: 10.5, fontFamily: 'var(--font-mono)' },
           labelBgStyle: { fill: 'rgb(20 15 12 / 0.88)' },
           labelBgPadding: [6, 3],
@@ -681,20 +691,20 @@ function Pipeline({ target }: { target: Target }) {
       }
     }
     return out;
-  }, [stepData]);
+  }, [stepData, t]);
 
   const send = useHub((s) => s.send);
-  const wfTask = useHub((s) => (wf ? s.tasks.find((t) => t.id === wf.taskId) : undefined));
+  const wfTask = useHub((s) => (wf ? s.tasks.find((tk) => tk.id === wf.taskId) : undefined));
   // Live: steps can be added while the flow runs, is paused, or after it finished (if not merged yet).
   const liveWhy = !wf
     ? undefined
     : wf.status === 'failed' || wf.status === 'cancelled'
-      ? 'Este flujo terminó sin completarse: aplícalo de nuevo a la tarea.'
+      ? t('canvas.whyEnded')
       : wfTask?.status === 'done'
-        ? 'La tarea ya se fusionó: crea una nueva para seguir.'
+        ? t('canvas.whyMerged')
         : undefined;
   const full = stepData.length >= 12;
-  const fullWhy = 'Un flujo admite como máximo 12 pasos.';
+  const fullWhy = t('canvas.whyMaxSteps');
   const why = full ? fullWhy : liveWhy;
   const mode: 'draft' | 'live' | 'off' = full ? 'off' : editing ? (draft ? 'draft' : 'off') : wf && !liveWhy ? 'live' : 'off';
   const add = (role: FlowRole, at?: number, chosenModel?: string) => {
@@ -724,7 +734,7 @@ function Pipeline({ target }: { target: Target }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
         <div className="hub-flow glass relative min-h-0 flex-1 overflow-hidden rounded-[var(--radius-canvas)] !bg-[rgb(20_15_12/0.55)]" onDragOver={(e) => mode !== 'off' && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))} onDrop={onDrop}>
           {stepData.length === 0 ? (
-            <p className="grid h-full place-items-center text-sm text-text-muted">{editing ? 'Abre un flujo en Flujos de trabajo o arrastra un bloque aquí.' : 'Sin pasos.'}</p>
+            <p className="grid h-full place-items-center text-sm text-text-muted">{editing ? t('canvas.emptyEditing') : t('canvas.empty')}</p>
           ) : (
             <ReactFlow
               nodes={nodes}
@@ -765,6 +775,7 @@ function Pipeline({ target }: { target: Target }) {
 
 /** Canvas de agentes (SPEC §12.1 #2): edit a flow as a pipeline, or watch an execution live. */
 export function CanvasScreen() {
+  const t = useT();
   const workflows = useHub((s) => s.workflows);
   const draft = useHub((s) => s.draft);
   const flows = useHub((s) => s.flows);
@@ -783,27 +794,26 @@ export function CanvasScreen() {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex items-center gap-3">
         <label className="flex items-center gap-2">
-          <span className="label-mono">Ver</span>
+          <span className="label-mono">{t('canvas.view')}</span>
           <select
             value={value}
             onChange={(e) => setTarget(e.target.value === 'draft' ? { kind: 'draft' } : { kind: 'live', id: e.target.value.slice(5) })}
             className="glass h-11 rounded-full px-4 text-sm text-text focus:outline-none"
           >
             <option value="draft" className="bg-panel-solid">
-              Editor · {draft?.flow.name ?? '—'}
-              {draft?.dirty ? ' (sin guardar)' : ''}
+              {t(draft?.dirty ? 'canvas.editorOptionDirty' : 'canvas.editorOption', { name: String(draft?.flow.name ?? '—') })}
             </option>
             {workflows.slice(0, 12).map((w) => (
               <option key={w.id} value={`live:${w.id}`} className="bg-panel-solid">
                 {w.status === 'running' ? '● ' : w.status === 'paused' ? '❚❚ ' : ''}
-                {w.name} · {tasks.find((t) => t.id === w.taskId)?.title.slice(0, 40) ?? w.taskId}
+                {w.name} · {tasks.find((tk) => tk.id === w.taskId)?.title.slice(0, 40) ?? w.taskId}
               </option>
             ))}
           </select>
         </label>
         {target.kind === 'draft' && (
           <Pill className="h-11" onClick={() => setSection('workflows')}>
-            Abrir en el editor
+            {t('common.openEditor')}
           </Pill>
         )}
       </div>

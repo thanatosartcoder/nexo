@@ -3,27 +3,6 @@ import { Cron } from 'croner';
 import { agentStepLabel, ROLE_GUIDE_EN, STEP_PROMPT_EN } from './agent-text';
 import { ROLE_LABEL, isParallelStep, type Flow, type FlowRole, type FlowStep, type FlowStepItem, type FlowTrigger } from './schema';
 
-/**
- * Spanish role descriptions the desktop still shows (CanvasScreen, StepFields) until Task 6 moves them to
- * `roles.<id>`. Agents get ROLE_GUIDE_EN.
- */
-export const ROLE_GUIDE: Record<FlowRole, string> = {
-  planner:
-    'Eres el planner. No escribas código de producción. Lee el contexto del proyecto y entrega un plan concreto por archivos: qué cambia, en qué orden y cómo se verifica. Guarda las decisiones importantes con save_decision.',
-  investigator:
-    'Eres el investigador. No cambies código todavía. Reproduce el problema, localiza la causa raíz y explica la evidencia (archivos, líneas, comandos).',
-  implementer:
-    'Eres el implementer. Implementa el plan o la corrección con cambios mínimos y coherentes con el estilo del proyecto. No dejes trabajo a medias.',
-  reviewer:
-    'Eres el reviewer. Revisa los cambios del worktree (git diff) buscando errores, casos borde y problemas de seguridad. Corrige lo que esté claramente mal y explica el resto.',
-  tester:
-    'Eres el tester. Escribe o ajusta los tests que cubren el cambio, ejecútalos y corrige lo necesario hasta que pasen. Informa qué quedó cubierto.',
-  docs: 'Eres el documentador. Actualiza la documentación afectada (README, comentarios, CONTEXT.md) de forma breve y precisa.',
-  arena: 'Varios modelos resuelven el mismo paso en paralelo; el usuario elige el mejor resultado.',
-  approval: 'Pausa el flujo hasta que el usuario apruebe o pida cambios. No consume tokens.',
-  custom: 'Sigue las instrucciones de este paso.',
-};
-
 /** Typical tokens a role spends on a level-3 task; scaled by the task level. */
 const ROLE_TOKENS: Record<FlowRole, number> = {
   planner: 40_000,

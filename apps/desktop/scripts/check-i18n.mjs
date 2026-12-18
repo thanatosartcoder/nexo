@@ -39,6 +39,12 @@ export const MIGRATED = [
   'components/PermissionPrompt.tsx',
   'components/MarkdownView.tsx',
   'screens/WorktreesScreen.tsx',
+  'screens/WorkflowsScreen.tsx',
+  'screens/CanvasScreen.tsx',
+  'components/StepFields.tsx',
+  'components/FlowSettings.tsx',
+  'state/flowDraft.ts',
+  'state/flowNotes.ts',
 ];
 
 const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;

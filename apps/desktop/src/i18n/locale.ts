@@ -81,5 +81,16 @@ export function describeMsg(m: Msg | undefined, fallback: string): string {
   if (!m) return fallback;
   if (m.code === 'error.raw') return String(m.params?.detail ?? m.message);
   const tpl = active.get(`core.${m.code}`);
-  return tpl ? formatMessage(tpl, m.params, intlLocale()) : m.message;
+  return tpl ? formatMessage(tpl, withRoleNames(m.params), intlLocale()) : m.message;
+}
+
+/** Notices carry role ids (`stepRole`, `stepRoles`, `targetRole`) when the step has no name of its own: show them in the UI language. */
+function withRoleNames(params: MsgParams | undefined): MsgParams | undefined {
+  if (!params) return params;
+  const name = (id: string) => active.get(`roles.${id}`) ?? ES.get(`roles.${id}`) ?? id;
+  const out: MsgParams = { ...params };
+  if (typeof params.stepRoles === 'string') out.step = params.stepRoles.split(',').map(name).join(' + ');
+  else if (typeof params.stepRole === 'string') out.step = name(params.stepRole);
+  if (typeof params.targetRole === 'string') out.target = name(params.targetRole);
+  return out;
 }

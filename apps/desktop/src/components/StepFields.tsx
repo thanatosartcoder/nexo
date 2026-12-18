@@ -1,6 +1,7 @@
-import { MCP_SERVERS, ROLES, ROLE_GUIDE, ROLE_LABEL, resolveGoto, type FlowRole } from '@hub/workflows';
+import { MCP_SERVERS, ROLES, resolveGoto, type FlowRole } from '@hub/workflows';
 import { useHub } from '../state/store';
-import { issueFor, stepPath, useDraftActions, type DraftCheck } from '../state/flowDraft';
+import { issueFor, roleGuide, roleName, stepLabel, stepPath, useDraftActions, type DraftCheck } from '../state/flowDraft';
+import { useT } from '../i18n';
 import { Field, ModelOptions, Select, TextArea, TextInput } from './fields';
 import { cx } from './primitives';
 import { PromptPickerButton, appendPromptText } from './PromptPicker';
@@ -11,6 +12,7 @@ const EMPTY_SLUGS: string[] = [];
 
 /** Fields of one flow step (SPEC §12.1 #2 inspector): model, fallback, token cap, MCP and instructions. */
 export function StepFields({ index, step, check, compact }: { index: number; step: Record<string, any>; check: DraftCheck; compact?: boolean }) {
+  const t = useT();
   const models = useHub((s) => s.models);
   const defaultModel = useHub((s) => s.defaultModel?.model ?? 'gemini-4-neon');
   const draftSteps: Record<string, any>[] = useHub((s) => (Array.isArray(s.draft?.flow.steps) ? s.draft!.flow.steps : []));
@@ -27,7 +29,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
 
   return (
     <div className={cx('grid gap-3', compact ? 'grid-cols-1' : 'grid-cols-2')}>
-      <Field label="Rol" error={err('rol')}>
+      <Field label={t('flows.fields.role')} error={err('rol')}>
         <Select
           value={step.role ?? ''}
           invalid={!!err('rol')}
@@ -56,38 +58,38 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
         >
           {ROLES.map((r) => (
             <option key={r} value={r} className="bg-panel-solid">
-              {ROLE_LABEL[r]}
+              {roleName(r)}
             </option>
           ))}
         </Select>
       </Field>
-      <Field label="Nombre (opcional)" error={err('name')}>
-        <TextInput value={step.name ?? ''} placeholder={role ? ROLE_LABEL[role] : ''} maxLength={40} onChange={(e) => setStep(index, { name: e.target.value || undefined })} />
+      <Field label={t('flows.fields.nameOptional')} error={err('name')}>
+        <TextInput value={step.name ?? ''} placeholder={role ? roleName(role) : ''} maxLength={40} onChange={(e) => setStep(index, { name: e.target.value || undefined })} />
       </Field>
       {isApproval ? (
-        <Field label="Mensaje de aprobación (opcional)" error={err('mensaje')} hint="Se muestra cuando el flujo se detiene esperando tu visto bueno" className={compact ? '' : 'col-span-2'}>
+        <Field label={t('flows.fields.approvalMessage')} error={err('mensaje')} hint={t('flows.fields.approvalHint')} className={compact ? '' : 'col-span-2'}>
           <TextArea
             rows={compact ? 3 : 2}
             value={step.message ?? ''}
             invalid={!!err('mensaje')}
-            placeholder="Ej.: Revisa el plan antes de implementar"
+            placeholder={t('flows.fields.approvalPlaceholder')}
             onChange={(e) => setStep(index, { message: e.target.value || undefined })}
           />
         </Field>
       ) : (
         <>
-          <Field label="Modelo" error={err('modelo')}>
+          <Field label={t('flows.fields.model')} error={err('modelo')}>
             <Select value={step.model ?? ''} invalid={!!err('modelo')} onChange={(e) => setStep(index, { model: e.target.value })}>
               <ModelOptions models={models} value={step.model} />
             </Select>
           </Field>
-          <Field label="Respaldo" error={err('respaldo')} hint="Si falla o se queda sin cuota">
+          <Field label={t('flows.fields.fallback')} error={err('respaldo')} hint={t('flows.fields.fallbackHint')}>
             <Select value={step.fallback ?? ''} invalid={!!err('respaldo')} onChange={(e) => setStep(index, { fallback: e.target.value || undefined })}>
-              <ModelOptions models={models} value={step.fallback} empty="Sin respaldo" />
+              <ModelOptions models={models} value={step.fallback} empty={t('flows.fields.noFallback')} />
             </Select>
           </Field>
           {step.role === 'arena' && (
-            <Field label="Modelos en la Arena" error={err('modelos')} hint="Elige 2 o 3: corren en paralelo y tú eliges la mejor propuesta" className={compact ? '' : 'col-span-2'}>
+            <Field label={t('flows.fields.arenaModels')} error={err('modelos')} hint={t('flows.fields.arenaHint')} className={compact ? '' : 'col-span-2'}>
               <div className="flex flex-wrap gap-1.5">
                 {models.map((m) => {
                   const list: string[] = step.models ?? [];
@@ -101,6 +103,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
                       onClick={() => setStep(index, { models: on ? list.filter((x) => x !== m.model) : [...list, m.model] })}
                       className={cx(
                         'h-9 rounded-full border px-3 text-[12px] transition-colors disabled:opacity-40',
+                        // i18n-ignore class names
                         on ? 'border-cta/50 bg-glass-hover text-text' : 'border-line text-text-muted hover:text-text',
                       )}
                     >
@@ -111,7 +114,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
               </div>
             </Field>
           )}
-          <Field label="Tope de tokens" error={err('maxTokens')} hint="Vacío = sin tope por paso">
+          <Field label={t('flows.fields.maxTokens')} error={err('maxTokens')} hint={t('flows.fields.maxTokensHint')}>
             <TextInput
               type="number"
               min={1000}
@@ -119,12 +122,12 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
               inputMode="numeric"
               value={step.maxTokens ?? ''}
               invalid={!!err('maxTokens')}
-              placeholder="Sin tope"
+              placeholder={t('flows.fields.noCap')}
               onChange={(e) => setStep(index, { maxTokens: e.target.value ? Number(e.target.value) : undefined })}
             />
           </Field>
           <fieldset className="flex min-w-0 flex-col gap-1">
-            <legend className="label-mono mb-1">Herramientas MCP</legend>
+            <legend className="label-mono mb-1">{t('flows.fields.mcp')}</legend>
             <div className="flex flex-wrap gap-2">
               {MCP_SERVERS.map((m) => {
                 // No list = every server (the Context Hub is always attached).
@@ -141,6 +144,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
                     }}
                     className={cx(
                       'h-9 rounded-full border px-3 font-mono text-[12px] transition-colors',
+                      // i18n-ignore class names
                       on ? 'border-cta/50 bg-glass-hover text-text' : 'border-line text-text-muted hover:text-text',
                     )}
                   >
@@ -149,14 +153,14 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
                 );
               })}
             </div>
-            {mcp && !mcp.includes('context-hub') && <span className="text-[12px] text-warning">Sin context-hub el traspaso al paso siguiente se genera desde la salida.</span>}
+            {mcp && !mcp.includes('context-hub') && <span className="text-[12px] text-warning">{t('flows.fields.mcpNoHub')}</span>}
           </fieldset>
-          <Field label="Instrucciones del paso" error={err('instrucciones')} className={compact ? '' : 'col-span-2'}>
+          <Field label={t('flows.fields.instructions')} error={err('instrucciones')} className={compact ? '' : 'col-span-2'}>
             <TextArea
               rows={compact ? 4 : 2}
               value={step.instructions ?? ''}
               invalid={!!err('instrucciones')}
-              placeholder="Qué debe hacer este agente además de su rol…"
+              placeholder={t('flows.fields.instructionsPlaceholder')}
               onChange={(e) => setStep(index, { instructions: e.target.value || undefined })}
             />
           </Field>
@@ -167,21 +171,21 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
             />
           </div>
           <Field
-            label="Prompt reutilizable (opcional)"
+            label={t('flows.fields.prompt')}
             error={err('prompt')}
             hint={
               linkedPrompt && !promptEntry
-                ? `«${linkedPrompt}» no existe en la librería de este repo`
-                : 'Se rellena con los datos de la tarea al ejecutar el paso; sus reglas también se aplican'
+                ? t('flows.fields.promptMissing', { slug: linkedPrompt })
+                : t('flows.fields.promptHint')
             }
           >
             <Select value={linkedPrompt ?? ''} invalid={!!err('prompt')} onChange={(e) => setStep(index, { prompt: e.target.value || undefined })}>
               <option value="" className="bg-panel-solid">
-                Sin prompt
+                {t('flows.fields.noPrompt')}
               </option>
               {linkedPrompt && !promptEntry && (
                 <option value={linkedPrompt} className="bg-panel-solid">
-                  /{linkedPrompt} (no existe)
+                  {t('flows.fields.promptMissingOption', { slug: linkedPrompt })}
                 </option>
               )}
               {prompts.map((p) => (
@@ -195,17 +199,17 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
             <div className="flex items-end">
               <button
                 type="button"
-                title="Copia el texto del prompt en las instrucciones y quita la referencia, para un YAML que no dependa de la librería"
+                title={t('flows.fields.expandTitle')}
                 onClick={() => setStep(index, { instructions: appendPromptText(step.instructions ?? '', promptEntry.body), prompt: undefined })}
                 className="h-9 rounded-full border border-line px-3 text-[12px] text-text-muted transition-colors hover:text-text"
               >
-                Expandir a instrucciones
+                {t('flows.fields.expand')}
               </button>
             </div>
           )}
           <div className={compact ? '' : 'col-span-2'}>
             <RuleChipsPicker
-              label="Reglas del paso (opcional)"
+              label={t('flows.fields.rules')}
               value={Array.isArray(step.rules) ? step.rules : EMPTY_SLUGS}
               onChange={(next) => setStep(index, { rules: next.length ? next : undefined })}
             />
@@ -213,7 +217,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
           </div>
           {index > 0 && (
             <>
-              <Field label="Si falla, volver a" error={err('onFail.goto') ?? err('onFail')} hint="Si falla o reporta error, reintenta desde ese paso">
+              <Field label={t('flows.fields.onFail')} error={err('onFail.goto') ?? err('onFail')} hint={t('flows.fields.onFailHint')}>
                 <Select
                   value={resolvedGoto !== undefined ? String(resolvedGoto + 1) : ''}
                   invalid={!!(err('onFail.goto') || err('onFail'))}
@@ -227,24 +231,24 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
                   }}
                 >
                   <option value="" className="bg-panel-solid">
-                    Sin reintento
+                    {t('flows.fields.noRetry')}
                   </option>
                   {prevSteps.map((p, idx) => (
                     <option key={idx} value={String(idx + 1)} className="bg-panel-solid">
-                      {idx + 1}. {p.name || ROLE_LABEL[p.role as FlowRole] || p.role}
+                      {idx + 1}. {stepLabel(p)}
                     </option>
                   ))}
                 </Select>
               </Field>
               {step.onFail && (
-                <Field label="Máx. reintentos" error={err('onFail.max')}>
+                <Field label={t('flows.fields.maxRetries')} error={err('onFail.max')}>
                   <Select
                     value={String(step.onFail.max ?? 2)}
                     onChange={(e) => setStep(index, { onFail: { ...step.onFail, max: Number(e.target.value) } })}
                   >
                     {[1, 2, 3].map((n) => (
                       <option key={n} value={String(n)} className="bg-panel-solid">
-                        {n} {n === 1 ? 'reintento' : 'reintentos'}
+                        {t('flows.fields.retries', { n })}
                       </option>
                     ))}
                   </Select>
@@ -254,7 +258,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
           )}
         </>
       )}
-      {role && <p className={cx('text-[12px] leading-relaxed text-text-muted', compact ? '' : 'col-span-2')}>Rol: {ROLE_GUIDE[role]}</p>}
+      {role && <p className={cx('text-[12px] leading-relaxed text-text-muted', compact ? '' : 'col-span-2')}>{t('flows.fields.roleGuide', { guide: roleGuide(role) })}</p>}
     </div>
   );
 }
