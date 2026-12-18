@@ -131,3 +131,7 @@ Prevalecen sobre las secciones anteriores.
 6. **Ciudad desmontada:** con el plano abierto la ciudad 3D se desmonta (libera GPU) en lugar de pausarse.
 7. **Edificio que desaparece:** se muestra el estado vacío («aún no tiene plano») en lugar de volver solo a la ciudad.
 8. **Paleta:** «Plano: «edificio»» solo en el nivel raíz de la ciudad (dentro de un submódulo los edificios del store son submódulos).
+9. **Entregado de la última ejecución:** `task.delivered` sale de la última ejecución que registró rutas, así que una ejecución posterior en modo control muestra el plano entregado de la anterior.
+10. **«Fuera del plano»:** solo refleja la última ejecución; los archivos editados antes aparecen después como «ya editado».
+11. **Obras sin sala:** los archivos editados que no se dibujan como sala (tests ocultos, más allá del tope de 150, sin indexar) cuentan en «M obras» pero no llevan marca en una sala.
+12. **Cámara de la ciudad:** salir del plano vuelve a montar la ciudad, lo que reinicia el encuadre de la cámara (se conservan capa, selección y ámbito).

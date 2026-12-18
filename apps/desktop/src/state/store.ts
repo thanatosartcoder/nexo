@@ -194,6 +194,7 @@ interface HubState {
   openPlan: (module: string, opts?: { taskId?: string; viaDoor?: boolean }) => void;
   backPlan: () => void;
   closePlan: () => void;
+  clearPlanTask: () => void;
   /** Rule or prompt to select when opening its tab (⌘K, "Nueva regla"). */
   selectedLibraryId?: string;
   setContextTab: (tab: ContextTab, selectedId?: string) => void;
@@ -443,6 +444,12 @@ export const useHub = create<HubState>((set, get) => ({
     set({ planHistory: s.planHistory.slice(0, -1), planModule: prev, plan: undefined, planError: undefined });
     s.send({ c: 'codeGraph.plan', module: prev, ...(s.planTaskId ? { taskId: s.planTaskId } : {}) });
   },
+  clearPlanTask: () => {
+    const s = get();
+    if (!s.planModule) return;
+    set({ planTaskId: undefined });
+    s.send({ c: 'codeGraph.plan', module: s.planModule });
+  },
   closePlan: () => set({ mapView: 'city', plan: undefined, planModule: undefined, planTaskId: undefined, planError: undefined, planHistory: [] }),
   openMemory: (opts) =>
     set({
@@ -672,7 +679,12 @@ export const useHub = create<HubState>((set, get) => ({
         }
         break;
       case 'codeGraph.plan':
-        if (e.plan.module === get().planModule && e.plan.task?.id === get().planTaskId) set({ plan: e.plan, planError: undefined });
+        {
+          const s = get();
+          if (e.plan.module !== s.planModule) break;
+          if (e.plan.task?.id === s.planTaskId) set({ plan: e.plan, planError: undefined });
+          else if (s.planTaskId && !e.plan.task) set({ plan: e.plan, planError: undefined, planTaskId: undefined });
+        }
         break;
       case 'codeGraph.planError':
         if (e.module === get().planModule) set({ planError: e.error });

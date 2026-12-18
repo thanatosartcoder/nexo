@@ -29,7 +29,7 @@ const ContextScreen = lazy(() => import('./screens/ContextScreen').then((m) => (
 const QuotasScreen = lazy(() => import('./screens/QuotasScreen').then((m) => ({ default: m.QuotasScreen })));
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 
-class ScreenErrorBoundary extends Component<{ resetKey: string; children: ReactNode }, { error?: Error }> {
+class ScreenErrorBoundary extends Component<{ resetKey: string; onExit?: () => void; children: ReactNode }, { error?: Error }> {
   override state: { error?: Error } = {};
 
   static getDerivedStateFromError(error: Error) {
@@ -57,6 +57,11 @@ class ScreenErrorBoundary extends Component<{ resetKey: string; children: ReactN
               <Pill variant="cta" onClick={() => this.setState({ error: undefined })}>
                 Reintentar
               </Pill>
+              {this.props.onExit && (
+                <Pill onClick={this.props.onExit} className="ml-2">
+                  Volver a la ciudad
+                </Pill>
+              )}
             </div>
           </Glass>
         </div>
@@ -161,6 +166,8 @@ function TrayBridge() {
 
 export function App() {
   const section = useHub((s) => s.section);
+  const mapView = useHub((s) => s.mapView);
+  const closePlan = useHub((s) => s.closePlan);
   const connected = useHub((s) => s.connected);
   const taskOpen = useHub((s) => Boolean(s.openTaskId));
   const diffOpen = useHub((s) => Boolean(s.diffTaskId));
@@ -172,7 +179,7 @@ export function App() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
         <main className="flex min-h-0 flex-1 pb-5 pr-5">
-          <ScreenErrorBoundary resetKey={section}>
+          <ScreenErrorBoundary resetKey={`${section}:${mapView}`} onExit={section === 'map' && mapView === 'plan' ? closePlan : undefined}>
             <Suspense fallback={<p className="label-mono m-auto">Cargando vista…</p>}>
               {inTauri() && connected !== 'ws' ? (
                 <CoreGate />

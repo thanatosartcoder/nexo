@@ -13,6 +13,7 @@ import '@xyflow/react/dist/style.css';
 import { ArrowLeft, Construction, Copy, LogIn, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { layoutPlan, type PlanLayout } from '@hub/city/plan-layout';
 import type { BuildingPlan as Plan, PlanDoor, PlanRoom } from '@hub/shared';
+import { color, providerColor } from '@hub/ui';
 import { Glass, Pill, Toggle, cx } from '../components/primitives';
 import { useHub } from '../state/store';
 
@@ -22,6 +23,11 @@ type DoorData = { door: PlanDoor; side: string };
 type WingData = { label: string; w: number; h: number };
 
 const layoutCache = new Map<string, PlanLayout>();
+const CACHE_MAX = 20;
+function cacheLayout(key: string, l: PlanLayout) {
+  if (layoutCache.size >= CACHE_MAX) layoutCache.delete(layoutCache.keys().next().value as string);
+  layoutCache.set(key, l);
+}
 const STRIPES = 'repeating-linear-gradient(45deg, rgba(255,255,255,.07) 0 6px, transparent 6px 12px)';
 const CENTER = { left: '50%', top: '50%', opacity: 0 } as const;
 
@@ -99,6 +105,8 @@ export function BuildingPlan() {
   const openPlan = useHub((s) => s.openPlan);
   const backPlan = useHub((s) => s.backPlan);
   const closePlan = useHub((s) => s.closePlan);
+  const clearPlanTask = useHub((s) => s.clearPlanTask);
+  const building = useHub((s) => s.buildings.find((b) => b.module === s.planModule));
   const [showTests, setShowTests] = useState(false);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
@@ -109,15 +117,16 @@ export function BuildingPlan() {
     setSelected(undefined);
     setCreated(false);
   }, [planModule]);
+  useEffect(() => setCreated(false), [selected]);
 
   const rooms = useMemo(() => (plan ? plan.rooms.filter((r) => showTests || !r.isTest) : []), [plan, showTests]);
   const layout = useMemo(() => {
     if (!plan) return undefined;
-    const key = `${plan.module}|${plan.indexedAt ?? ''}|${showTests}|${plan.rooms.length}`;
+    const key = `${plan.module}|${plan.indexedAt ?? ''}|${showTests}|${plan.rooms.length}|${plan.doors.map((d) => d.module).join(',')}`;
     const hit = layoutCache.get(key);
     if (hit) return hit;
     const l = layoutPlan({ rooms, corridors: plan.corridors, doors: plan.doors });
-    layoutCache.set(key, l);
+    cacheLayout(key, l);
     return l;
   }, [plan, rooms, showTests]);
 
@@ -125,13 +134,15 @@ export function BuildingPlan() {
     const out = new Set<string>();
     const inn = new Set<string>();
     if (plan && selected) {
+      const shown = new Set(rooms.map((r) => r.path));
       for (const c of plan.corridors) {
+        if (!shown.has(c.from) || !shown.has(c.to)) continue;
         if (c.from === selected) out.add(c.to);
         if (c.to === selected) inn.add(c.from);
       }
     }
     return { out, inn };
-  }, [plan, selected]);
+  }, [plan, rooms, selected]);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -243,9 +254,24 @@ export function BuildingPlan() {
     if (planModule) send({ c: 'codeGraph.plan', module: planModule, ...(taskId ? { taskId } : {}) });
   };
 
+  const navHeader = (
+    <Glass className="absolute left-5 top-5 z-20 flex items-center gap-2 p-2">
+      {history.length > 0 && (
+        <button type="button" aria-label="Volver" onClick={backPlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
+          <ArrowLeft size={14} />
+        </button>
+      )}
+      <span className="px-1 text-[12px] text-text-muted">{planModule}</span>
+      <button type="button" aria-label="Volver a la ciudad" title="Volver a la ciudad" onClick={closePlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
+        <X size={14} />
+      </button>
+    </Glass>
+  );
+
   if (planError) {
     return (
-      <div className="grid h-full place-items-center text-center text-[13px] text-text-muted">
+      <div className="relative grid h-full place-items-center text-center text-[13px] text-text-muted">
+        {navHeader}
         <div className="flex flex-col items-center gap-3">
           <p>No se pudo dibujar el plano.</p>
           <Pill onClick={refetch}>
@@ -256,11 +282,17 @@ export function BuildingPlan() {
     );
   }
   if (!plan || !layout) {
-    return <div className="grid h-full place-items-center text-[13px] text-text-muted">Dibujando el plano…</div>;
+    return (
+      <div className="relative grid h-full place-items-center text-[13px] text-text-muted">
+        {navHeader}
+        Dibujando el plano…
+      </div>
+    );
   }
   if (!plan.rooms.length) {
     return (
-      <div className="grid h-full place-items-center text-center text-[13px] text-text-muted">
+      <div className="relative grid h-full place-items-center text-center text-[13px] text-text-muted">
+        {navHeader}
         <div className="flex flex-col items-center gap-3">
           <p>{indexState === 'indexing' ? 'Dibujando el plano…' : `Este edificio aún no tiene plano.`}</p>
           {indexState !== 'indexing' && (
@@ -274,6 +306,10 @@ export function BuildingPlan() {
   }
 
   const task = plan.task;
+  const roomPaths = new Set(plan.rooms.map((r) => r.path));
+  const deliveredHere = task?.delivered ? task.delivered.filter((p) => roomPaths.has(p)).length : 0;
+  const provider = building?.activeAgents[0]?.provider;
+  const buildingColor = provider ? providerColor[provider] : color.clayTop;
   return (
     <div className="relative h-full w-full">
       <ReactFlow
@@ -303,7 +339,9 @@ export function BuildingPlan() {
           )}
           <div className="min-w-0 flex-1">
             <p className="label-mono">Plano</p>
-            <h3 className="truncate text-[15px] text-blueprint">{plan.module}</h3>
+            <h3 className="truncate text-[15px] text-blueprint" style={{ borderLeft: `3px solid ${buildingColor}`, paddingLeft: 6 }}>
+              {plan.module}
+            </h3>
           </div>
           <button type="button" aria-label="Volver a la ciudad" onClick={closePlan} className="grid h-7 w-7 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
             <X size={14} />
@@ -335,9 +373,9 @@ export function BuildingPlan() {
         <div className="absolute left-1/2 top-5 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-cta bg-panel-solid px-3.5 py-1.5 text-[12px] text-text">
           <span className="max-w-[240px] truncate">Tarea: «{task.title}»</span>
           <span className="text-text-muted">
-            · {task.delivered ? `${task.delivered.length} archivos en el plano` : 'sin datos del plano entregado'} · {task.edited.length} obras
+            · {task.delivered ? `${deliveredHere} archivos en el plano` : 'sin datos del plano entregado'} · {task.edited.length} obras
           </span>
-          <button type="button" aria-label="Quitar resaltado de la tarea" onClick={() => openPlan(plan.module)} className="rounded-full p-0.5 text-text-muted hover:bg-glass-hover hover:text-text">
+          <button type="button" aria-label="Quitar resaltado de la tarea" onClick={clearPlanTask} className="rounded-full p-0.5 text-text-muted hover:bg-glass-hover hover:text-text">
             <X size={13} />
           </button>
         </div>

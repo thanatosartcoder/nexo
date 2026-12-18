@@ -55,11 +55,10 @@ describe('Building plan', () => {
     const b = orch.snapshot().buildings;
     const me = b.find((x) => x.module === 'pagos')!.position;
     const other = b.find((x) => x.module === 'reportes')!.position;
-    if (me.x !== other.x || me.y !== other.y) {
-      expect(Math.sign(door.dx)).toBe(Math.sign(other.x - me.x));
-      expect(Math.sign(door.dy)).toBe(Math.sign(other.y - me.y));
-      expect(Math.hypot(door.dx, door.dy)).toBeCloseTo(1, 5);
-    }
+    expect(me).not.toEqual(other);
+    expect(Math.sign(door.dx)).toBe(Math.sign(other.x - me.x));
+    expect(Math.sign(door.dy)).toBe(Math.sign(other.y - me.y));
+    expect(Math.hypot(door.dx, door.dy)).toBeCloseTo(1, 5);
     expect(p.task).toBeUndefined();
   });
 
