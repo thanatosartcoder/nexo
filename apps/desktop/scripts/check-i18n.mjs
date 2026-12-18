@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// Finds user-facing text that bypasses t() (spec Fase 18 §6). Heuristic by design: no parser.
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRC = fileURLToPath(new URL('../src', import.meta.url));
+
+/** Files already migrated: any finding here fails the check. Later batches append to this list. */
+export const MIGRATED = [];
+
+const ACCENT = /(['"`])(?:(?!\1).)*[áéíóúñÁÉÍÓÚÑ¿¡«»](?:(?!\1).)*\1/;
+const INLINE_TEXT = />\s*([^<>{}]*[A-Za-zÀ-ÿ]{2,}[^<>{}]*)\s*</;
+const LONE_TEXT = /^\s*[A-Za-zÀ-ÿ¿¡][^;{}()=<>]*$/;
+const ATTR = /\b(?:title|placeholder|aria-label|label|hint|alt)=(?:"([^"]*[A-Za-zÀ-ÿ]{2,}[^"]*)"|\{'([^']*[A-Za-zÀ-ÿ]{2,}[^']*)'\})/;
+const COMMENT = /^\s*(\/\/|\/\*|\*)/;
+const CODE_WORDS = /^\s*(return|const|let|if|else|import|export|case|default|break|type|interface)\b/;
+
+export function scan(source, isTsx) {
+  const hits = [];
+  const lines = source.split('\n');
+  lines.forEach((raw, i) => {
+    if (raw.includes('i18n-ignore') || lines[i - 1]?.includes('i18n-ignore') || COMMENT.test(raw)) return;
+    const line = raw.replace(/\/\/.*$/, '');
+    if (ACCENT.test(line)) return void hits.push({ line: i + 1, rule: 'accent', text: line.trim() });
+    if (!isTsx) return;
+    const inline = INLINE_TEXT.exec(line);
+    if (inline && !/[&|?:]/.test(inline[1])) return void hits.push({ line: i + 1, rule: 'jsx-text', text: inline[1].trim() });
+    if (ATTR.test(line)) return void hits.push({ line: i + 1, rule: 'attr', text: line.trim() });
+    if (LONE_TEXT.test(line) && !CODE_WORDS.test(line) && /[A-Za-zÀ-ÿ]{2,}\s+[A-Za-zÀ-ÿ]/.test(line))
+      hits.push({ line: i + 1, rule: 'jsx-text', text: line.trim() });
+  });
+  return hits;
+}
+
+function* files(dir) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) {
+      if (name !== 'i18n') yield* files(p);
+    } else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) yield p;
+  }
+}
+
+function main() {
+  const strict = process.argv.includes('--strict');
+  let total = 0;
+  let failed = false;
+  for (const file of files(SRC)) {
+    const rel = relative(SRC, file);
+    const hits = scan(readFileSync(file, 'utf8'), file.endsWith('.tsx'));
+    if (!hits.length) continue;
+    total += hits.length;
+    const migrated = MIGRATED.includes(rel);
+    if (migrated || strict) failed = true;
+    console.log(`${migrated ? '✗' : '·'} ${rel}: ${hits.length}`);
+    if (migrated) for (const h of hits) console.log(`    ${h.line} [${h.rule}] ${h.text}`);
+  }
+  console.log(`check:i18n — ${total} untranslated text(s)${failed ? ' — FAILED' : ''}`);
+  process.exit(failed ? 1 : 0);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
