@@ -1,3 +1,5 @@
+import type { Msg } from './messages';
+
 export type Provider = 'claude' | 'gemini' | 'opencode';
 
 export type Role =
@@ -224,6 +226,8 @@ export interface WorkflowStepView {
   role: Role;
   /** Display name (step name or role label). */
   label?: string;
+  /** The step's own name, when the flow gives it one; otherwise the UI names it by `role`. */
+  name?: string;
   model?: ModelRef;
   fallback?: ModelRef;
   /** Approval step message shown to the user. */
@@ -258,8 +262,10 @@ export interface WorkflowView {
   step?: number;
   tokens?: number;
   budget?: number;
-  /** Why it stopped (budget, failure, user). */
+  /** Why it stopped (budget, failure, user). English for coded notes; old rows keep their stored text. */
   note?: string;
+  /** Coded note (Fase 18): the desktop renders it with describeMsg; absent on rows written before it. */
+  noteMsg?: Msg;
   startedAt?: string;
 }
 
@@ -270,7 +276,9 @@ export interface FlowEntry {
   description?: string;
   yaml: string;
   source: 'template' | 'saved';
+  /** Trigger summary in English; `triggerMsg` carries the code for the UI. */
   trigger: string;
+  triggerMsg?: Msg;
   steps: number;
   /** Estimated tokens for a level-3 task. */
   estimate: number;

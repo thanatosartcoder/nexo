@@ -370,7 +370,7 @@ describe('Adding a step from the canvas (live)', () => {
     expect(readFileSync(join(repoPath, '.hub', 'flujos', 'uno.yaml'), 'utf8')).not.toMatch(/tester/);
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: id, step: { role: 'nope', model: 'x' } });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/Paso no válido/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'flow.issue.unknownRole' } });
     orch.close();
   });
 });
@@ -388,7 +388,11 @@ describe('Waiting for quota and the automatic budget (ADR-0017)', () => {
 
     const auto = orch.createTask('Exportar reportes a CSV');
     await orch.workflows.apply(auto.id, 'uno', { auto: true });
-    expect(wf(orch, auto.id)).toMatchObject({ status: 'paused', note: expect.stringMatching(/^Esperando cuota: Gemini 4 Hydrogen llegó al presupuesto semanal para trabajo automático \(50 %\); sigue sola/) });
+    expect(wf(orch, auto.id)).toMatchObject({
+      status: 'paused',
+      note: expect.stringMatching(/^Waiting for quota: Gemini 4 Hydrogen .+; resumes on its own (at|tomorrow at|in \d+ days at) \d\d:\d\d\.$/),
+      noteMsg: { code: 'flow.waitingQuota', params: { model: 'Gemini 4 Hydrogen', time: expect.stringMatching(/^\d\d:\d\d$/) } },
+    });
 
     const manual = orch.createTask('Crear el módulo de facturas');
     await orch.workflows.apply(manual.id, 'uno');
@@ -436,7 +440,7 @@ describe('Removing a pending step from the canvas (live)', () => {
     await orch.handle({ c: 'workflow.removeStep', workflowRunId: id, index: 1 });
     expect(wf(orch, t.id).steps.map((s) => s.role)).toEqual(['implementer', 'docs']);
     await orch.handle({ c: 'workflow.removeStep', workflowRunId: id, index: 0 });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/aún no empezaron/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'flow.onlyPendingSteps' } });
     await orch.idle();
     orch.close();
   });

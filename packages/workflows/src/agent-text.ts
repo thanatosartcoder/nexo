@@ -49,3 +49,19 @@ export const STEP_PROMPT_EN = {
   next: (label: string) => `Next comes ${label}: before finishing, call write_handoff so it can continue without losing context.`,
   last: 'This is the last step: before finishing, call write_handoff with the final summary.',
 };
+
+export type ReplyLanguage = 'es' | 'en';
+const LANGUAGE_NAME: Record<ReplyLanguage, string> = { es: 'Spanish', en: 'English' };
+
+/** Flow generator (SPEC §9.2, path 1). The name and step instructions are person-visible: `replyLanguage`. */
+export const GENERATE_PROMPT_EN = {
+  intro: 'Design a workflow of coding agents for Nexo from the user description.',
+  steps: 'Each step is run by an agent in the same worktree and hands its context to the next one.',
+  roles:
+    'Roles: planner (plan by file, no code), investigator (finds the cause), implementer (writes the code), reviewer (reviews the diff), tester (tests), docs (documentation), custom (needs instructions).',
+  models: (list: string) => `Available models (use only these ids): ${list}.`,
+  rules: (lang: ReplyLanguage) =>
+    `Rules: cheap steps (simple tests, docs) use light models; planning and reviewing, strong models. Make the reviewer a different provider from the implementer. Put a fallback from another provider on every step. Manual trigger unless the description asks for something else (schedule uses a 5-field cron and task = title of the task it creates). Short name in ${LANGUAGE_NAME[lang]}. Brief instructions, in ${LANGUAGE_NAME[lang]}.`,
+  example: 'Example of a valid flow:',
+  description: (text: string) => `User description: ${text}`,
+};

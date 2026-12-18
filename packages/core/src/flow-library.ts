@@ -1,18 +1,20 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import { Cron } from 'croner';
-import type { FlowEntry } from '@hub/shared';
+import { HubError, msg, type FlowEntry } from '@hub/shared';
 import {
-  EXCLUSIVE_TEMPLATES,
-  TEMPLATES,
   estimateFlow,
+  exclusiveTemplates,
   flowToYaml,
+  issueLine,
   nextScheduled,
   parseFlowYaml,
   slugify,
-  triggerLabel,
+  templates,
+  triggerMsg,
   validateFlow,
   type Flow,
+  type FlowIssue,
 } from '@hub/workflows';
 
 export interface LoadedFlow {
@@ -39,6 +41,8 @@ export class FlowLibrary {
       knownModels: () => ReadonlySet<string>;
       /** Exclusive templates are listed while their cosmetic is equipped (Arquitecto). */
       exclusive?: () => boolean;
+      /** UI language: built-in templates are listed (and saved) in it (Fase 18 §4.3). Spanish by default. */
+      locale?: () => 'es' | 'en';
       onChange: () => void;
       /** A schedule trigger fired. */
       onSchedule: (entry: LoadedFlow) => void;
@@ -82,7 +86,7 @@ export class FlowLibrary {
           slug,
           r.ok
             ? { flow: r.flow, yaml }
-            : { yaml, error: r.issues.map((i) => `${i.line ? `línea ${i.line} · ` : ''}${i.path}: ${i.message}`).join('\n') },
+            : { yaml, error: issueList(r.issues) },
         );
       }
     }
@@ -109,7 +113,7 @@ export class FlowLibrary {
   get(slug: string): LoadedFlow | undefined {
     const s = this.saved.get(slug);
     if (s?.flow) return { slug, flow: s.flow, source: 'saved' };
-    if (s?.error) throw new Error(`El flujo ${slug}.yaml tiene errores:\n${s.error}`);
+    if (s?.error) throw new HubError(msg('flow.fileHasErrors', { slug, errors: s.error }));
     const t = this.templates()[slug];
     if (!t) return undefined;
     const r = validateFlow(t);
@@ -117,7 +121,8 @@ export class FlowLibrary {
   }
 
   private templates(): Record<string, Record<string, unknown>> {
-    return this.opts.exclusive?.() ? { ...TEMPLATES, ...EXCLUSIVE_TEMPLATES } : TEMPLATES;
+    const locale = this.opts.locale?.() ?? 'es';
+    return this.opts.exclusive?.() ? { ...templates(locale), ...exclusiveTemplates(locale) } : templates(locale);
   }
 
   entries(): FlowEntry[] {
@@ -133,7 +138,7 @@ export class FlowLibrary {
         ...base,
         name: s.flow.name,
         description: s.flow.description,
-        trigger: triggerLabel(s.flow.trigger),
+        ...triggerFields(s.flow),
         steps: s.flow.steps.length,
         estimate: estimateFlow(s.flow).total,
         ...(next ? { nextRun: next.toISOString() } : {}),
@@ -149,7 +154,7 @@ export class FlowLibrary {
         source: 'template',
         name: r.flow.name,
         description: r.flow.description,
-        trigger: triggerLabel(r.flow.trigger),
+        ...triggerFields(r.flow),
         steps: r.flow.steps.length,
         estimate: estimateFlow(r.flow).total,
       });
@@ -161,10 +166,10 @@ export class FlowLibrary {
   save(yaml: string, previousSlug?: string): { slug: string; warnings: string[] } {
     const r = parseFlowYaml(yaml, this.opts.knownModels());
     if (!r.ok) {
-      throw new Error(`El flujo no es válido:\n${r.issues.map((i) => `${i.line ? `línea ${i.line} · ` : ''}${i.path}: ${i.message}`).join('\n')}`);
+      throw new HubError(msg('flow.invalid', { errors: issueList(r.issues) }));
     }
     const slug = slugify(r.flow.name);
-    if (slug !== previousSlug && this.saved.has(slug)) throw new Error(`Ya existe un flujo llamado «${r.flow.name}».`);
+    if (slug !== previousSlug && this.saved.has(slug)) throw new HubError(msg('flow.nameTaken', { name: r.flow.name }));
     mkdirSync(this.dir, { recursive: true });
     // Keep the user's formatting and comments: write their text, not a re-serialization.
     const tmp = join(this.dir, `.${slug}.yaml.tmp`);
@@ -182,4 +187,14 @@ export class FlowLibrary {
     }
     this.reload();
   }
+}
+
+/** English, one issue per line (`line N · path: message`); the issues' own codes travel with the YAML check in the UI. */
+function issueList(issues: FlowIssue[]): string {
+  return issues.map(issueLine).join('\n');
+}
+
+function triggerFields(flow: Flow): Pick<FlowEntry, 'trigger' | 'triggerMsg'> {
+  const m = triggerMsg(flow.trigger);
+  return { trigger: m.message, triggerMsg: m };
 }

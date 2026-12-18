@@ -12,7 +12,7 @@ import { StatusBadge } from './TaskCard';
 import { Terminal } from './Terminal';
 import { WorktreeTerminal } from './WorktreeTerminal';
 import { quotaBlock, whenShort } from '../state/quotaBlock';
-import { useT } from '../i18n';
+import { describeMsg, useT } from '../i18n';
 
 type Translate = ReturnType<typeof useT>;
 
@@ -122,7 +122,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
             />
           ))}
         </ol>
-        {wf.note && <p className="mt-2 text-[12px] text-warning">{wf.note}</p>}
+        {wf.note && <p className="mt-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
         {wf.status === 'waiting_approval' && wf.id ? (
           <div className="mt-2.5 flex flex-col gap-2">
             <input

@@ -269,6 +269,7 @@ export class Orchestrator {
     this.library = new FlowLibrary(cfg.repoPath, {
       knownModels: () => new Set(this.catalog.keys()),
       exclusive: () => this.game.isEquipped('exclusive_template'),
+      locale: () => this.locale(),
       onChange: () => {
         this.emit({ t: 'flows.updated', flows: this.library.entries() });
         this.game.check();
@@ -298,6 +299,7 @@ export class Orchestrator {
       createTask: (title, description, opts) => this.createTask(title, description, undefined, opts),
       startArena: (taskId, models, opts) => this.arenas.start(taskId, models, opts),
       resolveStepPrompt: (taskId, step) => this.resolveStepPrompt(taskId, step),
+      locale: () => this.locale(),
     });
     this.arenas = new Arenas({
       db: cfg.db,
@@ -595,6 +597,8 @@ export class Orchestrator {
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
           this.emitSettings();
+          // Built-in templates are listed in the UI language (Fase 18 §4.3).
+          if (cmd.patch.locale !== undefined) this.emit({ t: 'flows.updated', flows: this.library.entries() });
           break;
         case 'price.update':
           this.repo.setPrice(cmd.price);
@@ -1263,7 +1267,7 @@ export class Orchestrator {
     if (!entry) return;
     const taskId = entry.run.taskId;
     if (entry.run.arenaId) return this.cancelRun(runId);
-    if (this.workflows.stepContext(taskId)) return this.workflows.pause(taskId, 'Detenido por el usuario.');
+    if (this.workflows.stepContext(taskId)) return this.workflows.pause(taskId, msg('flow.stoppedByUser'));
     await this.cancelRun(runId);
     if (!this.runningFor(taskId)) {
       this.repo.updateTask(taskId, { status: 'todo' });

@@ -1,5 +1,5 @@
 import { now, type GlobalDb, type HubDb } from '@hub/db';
-import type { ModelPrice, ModelRef, QuotaWindow, ReviewDraft, Role, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import type { ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
 
 type Row = Record<string, any>;
 
@@ -278,14 +278,28 @@ export class CoreRepo {
 
   updateWorkflowRun(
     id: string,
-    patch: { step?: number; status?: string; boost?: number; note?: string | null; ended?: boolean; waitUntil?: string | null; attempts?: Record<string, number> },
+    patch: {
+      step?: number;
+      status?: string;
+      boost?: number;
+      /** Internal marker (e.g. 'approval') or legacy text; clears any coded note. Prefer `noteMsg`. */
+      note?: string | null;
+      /** Coded note: stored as JSON in note_msg, its English text in note. */
+      noteMsg?: Msg | null;
+      ended?: boolean;
+      waitUntil?: string | null;
+      attempts?: Record<string, number>;
+    },
   ): void {
     const sets: string[] = [];
     const vals: (string | number | null)[] = [];
     if (patch.step !== undefined) (sets.push('step = ?'), vals.push(patch.step));
     if (patch.status) (sets.push('status = ?'), vals.push(patch.status));
     if (patch.boost !== undefined) (sets.push('boost = ?'), vals.push(patch.boost));
-    if (patch.note !== undefined) (sets.push('note = ?'), vals.push(patch.note));
+    if (patch.noteMsg !== undefined) {
+      sets.push('note = ?', 'note_msg = ?');
+      vals.push(patch.noteMsg?.message ?? null, patch.noteMsg ? JSON.stringify(patch.noteMsg) : null);
+    } else if (patch.note !== undefined) (sets.push('note = ?', 'note_msg = ?'), vals.push(patch.note, null));
     if (patch.ended) (sets.push('ended_at = ?'), vals.push(now()));
     if (patch.waitUntil !== undefined) (sets.push('wait_until = ?'), vals.push(patch.waitUntil));
     if (patch.attempts !== undefined) (sets.push('attempts = ?'), vals.push(JSON.stringify(patch.attempts)));

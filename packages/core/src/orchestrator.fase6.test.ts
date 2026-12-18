@@ -75,7 +75,7 @@ describe('Orchestrator (Fase 6) · live step limits and model validation', () =>
     const runId = wf(orch, t.id).id!;
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: runId, step: { role: 'tester', model: 'gemini-4-hydrogen' } });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: 'Un flujo admite como máximo 12 pasos.' });
+    expect(events.at(-1)).toMatchObject({ t: 'error', message: 'A flow allows at most 12 steps.', msg: { code: 'flow.maxSteps' } });
     expect(wf(orch, t.id).steps).toHaveLength(12);
 
     await orch.handle({ c: 'workflow.cancel', taskId: t.id });
@@ -95,7 +95,7 @@ describe('Orchestrator (Fase 6) · live step limits and model validation', () =>
     const runId = wf(orch, t.id).id!;
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: runId, step: { role: 'tester', model: 'modelo-desconocido' } });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/^Paso no válido/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', message: 'Invalid step: unknown model “modelo-desconocido”.', msg: { code: 'flow.unknownModel' } });
     expect(wf(orch, t.id).steps).toHaveLength(1);
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: runId, step: { role: 'tester', model: 'claude-haiku-5-5' } });
@@ -244,7 +244,8 @@ steps:
     expect(wf(orch, t.id)).toMatchObject({
       status: 'paused',
       step: 1,
-      note: 'Tester falló 2 veces: revisa.',
+      note: 'Tester failed 2 times: review it.',
+      noteMsg: { code: 'flow.failedTimes', params: { step: 'Tester', stepRole: 'tester', times: 2 } },
     });
     // 1 initial + 2 retries = 3 implementer runs and 3 tester runs.
     const runs = orch.snapshot().runs.filter((r) => r.taskId === t.id);
@@ -301,7 +302,8 @@ steps:
     expect(wf(orch, t.id)).toMatchObject({
       status: 'paused',
       step: 1,
-      note: expect.stringMatching(/Los pasos en paralelo chocan en src\/compartido\.ts/),
+      note: expect.stringMatching(/The parallel steps clash in src\/compartido\.ts/),
+      noteMsg: { code: 'flow.parallelConflict', params: { files: expect.stringMatching(/src\/compartido\.ts/) } },
     });
     orch.close();
   });

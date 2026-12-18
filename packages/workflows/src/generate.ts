@@ -1,5 +1,6 @@
 import { ROLES } from './schema';
-import { TEMPLATES } from './templates';
+import { templates } from './templates';
+import { GENERATE_PROMPT_EN, type ReplyLanguage } from './agent-text';
 import { flowToYaml } from './parse';
 
 /** JSON schema for the cheap model's structured output; zod validates the result afterwards. */
@@ -40,18 +41,19 @@ export const GENERATE_SCHEMA = {
   required: ['name', 'steps'],
 } as const;
 
-export function generatePrompt(description: string, models: { id: string; label: string }[]): string {
+/** `replyLanguage` is the UI language: the flow name and step instructions are text the person reads. */
+export function generatePrompt(description: string, models: { id: string; label: string }[], replyLanguage: ReplyLanguage = 'es'): string {
   return [
-    'Diseña un flujo de trabajo de agentes de programación para Hub IA a partir de la descripción del usuario.',
-    'Cada paso lo ejecuta un agente en el mismo worktree y le pasa el contexto al siguiente.',
-    `Roles: planner (plan por archivos, sin código), investigator (encuentra la causa), implementer (escribe el código), reviewer (revisa el diff), tester (tests), docs (documentación), custom (necesita instructions).`,
-    `Modelos disponibles (usa solo estos ids): ${models.map((m) => `${m.id} (${m.label})`).join(', ')}.`,
-    'Reglas: los pasos baratos (tests simples, docs) usan modelos ligeros; planificar y revisar, modelos fuertes. Haz que el reviewer sea de otro proveedor que el implementer. Pon un fallback de otro proveedor en cada paso. Trigger manual salvo que la descripción pida otra cosa (schedule usa cron de 5 campos y task = título de la tarea que crea). Nombre corto en español. Instrucciones breves, en español.',
+    GENERATE_PROMPT_EN.intro,
+    GENERATE_PROMPT_EN.steps,
+    GENERATE_PROMPT_EN.roles,
+    GENERATE_PROMPT_EN.models(models.map((m) => `${m.id} (${m.label})`).join(', ')),
+    GENERATE_PROMPT_EN.rules(replyLanguage),
     '',
-    'Ejemplo de flujo válido:',
-    flowToYaml(TEMPLATES['feature-completa']!),
+    GENERATE_PROMPT_EN.example,
+    flowToYaml(templates(replyLanguage)['feature-completa']!),
     '',
-    `Descripción del usuario: ${description}`,
+    GENERATE_PROMPT_EN.description(description),
   ].join('\n');
 }
 

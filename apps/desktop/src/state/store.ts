@@ -909,7 +909,7 @@ export const useHub = create<HubState>((set, get) => ({
         const w = e.workflow;
         const prev = get().workflows.find((x) => x.id === w.id);
         if (w.status === 'waiting_approval' && prev?.status !== 'waiting_approval') {
-          notifySystem('approvalPending', t('toasts.approvalPendingTitle'), w.note || t('toasts.approvalPendingBody', { name: w.name }), {
+          notifySystem('approvalPending', t('toasts.approvalPendingTitle'), describeMsg(w.noteMsg, w.note || t('toasts.approvalPendingBody', { name: w.name })), {
             action: { type: 'task', taskId: w.taskId },
           });
         }
@@ -931,7 +931,7 @@ export const useHub = create<HubState>((set, get) => ({
           if (q.usedPct >= 100 && (!prev || prev.usedPct < 100)) {
             notifySystem('quotaExhausted', t('toasts.quotaExhaustedTitle'), t('toasts.quotaExhaustedBody', { name, window: q.window }), { action: { type: 'quotas' } });
           } else if (prev && prev.usedPct >= 95 && q.usedPct < 90) {
-            const waiting = get().tasks.some((t) => t.queuedAt) || get().workflows.some((w) => w.status === 'paused' && w.note?.startsWith('Esperando cuota'));
+            const waiting = get().tasks.some((t) => t.queuedAt) || get().workflows.some((w) => w.status === 'paused' && w.noteMsg?.code === 'flow.waitingQuota');
             if (waiting) {
               notifySystem('quotaRecovered', t('toasts.quotaRecoveredTitle'), t('toasts.quotaRecoveredBody', { name }), {
                 action: { type: 'quotas' },

@@ -1,8 +1,12 @@
+import { msg, type Msg } from '@hub/shared';
 import { Cron } from 'croner';
 import { agentStepLabel, ROLE_GUIDE_EN, STEP_PROMPT_EN } from './agent-text';
 import { ROLE_LABEL, isParallelStep, type Flow, type FlowRole, type FlowStep, type FlowStepItem, type FlowTrigger } from './schema';
 
-/** What each role does; prepended to the step's own instructions. */
+/**
+ * Spanish role descriptions the desktop still shows (CanvasScreen, StepFields) until Task 6 moves them to
+ * `roles.<id>`. Agents get ROLE_GUIDE_EN.
+ */
 export const ROLE_GUIDE: Record<FlowRole, string> = {
   planner:
     'Eres el planner. No escribas código de producción. Lee el contexto del proyecto y entrega un plan concreto por archivos: qué cambia, en qué orden y cómo se verifica. Guarda las decisiones importantes con save_decision.',
@@ -49,6 +53,7 @@ export function estimateFlow(flow: Pick<Flow, 'steps'>, level = 3): { steps: num
   return { steps, total: steps.reduce((a, b) => a + b, 0) };
 }
 
+/** Step label for the desktop's view rows (Spanish role label): kept until Task 6 renders `name ?? roles.<id>`. */
 export function stepLabel(step: Pick<FlowStep, 'role' | 'name'> | FlowStepItem): string {
   if (isParallelStep(step)) return step.name ?? step.parallel.map((s) => stepLabel(s)).join(' + ');
   return step.name ?? ROLE_LABEL[step.role];
@@ -83,20 +88,25 @@ export function budgetLevel(used: number, limit?: number): BudgetLevel {
   return 'ok';
 }
 
-export function triggerLabel(t: FlowTrigger): string {
+/** Trigger summary for the UI as a coded message (Fase 18): the desktop translates it, `message` is English. */
+export function triggerMsg(t: FlowTrigger): Msg {
   switch (t.type) {
     case 'manual':
-      return 'Manual';
+      return msg('flow.trigger.manual');
     case 'task_level_gte':
-      return `Tareas de nivel ${t.level}+`;
+      return msg('flow.trigger.level', { level: t.level });
     case 'schedule':
-      return `Programado · ${t.cron}`;
+      return msg('flow.trigger.schedule', { cron: t.cron });
     case 'pull_request':
-      return `Pull request${t.base ? ` hacia ${t.base}` : ''}`;
+      return t.base ? msg('flow.trigger.pullRequestBase', { base: t.base }) : msg('flow.trigger.pullRequest');
     case 'commit':
-      return `Commit${t.branch ? ` en ${t.branch}` : ''}`;
+      return t.branch ? msg('flow.trigger.commitBranch', { branch: t.branch }) : msg('flow.trigger.commit');
     case 'ci_failed':
-      return `CI falló${t.workflow ? ` · ${t.workflow}` : t.branch ? ` en ${t.branch}` : ''}`;
+      return t.workflow
+        ? msg('flow.trigger.ciFailedWorkflow', { workflow: t.workflow })
+        : t.branch
+          ? msg('flow.trigger.ciFailedBranch', { branch: t.branch })
+          : msg('flow.trigger.ciFailed');
   }
 }
 

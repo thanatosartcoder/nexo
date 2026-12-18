@@ -1,7 +1,7 @@
 import { newId } from '@hub/db';
 import { AGENT } from './agent-text';
 import type { Handoff } from '@hub/context-hub';
-import type { HubEvent, ModelRef, Run, WorkflowStepView, WorkflowView } from '@hub/shared';
+import { HubError, errorEvent, msg, noticeEvent, toErrorMsg, type HubEvent, type ModelRef, type Msg, type MsgParams, type Run, type WorkflowStepView, type WorkflowView } from '@hub/shared';
 import {
   GENERATE_SCHEMA,
   StepSchema,
@@ -17,8 +17,10 @@ import {
   agentStepLabel,
   stepSystemPrompt,
   validateFlow,
+  zodIssueMsg,
   type Flow,
   type FlowStep,
+  type FlowStepItem,
   type ParallelFlowStep,
 } from '@hub/workflows';
 import type { FlowLibrary, LoadedFlow } from './flow-library';
@@ -65,6 +67,8 @@ export interface EngineHost {
   startArena(taskId: string, models: string[], opts: { prompt: string; step: StepContext; workflowRunId: string; stepIndex: number }): Promise<unknown>;
   /** Renders step.prompt from the library; missingSlug when no scope has it (Plan 5, Fase 16). */
   resolveStepPrompt?(taskId: string, step: FlowStep): Promise<{ text?: string; missingSlug?: string }>;
+  /** UI language (Fase 18 §4.4): generated flows and task descriptions Nexo writes use it. */
+  locale?(): 'es' | 'en';
 }
 
 type Outcome = { ok: boolean; cancelled: boolean; quotaExhausted: boolean; error?: string; reportedFailure?: boolean };
@@ -82,6 +86,36 @@ function parseAttempts(raw: unknown): Record<string, number> {
 }
 
 const BOOST_STEP = 0.5;
+
+/** Agent-facing stand-in when a run failed without saying why. */
+const NO_DETAIL = 'no detail';
+
+/** Description of the task a scheduled flow creates: task data, written in the UI language. */
+const SCHEDULED_TASK_DESCRIPTION: Record<'es' | 'en', (flow: string) => string> = {
+  es: (flow) => `Creada por el flujo programado «${flow}».`,
+  en: (flow) => `Created by the scheduled flow “${flow}”.`,
+};
+
+/**
+ * A step as message params: its English label (person's name or role name) and, when the step has no
+ * name of its own, its role id under `<key>Role` so the UI can name the role in its language.
+ */
+function stepParams(step: FlowStepItem, key = 'step'): MsgParams {
+  const p: MsgParams = { [key]: agentStepLabel(step) };
+  if (!isParallelStep(step) && !step.name) p[`${key}Role`] = step.role;
+  return p;
+}
+
+/** Coded note stored with a flow run; undefined for rows written before Fase 18. */
+function noteMsgOf(row: Record<string, any>): Msg | undefined {
+  if (typeof row.note_msg !== 'string' || !row.note_msg) return undefined;
+  try {
+    const m = JSON.parse(row.note_msg) as Msg;
+    return m && typeof m.code === 'string' && typeof m.message === 'string' ? m : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Runs flows step by step on a task (SPEC §9): each step is one agent run in the
@@ -178,6 +212,7 @@ export class WorkflowEngine {
           return {
             role: sub.role,
             label: stepLabel(sub),
+            ...(sub.name ? { name: sub.name } : {}),
             ...(bModelId ? { model: this.h.modelRef(bModelId) } : {}),
             ...(sub.fallback ? { fallback: this.h.modelRef(sub.fallback) } : {}),
             ...(bTest ? { tests: bTest } : {}),
@@ -190,6 +225,7 @@ export class WorkflowEngine {
         return {
           role: 'parallel',
           label: stepLabel(s),
+          ...(s.name ? { name: s.name } : {}),
           branches,
           ...onFailView,
           ...(retries > 0 ? { attempt: retries + 1 } : {}),
@@ -207,6 +243,7 @@ export class WorkflowEngine {
       return {
         role: s.role,
         label: stepLabel(s),
+        ...(s.name ? { name: s.name } : {}),
         ...(modelId ? { model: this.h.modelRef(modelId) } : {}),
         ...(s.fallback ? { fallback: this.h.modelRef(s.fallback) } : {}),
         ...(s.message ? { message: s.message } : {}),
@@ -221,7 +258,10 @@ export class WorkflowEngine {
       };
     });
     const curStep = flow.steps[row.step];
-    const note = waitingApproval && curStep && !isParallelStep(curStep) ? (curStep.message?.trim() || 'Espera tu aprobación.') : row.note;
+    // Approval: the person's own message is shown as-is; without one, a coded default.
+    const approvalText = waitingApproval && curStep && !isParallelStep(curStep) ? curStep.message?.trim() || undefined : undefined;
+    const noteMsg = waitingApproval ? (approvalText ? undefined : msg('flow.approvalWaiting')) : noteMsgOf(row);
+    const note = approvalText ?? noteMsg?.message ?? row.note;
     return {
       id: row.id,
       slug: row.slug,
@@ -234,6 +274,7 @@ export class WorkflowEngine {
       tokens: runs.reduce((a, r) => a + r.tokens, 0),
       ...(flow.budget ? { budget: Math.round(flow.budget.tokens * boost) } : {}),
       ...(note ? { note } : {}),
+      ...(noteMsg ? { noteMsg } : {}),
       startedAt: row.started_at,
     };
   }
@@ -281,9 +322,9 @@ export class WorkflowEngine {
     const res = (await this.h.resolveStepPrompt?.(taskId, step)) ?? { missingSlug: step.prompt };
     if (res.missingSlug) {
       if (step.role === 'custom' && !step.instructions?.trim()) {
-        throw new Error(`${stepLabel(step)}: no existe el prompt «${res.missingSlug}» en la librería.`);
+        throw new HubError(msg('flow.promptMissingFatal', { ...stepParams(step), slug: res.missingSlug }));
       }
-      this.h.emit({ t: 'notice', tone: 'warn', message: `${stepLabel(step)}: no existe el prompt «${res.missingSlug}»; el paso sigue con sus instrucciones.` });
+      this.h.emit(noticeEvent('warn', msg('flow.promptMissing', { ...stepParams(step), slug: res.missingSlug })));
       return '';
     }
     return [res.text?.trim(), step.instructions?.trim()].filter(Boolean).join('\n\n');
@@ -317,11 +358,11 @@ export class WorkflowEngine {
 
   async apply(taskId: string, slug: string, opts: { auto?: boolean } = {}): Promise<WorkflowView> {
     const task = this.h.repo.taskRow(taskId);
-    if (!task) throw new Error(`No existe la tarea ${taskId}`);
-    if (this.h.isRunning(taskId)) throw new Error('La tarea tiene una ejecución en curso: detenla antes de aplicar un flujo.');
-    if (this.h.repo.openWorkflowFor(taskId)) throw new Error('La tarea ya tiene un flujo en marcha o en pausa.');
+    if (!task) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (this.h.isRunning(taskId)) throw new HubError(msg('flow.taskRunningApply'));
+    if (this.h.repo.openWorkflowFor(taskId)) throw new HubError(msg('flow.alreadyOpen'));
     const loaded = this.h.library.get(slug);
-    if (!loaded) throw new Error(`No existe el flujo ${slug}.`);
+    if (!loaded) throw new HubError(msg('flow.notFound', { slug }));
     const { flow } = loaded;
 
     const id = newId('wf');
@@ -330,7 +371,7 @@ export class WorkflowEngine {
     try {
       await this.startStep(id, 0);
     } catch (err) {
-      this.finish(id, 'failed', err instanceof Error ? err.message : String(err));
+      this.finish(id, 'failed', toErrorMsg(err));
       throw err;
     }
     return this.view(this.h.repo.workflowRun(id)!);
@@ -356,10 +397,11 @@ export class WorkflowEngine {
       .filter((b) => b.block?.until && Date.parse(b.block.until) > Date.now());
     if (!blocks.length) return false;
     const first = blocks.sort((a, b) => Date.parse(a.block!.until!) - Date.parse(b.block!.until!))[0]!;
-    const note = `Esperando cuota: ${first.ref.label} ${first.block!.reason}; sigue sola ${whenText(first.block!.until!)}.`;
+    const when = whenParams(first.block!.until!);
     this.h.repo.updateWorkflowRun(wfId, { step: i, waitUntil: first.block!.until! });
-    this.finish(wfId, 'paused', note);
-    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${this.def(this.h.repo.workflowRun(wfId)!).name}»: ${stepLabel(step)} espera cuota y sigue ${whenText(first.block!.until!)}.` });
+    this.finish(wfId, 'paused', msg('flow.waitingQuota', { model: first.ref.label, reason: first.block!.reason, ...when }));
+    const flowName = this.def(this.h.repo.workflowRun(wfId)!).name;
+    this.h.emit(noticeEvent('info', msg('flow.stepWaitingQuota', { flow: flowName, ...stepParams(step), ...when })));
     return true;
   }
 
@@ -373,7 +415,7 @@ export class WorkflowEngine {
         : !!this.pickModel(step, undefined, !!row.auto);
       if (!ready) continue;
       await this.resume(row.task_id).catch((err) =>
-        this.h.emit({ t: 'error', message: `No se pudo reanudar «${row.name}»: ${err instanceof Error ? err.message : String(err)}` }),
+        this.h.emit(errorEvent(new HubError(msg('flow.resumeFailed', { flow: row.name, detail: toErrorMsg(err).message })))),
       );
     }
   }
@@ -384,17 +426,19 @@ export class WorkflowEngine {
     const step = flow.steps[i]!;
     if (isParallelStep(step)) return this.startParallelStep(wfId, i, step, opts);
     if (step.role === 'approval') {
+      // 'approval' is an internal marker (isWaitingApproval), not text for the person.
       this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'paused', note: 'approval', waitUntil: null });
       const task = this.h.repo.taskRow(row.task_id);
       if (!this.h.isRunning(row.task_id) && task && task.status !== 'done') {
         this.h.repo.updateTask(row.task_id, { status: 'review' });
         this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
       }
-      this.h.emit({
-        t: 'notice',
-        tone: 'warn',
-        message: `Flujo «${flow.name}» espera tu aprobación${step.message ? `: ${step.message}` : '.'}`,
-      });
+      this.h.emit(
+        noticeEvent(
+          'warn',
+          step.message ? msg('flow.approvalPendingMessage', { flow: flow.name, message: step.message }) : msg('flow.approvalPending', { flow: flow.name }),
+        ),
+      );
       this.emitView(wfId);
       return;
     }
@@ -402,12 +446,17 @@ export class WorkflowEngine {
     const model = opts.model ?? this.pickModel(step, undefined, !!row.auto);
     if (!model) {
       if (this.waitForQuota(wfId, i, step, !!row.auto)) return;
-      throw new Error(`${stepLabel(step)}: ni ${step.model} ni su respaldo tienen cuota ahora.`);
+      throw new HubError(msg('flow.noModelQuota', { ...stepParams(step), model: step.model ?? '' }));
     }
     if (model !== step.model && !opts.model) {
-      this.h.emit({ t: 'notice', tone: 'warn', message: `${stepLabel(step)} usa su respaldo ${this.h.modelRef(model).label}: ${this.h.modelRef(step.model ?? model).label} no tiene cuota.` });
+      this.h.emit(
+        noticeEvent(
+          'warn',
+          msg('flow.usingFallback', { ...stepParams(step), fallback: this.h.modelRef(model).label, model: this.h.modelRef(step.model ?? model).label }),
+        ),
+      );
     }
-    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', note: null, waitUntil: null });
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: null, waitUntil: null });
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
     const intro = WorkflowEngine.withPrompt(
@@ -434,12 +483,12 @@ export class WorkflowEngine {
       const m = this.pickModel(sub, undefined, !!row.auto);
       if (!m) {
         if (this.waitForQuota(wfId, i, sub, !!row.auto)) return;
-        throw new Error(`${stepLabel(sub)}: ni ${sub.model} ni su respaldo tienen cuota ahora.`);
+        throw new HubError(msg('flow.noModelQuota', { ...stepParams(sub), model: sub.model ?? '' }));
       }
       models.push(m);
     }
 
-    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', note: null, waitUntil: null });
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: null, waitUntil: null });
     const task = this.h.repo.taskRow(row.task_id)!;
     const handoff = i === 0 && !opts.note ? undefined : await this.h.handoffFor(row.task_id);
     const keys = group.parallel.map((_, b) => `${row.task_id}--p${i}-${b}`);
@@ -503,8 +552,8 @@ export class WorkflowEngine {
       this.h.track(
         (async () => {
           await this.h.cleanupWorktrees(state.keys);
-          if (!this.handleOnFail(wfId, row, flow, i, failed.error ?? 'sin detalle')) {
-            this.finish(wfId, 'failed', `${stepLabel(step)} falló: ${failed.error ?? 'sin detalle'}`);
+          if (!this.handleOnFail(wfId, row, flow, i, failed.error ?? NO_DETAIL)) {
+            this.finish(wfId, 'failed', stepFailedMsg(step, failed.error));
           }
         })(),
       );
@@ -517,13 +566,13 @@ export class WorkflowEngine {
         const latest = this.h.repo.workflowRun(wfId);
         if (!latest || latest.status !== 'running' || latest.step !== i) return;
         if (!res.ok) {
-          const note = `Los pasos en paralelo chocan en ${res.conflicts.join(', ')}.`;
-          this.finish(wfId, 'paused', note);
-          this.h.emit({ t: 'notice', tone: 'warn', message: `Flujo «${flow.name}» en pausa: ${note}` });
+          const files = res.conflicts.join(', ');
+          this.finish(wfId, 'paused', msg('flow.parallelConflict', { files }));
+          this.h.emit(noticeEvent('warn', msg('flow.pausedConflict', { flow: flow.name, files })));
           return;
         }
         if (i + 1 < flow.steps.length) {
-          await this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err)));
+          await this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', toErrorMsg(err)));
         } else {
           this.finish(wfId, 'done');
           const task = this.h.repo.taskRow(row.task_id);
@@ -540,7 +589,7 @@ export class WorkflowEngine {
     const row = this.h.repo.workflowRun(wfId)!;
     const flow = this.def(row);
     const step = flow.steps[i] as FlowStep;
-    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', note: 'Arena: cuando terminen las propuestas, elige la ganadora.' });
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: msg('flow.arenaPending') });
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
     const intro = WorkflowEngine.withPrompt(
@@ -561,17 +610,17 @@ export class WorkflowEngine {
     const row = this.h.repo.workflowRun(wfId);
     if (!row || row.status !== 'running' || row.step !== i) return;
     const flow = this.def(row);
-    this.h.repo.updateWorkflowRun(wfId, { note: null });
+    this.h.repo.updateWorkflowRun(wfId, { noteMsg: null });
     if (i + 1 < flow.steps.length) {
-      this.h.track(this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err))));
+      this.h.track(this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', toErrorMsg(err))));
     } else {
       this.finish(wfId, 'done');
     }
   }
 
-  private finish(wfId: string, status: 'done' | 'failed' | 'cancelled' | 'paused', note?: string): void {
+  private finish(wfId: string, status: 'done' | 'failed' | 'cancelled' | 'paused', note?: Msg): void {
     const row = this.h.repo.workflowRun(wfId)!;
-    this.h.repo.updateWorkflowRun(wfId, { status, note: note ?? null, ended: status !== 'paused' });
+    this.h.repo.updateWorkflowRun(wfId, { status, noteMsg: note ?? null, ended: status !== 'paused' });
     if (status === 'done') {
       const task = this.h.repo.taskRow(row.task_id);
       this.h.emit({ t: 'workflow.finished', id: wfId, taskId: row.task_id, module: task?.module ?? '', slug: row.slug });
@@ -583,11 +632,11 @@ export class WorkflowEngine {
     this.emitView(wfId);
   }
 
-  async pause(taskId: string, note = 'En pausa por el usuario.'): Promise<void> {
+  async pause(taskId: string, note: Msg = msg('flow.pausedByUser')): Promise<void> {
     const row = this.h.repo.openWorkflowFor(taskId);
     if (!row || row.status !== 'running') return;
     // Status first: the cancelled runs then read as a pause, not a failure.
-    this.h.repo.updateWorkflowRun(row.id, { status: 'paused', note });
+    this.h.repo.updateWorkflowRun(row.id, { status: 'paused', noteMsg: note });
     const par = this.parallelRuns.get(row.id);
     this.parallelRuns.delete(row.id);
     for (const runId of this.h.activeRunIds(taskId)) await this.h.stopRun(runId);
@@ -604,24 +653,29 @@ export class WorkflowEngine {
    */
   async addStep(wfId: string, raw: unknown, at?: number): Promise<void> {
     const row = this.h.repo.workflowRun(wfId);
-    if (!row) throw new Error('Ese flujo ya no existe.');
+    if (!row) throw new HubError(msg('flow.runGone'));
     const parsed = StepSchema.safeParse(raw);
-    if (!parsed.success) throw new Error(`Paso no válido: ${parsed.error.issues[0]?.message ?? 'revisa sus datos'}.`);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      // A coded issue is translated by itself; a raw zod text goes inside "Invalid step: …".
+      const coded = issue && zodIssueMsg(issue);
+      throw new HubError(coded || msg('flow.invalidStep', { detail: issue?.message ?? 'check its fields' }));
+    }
     const step = parsed.data;
-    if (step.role === 'arena') throw new Error('Un paso Arena se añade desde el editor de flujos.');
-    if (step.model && !this.h.hasModel(step.model)) throw new Error(`Paso no válido: modelo desconocido «${step.model}».`);
-    if (step.fallback && !this.h.hasModel(step.fallback)) throw new Error(`Paso no válido: respaldo desconocido «${step.fallback}».`);
-    if (row.status === 'failed' || row.status === 'cancelled') throw new Error('Este flujo terminó sin completarse: aplícalo de nuevo a la tarea.');
+    if (step.role === 'arena') throw new HubError(msg('flow.arenaFromEditor'));
+    if (step.model && !this.h.hasModel(step.model)) throw new HubError(msg('flow.unknownModel', { model: step.model }));
+    if (step.fallback && !this.h.hasModel(step.fallback)) throw new HubError(msg('flow.unknownFallback', { model: step.fallback }));
+    if (row.status === 'failed' || row.status === 'cancelled') throw new HubError(msg('flow.endedIncomplete'));
     const task = this.h.repo.taskRow(row.task_id);
-    if (!task) throw new Error('La tarea de este flujo ya no existe.');
+    if (!task) throw new HubError(msg('flow.taskGone'));
     const flow = this.def(row);
-    if (flow.steps.length >= 12) throw new Error('Un flujo admite como máximo 12 pasos.');
+    if (flow.steps.length >= 12) throw new HubError(msg('flow.maxSteps'));
     const finished = row.status === 'done';
     if (finished) {
-      if (task.status === 'done') throw new Error('La tarea ya se fusionó: crea una nueva para seguir.');
-      if (this.h.isRunning(row.task_id)) throw new Error('La tarea tiene una ejecución en curso.');
+      if (task.status === 'done') throw new HubError(msg('flow.taskMerged'));
+      if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
       const other = this.h.repo.openWorkflowFor(row.task_id);
-      if (other && other.id !== wfId) throw new Error('La tarea ya tiene otro flujo en marcha.');
+      if (other && other.id !== wfId) throw new HubError(msg('flow.otherFlowOpen'));
     }
     // Only pending positions: after the step running now (or after all, if finished).
     const first = finished ? flow.steps.length : row.step + 1;
@@ -633,9 +687,9 @@ export class WorkflowEngine {
       this.h.repo.updateTask(row.task_id, { status: 'running' });
       this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
     }
-    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: ${stepLabel(step)} añadido; arranca ahora.` });
+    this.h.emit(noticeEvent('info', msg('flow.stepAdded', { flow: flow.name, ...stepParams(step) })));
     await this.startStep(wfId, index, { note: AGENT.stepNotes.addedAfterFinish }).catch((err) => {
-      this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
+      this.finish(wfId, 'failed', toErrorMsg(err));
       throw err;
     });
   }
@@ -643,10 +697,10 @@ export class WorkflowEngine {
   /** Canvas, live view: drop a step that hasn't started yet. */
   removeStep(wfId: string, index: number): void {
     const row = this.h.repo.workflowRun(wfId);
-    if (!row) throw new Error('Ese flujo ya no existe.');
+    if (!row) throw new HubError(msg('flow.runGone'));
     const flow = this.def(row);
     const started = row.status === 'done' || row.status === 'failed' || row.status === 'cancelled' || index <= row.step;
-    if (started || index >= flow.steps.length) throw new Error('Solo se pueden quitar pasos que aún no empezaron.');
+    if (started || index >= flow.steps.length) throw new HubError(msg('flow.onlyPendingSteps'));
     flow.steps.splice(index, 1);
     this.h.repo.updateWorkflowDef(wfId, flow);
     this.emitView(wfId);
@@ -654,11 +708,13 @@ export class WorkflowEngine {
 
   async resume(taskId: string): Promise<void> {
     const row = this.h.repo.openWorkflowFor(taskId);
-    if (!row || row.status !== 'paused') throw new Error('La tarea no tiene un flujo en pausa.');
-    if (this.h.isRunning(taskId)) throw new Error('La tarea ya tiene una ejecución en curso.');
-    const budgetStop = typeof row.note === 'string' && row.note.startsWith('Presupuesto');
+    if (!row || row.status !== 'paused') throw new HubError(msg('flow.notPaused'));
+    if (this.h.isRunning(taskId)) throw new HubError(msg('flow.taskAlreadyRunning'));
+    const noteMsg = noteMsgOf(row);
+    // By code; rows paused before Fase 18 have no code and keep their stored Spanish note.
+    const budgetStop = noteMsg ? noteMsg.code === 'flow.budgetExhausted' : typeof row.note === 'string' && row.note.startsWith('Presupuesto');
     const flow = this.def(row);
-    if (this.isWaitingApproval(row, flow)) throw new Error('Este paso espera tu aprobación: aprueba o pide cambios.');
+    if (this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.approveFirst'));
     if (budgetStop) {
       // +50 % of the original budget on top of what's already spent, at least +50 % of the limit.
       const spent = this.h.repo.workflowStepRuns(row.id).reduce((a, r) => a + r.tokens, 0);
@@ -668,16 +724,16 @@ export class WorkflowEngine {
     }
     const last = this.h.repo.workflowStepRuns(row.id).filter((r) => r.step === row.step).at(-1);
     const model = last && this.h.routing.hasQuota(this.h.modelRef(last.model).provider, { auto: !!row.auto }) ? last.model : undefined;
-    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}» reanudado.${budgetStop ? ' Presupuesto +50 %.' : ''}` });
+    this.h.emit(noticeEvent('info', msg(budgetStop ? 'flow.resumedBoost' : 'flow.resumed', { flow: flow.name })));
     await this.startStep(row.id, row.step, { model, note: AGENT.stepNotes.resumed(budgetStop) });
   }
 
   async approve(wfId: string, note?: string): Promise<void> {
     const row = this.h.repo.workflowRun(wfId);
-    if (!row) throw new Error('Ese flujo ya no existe.');
+    if (!row) throw new HubError(msg('flow.runGone'));
     const flow = this.def(row);
-    if (!this.isWaitingApproval(row, flow)) throw new Error('Este flujo no está esperando aprobación.');
-    if (this.h.isRunning(row.task_id)) throw new Error('La tarea tiene una ejecución en curso.');
+    if (!this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.notWaitingApproval'));
+    if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
     const next = row.step + 1;
     if (next < flow.steps.length) {
       const nextStep = flow.steps[next]!;
@@ -685,9 +741,9 @@ export class WorkflowEngine {
         this.h.repo.updateTask(row.task_id, { status: 'running' });
         this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
       }
-      this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: aprobado; sigue con ${stepLabel(nextStep)}.` });
+      this.h.emit(noticeEvent('info', msg('flow.approved', { flow: flow.name, ...stepParams(nextStep) })));
       await this.startStep(wfId, next, { note: note?.trim() ? AGENT.stepNotes.approvalNote(note.trim()) : undefined }).catch((err) => {
-        this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
+        this.finish(wfId, 'failed', toErrorMsg(err));
         throw err;
       });
       return;
@@ -697,23 +753,23 @@ export class WorkflowEngine {
 
   async reject(wfId: string, note: string): Promise<void> {
     const row = this.h.repo.workflowRun(wfId);
-    if (!row) throw new Error('Ese flujo ya no existe.');
+    if (!row) throw new HubError(msg('flow.runGone'));
     const flow = this.def(row);
-    if (!this.isWaitingApproval(row, flow)) throw new Error('Este flujo no está esperando aprobación.');
-    if (!note?.trim()) throw new Error('Indica qué cambios hacen falta.');
-    if (this.h.isRunning(row.task_id)) throw new Error('La tarea tiene una ejecución en curso.');
+    if (!this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.notWaitingApproval'));
+    if (!note?.trim()) throw new HubError(msg('flow.changesMissing'));
+    if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
     let prev = row.step - 1;
     while (prev >= 0) {
       const candidate = flow.steps[prev];
       if (candidate && (isParallelStep(candidate) || candidate.role !== 'approval')) break;
       prev--;
     }
-    if (prev < 0) throw new Error('No hay un paso anterior al que volver.');
+    if (prev < 0) throw new HubError(msg('flow.noPreviousStep'));
     this.h.repo.updateTask(row.task_id, { status: 'running' });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
-    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo «${flow.name}»: se piden cambios; vuelve a ${stepLabel(flow.steps[prev]!)}.` });
+    this.h.emit(noticeEvent('info', msg('flow.changesRequested', { flow: flow.name, ...stepParams(flow.steps[prev]!) })));
     await this.startStep(wfId, prev, { note: AGENT.stepNotes.changesRequested(note.trim()) }).catch((err) => {
-      this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err));
+      this.finish(wfId, 'failed', toErrorMsg(err));
       throw err;
     });
   }
@@ -726,7 +782,7 @@ export class WorkflowEngine {
     this.parallelRuns.delete(row.id);
     for (const runId of this.h.activeRunIds(taskId)) await this.h.stopRun(runId);
     if (par) await this.h.cleanupWorktrees(par.keys);
-    this.finish(row.id, 'cancelled', 'Cancelado por el usuario.');
+    this.finish(row.id, 'cancelled', msg('flow.cancelledByUser'));
   }
 
   /** Applies step.onFail if configured; returns true if the flow retries or pauses, false if no onFail applies. */
@@ -740,21 +796,22 @@ export class WorkflowEngine {
     if (used < step.onFail.max) {
       attempts[String(i)] = used + 1;
       this.h.repo.updateWorkflowRun(wfId, { attempts });
-      this.h.emit({
-        t: 'notice',
-        tone: 'warn',
-        message: `${stepLabel(step)} falló (${reason}); vuelve a ${stepLabel(flow.steps[target]!)} (intento ${used + 1}/${step.onFail.max}).`,
-      });
+      this.h.emit(
+        noticeEvent(
+          'warn',
+          msg('flow.retrying', { ...stepParams(step), ...stepParams(flow.steps[target]!, 'target'), reason, attempt: used + 1, max: step.onFail.max }),
+        ),
+      );
       this.h.track(
         this.startStep(wfId, target, {
           note: AGENT.stepNotes.retry(agentStepLabel(step), used + 1, step.onFail.max, reason),
-        }).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err))),
+        }).catch((err) => this.finish(wfId, 'failed', toErrorMsg(err))),
       );
       return true;
     }
-    const times = step.onFail.max === 1 ? '1 vez' : `${step.onFail.max} veces`;
-    this.finish(wfId, 'paused', `${stepLabel(step)} falló ${times}: revisa.`);
-    this.h.emit({ t: 'notice', tone: 'warn', message: `Flujo «${flow.name}» en pausa: ${stepLabel(step)} falló ${times}.` });
+    const times = step.onFail.max;
+    this.finish(wfId, 'paused', msg('flow.failedTimes', { ...stepParams(step), times }));
+    this.h.emit(noticeEvent('warn', msg('flow.pausedAfterRetries', { flow: flow.name, ...stepParams(step), times })));
     return true;
   }
 
@@ -812,7 +869,7 @@ export class WorkflowEngine {
       if (i + 1 < flow.steps.length) {
         const nextItem = flow.steps[i + 1];
         const nextIsApproval = !!nextItem && !isParallelStep(nextItem) && nextItem.role === 'approval';
-        this.h.track(this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err))));
+        this.h.track(this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', toErrorMsg(err))));
         return !nextIsApproval;
       }
       this.finish(wfId, 'done');
@@ -826,20 +883,22 @@ export class WorkflowEngine {
       const tried = new Set(this.h.repo.workflowStepRuns(wfId).filter((r) => r.step === i).map((r) => r.model));
       const fallback = step.fallback && !tried.has(step.fallback) ? this.pickModel({ ...step, model: step.fallback, fallback: undefined }) : undefined;
       if (fallback) {
-        this.h.emit({ t: 'notice', tone: 'warn', message: `${stepLabel(step)} falló con ${run.model.label}; sigue con su respaldo ${this.h.modelRef(fallback).label}.` });
+        this.h.emit(
+          noticeEvent('warn', msg('flow.fallbackAfterFailure', { ...stepParams(step), model: run.model.label, fallback: this.h.modelRef(fallback).label })),
+        );
         this.h.track(
           this.startStep(wfId, i, { model: fallback, note: AGENT.stepNotes.modelFailed(outcome.error) }).catch((err) =>
-            this.finish(wfId, 'failed', String(err instanceof Error ? err.message : err)),
+            this.finish(wfId, 'failed', toErrorMsg(err)),
           ),
         );
         return true;
       }
     }
     // Conditional retry (Fase 6.3): jump back to an earlier step up to onFail.max times.
-    if (this.handleOnFail(wfId, row, flow, i, outcome.error ?? 'sin detalle')) {
+    if (this.handleOnFail(wfId, row, flow, i, outcome.error ?? NO_DETAIL)) {
       return this.h.repo.workflowRun(wfId)?.status === 'running';
     }
-    this.finish(wfId, 'failed', `${stepLabel(step)} falló: ${outcome.error ?? 'sin detalle'}`);
+    this.finish(wfId, 'failed', stepFailedMsg(step, outcome.error));
     return false;
   }
 
@@ -847,7 +906,7 @@ export class WorkflowEngine {
   onStuck(taskId: string, reason: string): void {
     const row = this.h.repo.openWorkflowFor(taskId);
     if (!row || row.status !== 'running' || this.h.isRunning(taskId)) return;
-    this.finish(row.id, 'paused', `Sin cuota: ${reason}`);
+    this.finish(row.id, 'paused', msg('flow.noQuota', { reason }));
   }
 
   /** Budgets (SPEC §8.5): alert at 80 %; at 100 % pause or switch to the fallback. */
@@ -869,9 +928,10 @@ export class WorkflowEngine {
     const flowTokens = runs.reduce((a, r) => a + r.tokens, 0);
     const stepMax = isParallelStep(step) ? undefined : step.maxTokens;
     const stepFallback = isParallelStep(step) ? undefined : step.fallback;
+    // `step` is the 1-based step number, 0 for the whole flow (the templates pick the wording with it).
     const checks = [
-      { scope: `paso ${i + 1}`, used: stepTokens, limit: stepMax && stepMax * (1 + boost) },
-      { scope: 'flujo', used: flowTokens, limit: flow.budget && flow.budget.tokens * (1 + boost) },
+      { scope: `step ${i + 1}`, step: i + 1, used: stepTokens, limit: stepMax && stepMax * (1 + boost) },
+      { scope: 'flow', step: 0, used: flowTokens, limit: flow.budget && flow.budget.tokens * (1 + boost) },
     ];
     let changed = false;
     for (const c of checks) {
@@ -883,19 +943,19 @@ export class WorkflowEngine {
       changed = true;
       const pct = Math.round((c.used / c.limit!) * 100);
       if (level === 'warn') {
-        this.h.emit({ t: 'notice', tone: 'warn', message: `«${flow.name}» · ${c.scope} al ${pct} % de su presupuesto (${fmt(c.used)} de ${fmt(c.limit!)} tokens).` });
+        this.h.emit(noticeEvent('warn', msg('flow.budgetWarning', { flow: flow.name, step: c.step, pct, used: fmt(c.used), limit: fmt(c.limit!) })));
         continue;
       }
       const useFallback =
-        c.scope !== 'flujo' && flow.budget?.onExceed === 'fallback' && stepFallback && run.model.model !== stepFallback && this.h.routing.hasQuota(this.h.modelRef(stepFallback).provider);
+        c.step !== 0 && flow.budget?.onExceed === 'fallback' && stepFallback && run.model.model !== stepFallback && this.h.routing.hasQuota(this.h.modelRef(stepFallback).provider);
       if (useFallback) {
         this.h.repo.updateWorkflowRun(wfId, { boost: boost + BOOST_STEP });
-        this.h.emit({ t: 'notice', tone: 'warn', message: `«${flow.name}» · ${c.scope} llegó a su presupuesto: sigue con el respaldo ${this.h.modelRef(stepFallback).label}.` });
+        this.h.emit(noticeEvent('warn', msg('flow.budgetFallback', { flow: flow.name, step: c.step, fallback: this.h.modelRef(stepFallback).label })));
         this.h.track(this.switchStepModel(wfId, i, stepFallback, AGENT.stepNotes.stepBudgetExhausted(run.model.label)));
       } else {
-        const note = `Presupuesto del ${c.scope} agotado (${fmt(c.used)} de ${fmt(c.limit!)} tokens).`;
-        this.h.emit({ t: 'notice', tone: 'warn', message: `«${flow.name}» en pausa: ${note} Puedes reanudarlo con 50 % más.` });
-        this.h.track(this.pause(row.task_id, note));
+        const amounts = { step: c.step, used: fmt(c.used), limit: fmt(c.limit!) };
+        this.h.emit(noticeEvent('warn', msg('flow.budgetPaused', { flow: flow.name, ...amounts })));
+        this.h.track(this.pause(row.task_id, msg('flow.budgetExhausted', amounts)));
       }
       break;
     }
@@ -924,15 +984,16 @@ export class WorkflowEngine {
     if (this.h.repo.lastRun(taskId)) return;
     const match = flowForLevel(this.h.library.valid(), level);
     if (!match) return;
-    this.h.emit({ t: 'notice', tone: 'info', message: `Tarea de nivel ${level}: se aplica el flujo «${match.flow.name}» automáticamente.` });
+    this.h.emit(noticeEvent('info', msg('flow.autoApplied', { level, flow: match.flow.name })));
     this.h.track(this.apply(taskId, match.slug, { auto: true }));
   }
 
   /** schedule: create the task and run the flow on it. */
   onSchedule(entry: LoadedFlow): void {
     if (entry.flow.trigger.type !== 'schedule') return;
-    const task = this.h.createTask(entry.flow.trigger.task, `Creada por el flujo programado «${entry.flow.name}».`, { skipTriggers: true });
-    this.h.emit({ t: 'notice', tone: 'info', message: `Flujo programado «${entry.flow.name}»: nueva tarea en marcha.` });
+    const description = SCHEDULED_TASK_DESCRIPTION[this.h.locale?.() ?? 'es'](entry.flow.name);
+    const task = this.h.createTask(entry.flow.trigger.task, description, { skipTriggers: true });
+    this.h.emit(noticeEvent('info', msg('flow.scheduledStarted', { flow: entry.flow.name })));
     this.h.track(this.apply(task.id, entry.slug, { auto: true }));
   }
 
@@ -944,11 +1005,11 @@ export class WorkflowEngine {
     extra?: { suggestedCommands?: string[]; source?: string },
   ): Promise<void> {
     const known = new Set(models.map((m) => m.id));
-    const answer = await this.h.routing.structured(generatePrompt(description, models), GENERATE_SCHEMA, (out) => {
+    const answer = await this.h.routing.structured(generatePrompt(description, models, this.h.locale?.() ?? 'es'), GENERATE_SCHEMA, (out) => {
       const r = validateFlow(extractFlowObject(out), known);
       return r.ok ? r : undefined;
     });
-    if (!answer) throw new Error('No pude generar un flujo válido con los modelos baratos disponibles. Prueba a describirlo de otra forma o ármalo a mano.');
+    if (!answer) throw new HubError(msg('flow.generateFailed'));
     const { value, usage, model } = answer;
     if (usage) this.h.repo.insertUsage({ runId: '', taskId: '', model, ...usage });
     if (!value.ok) return;
@@ -967,13 +1028,14 @@ function fmt(n: number): string {
   return n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
 }
 
-/** "a las 14:30", "mañana a las 9:00", "el lunes a las 9:00". */
-export function whenText(iso: string, now = new Date()): string {
+/** `{ days, time }` for the `flow.*Quota` templates: days from today and a 24 h time, valid in both languages. */
+export function whenParams(iso: string, now = new Date()): { days: number; time: string } {
   const d = new Date(iso);
-  const time = d.toLocaleTimeString('es', { hour: 'numeric', minute: '2-digit' });
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((day(d) - day(now)) / 86_400_000);
-  if (days <= 0) return `a las ${time}`;
-  if (days === 1) return `mañana a las ${time}`;
-  return `el ${d.toLocaleDateString('es', { weekday: 'long' })} a las ${time}`;
+  return { days: Math.max(0, Math.round((day(d) - day(now)) / 86_400_000)), time };
+}
+
+function stepFailedMsg(step: FlowStepItem, error?: string): Msg {
+  return error ? msg('flow.stepFailed', { ...stepParams(step), error }) : msg('flow.stepFailedNoDetail', stepParams(step));
 }

@@ -65,9 +65,10 @@ describe('parseFlowYaml', () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     const role = r.issues.find((i) => i.path === 'pasos[3].rol');
-    expect(role?.message).toMatch(/rol desconocido/);
+    expect(role?.message).toMatch(/^unknown role; use one of: planner, investigator/);
+    expect(role?.msg?.code).toBe('flow.issue.unknownRole');
     expect(role?.line).toBe(23);
-    expect(r.issues.find((i) => i.path === 'pasos[2].maxTokens')?.message).toMatch(/mayor que 0/);
+    expect(r.issues.find((i) => i.path === 'pasos[2].maxTokens')?.msg?.code).toBe('flow.issue.positive');
   });
 
   it('reports YAML syntax errors with their line', () => {
@@ -81,16 +82,25 @@ describe('parseFlowYaml', () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     const msgs = r.issues.map((i) => `${i.path}: ${i.message}`).join('\n');
-    expect(msgs).toMatch(/campo desconocido: foo/);
-    expect(msgs).toMatch(/cron no válida/);
+    expect(msgs).toMatch(/unknown field: foo/);
+    expect(msgs).toMatch(/invalid cron expression/);
     expect(msgs).toMatch(/disparador.task/);
-    expect(msgs).toMatch(/pasos\[1\]\.instrucciones: un paso personalizado necesita instrucciones/);
+    expect(msgs).toMatch(/pasos\[1\]\.instrucciones: a custom step needs instructions/);
+    expect(r.issues.map((i) => i.msg?.code)).toEqual(expect.arrayContaining(['flow.issue.unknownField', 'flow.issue.cronInvalid', 'flow.issue.customNeedsInstructions']));
+    for (const i of r.issues) expect(i.message).not.toMatch(/[¿¡áéíóúñ]/);
   });
 
   it('warns (does not fail) on models missing from the catalog', () => {
     const r = parseFlowYaml(SPEC_EXAMPLE.replace('gemini-4-hydrogen', 'gemini-4-argon'), KNOWN);
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.warnings).toEqual([{ path: 'pasos[4].modelo', message: 'modelo no disponible: gemini-4-argon' }]);
+    if (r.ok)
+      expect(r.warnings).toEqual([
+        {
+          path: 'pasos[4].modelo',
+          message: 'model not available: gemini-4-argon',
+          msg: { code: 'flow.issue.modelUnavailable', params: { model: 'gemini-4-argon' }, message: 'model not available: gemini-4-argon' },
+        },
+      ]);
   });
 });
 
@@ -170,7 +180,7 @@ describe('planning helpers', () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.unknownModels).toEqual(['modelo-inexistente']);
-    expect(r.issues[0]!.message).toMatch(/modelo no disponible: modelo-inexistente/);
+    expect(r.issues[0]!.message).toMatch(/model not available: modelo-inexistente/);
 
     const fixed = replaceFlowModel(r.flow!, 'modelo-inexistente', 'gemini-4-hydrogen');
     const ok = validateImportYaml(flowToYaml(fixed), KNOWN);
@@ -212,7 +222,7 @@ steps:
       KNOWN,
     );
     expect(forward.ok).toBe(false);
-    if (!forward.ok) expect(forward.issues.some((i) => /paso anterior/.test(i.message))).toBe(true);
+    if (!forward.ok) expect(forward.issues.some((i) => i.msg?.code === 'flow.issue.gotoForward')).toBe(true);
   });
 
   it('6.4: validates parallel step groups (2–3 branches) and sums their token estimate', () => {
@@ -309,7 +319,7 @@ steps:
     expect(r.issues).toContainEqual(
       expect.objectContaining({
         path: 'pasos[1].instrucciones',
-        message: 'un paso personalizado necesita instrucciones o un prompt',
+        message: 'a custom step needs instructions or a prompt',
       }),
     );
   });
@@ -335,7 +345,7 @@ steps:
     expect(paths).toContain('pasos[1].prompt');
     expect(paths).toContain('pasos[1].reglas[1]');
     for (const issue of r.issues) {
-      expect(issue.message).toBe('usa minúsculas, números y guiones (ej. estilo-php)');
+      expect(issue.msg?.code).toBe('flow.issue.slug');
     }
   });
 
@@ -357,13 +367,13 @@ steps:
     expect(r.issues).toContainEqual(
       expect.objectContaining({
         path: 'reglas',
-        message: 'máximo 20 reglas por flujo',
+        message: 'at most 20 rules per flow',
       }),
     );
     expect(r.issues).toContainEqual(
       expect.objectContaining({
         path: 'pasos[1].reglas',
-        message: 'máximo 20 reglas por paso',
+        message: 'at most 20 rules per step',
       }),
     );
   });
