@@ -21,6 +21,7 @@ import {
 import type { FileDiff } from '@hub/shared';
 import { useHub } from '../state/store';
 import { useT } from '../i18n';
+import { diffCommentsPrompt } from '../agent-text';
 import {
   buildFileTree,
   parsePatchLines,
@@ -321,13 +322,7 @@ export function DiffView() {
     const bullets = comments
       .map((c) => `- \`${c.file}:${c.line}\`${c.code ? ` (\`${c.code.slice(0, 80)}\`)` : ''}: ${c.body}`)
       .join('\n');
-    const prompt = [
-      t('diff.promptIntro', { title: task?.title ?? taskId }),
-      '',
-      bullets,
-      '',
-      t('diff.promptOutro'),
-    ].join('\n');
+    const prompt = diffCommentsPrompt(task?.title ?? taskId, bullets);
     send({ c: 'run.start', taskId, prompt });
     setComments([]);
     openDiff(undefined);

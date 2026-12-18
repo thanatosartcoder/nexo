@@ -564,8 +564,6 @@ export const en: EnMessages = {
     commentOnLine: 'Comment on line {line}',
     commentPlaceholder: 'Describe the fix you want the agent to make here… (⌘Enter to save)',
     addComment: 'Add comment',
-    promptIntro: 'Apply the following review fixes in the current worktree of the task "{title}":',
-    promptOutro: 'Keep the rest of the changes intact and run the relevant checks when you finish.',
   },
   prCreate: {
     title: 'Create Pull Request',

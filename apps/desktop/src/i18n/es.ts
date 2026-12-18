@@ -564,8 +564,6 @@ export const es = {
     commentOnLine: 'Comentario en línea {line}',
     commentPlaceholder: 'Describe la corrección que quieres que haga el agente aquí… (⌘Enter para guardar)',
     addComment: 'Añadir comentario',
-    promptIntro: 'Aplica las siguientes correcciones de revisión en el worktree actual de la tarea «{title}»:',
-    promptOutro: 'Mantén el resto de cambios intactos y ejecuta las verificaciones relevantes al terminar.',
   },
   prCreate: {
     title: 'Crear Pull Request',
