@@ -7,6 +7,8 @@ pub enum Lang {
   En,
 }
 
+// Some texts are platform-specific: each is read on only one OS, so the other build sees it as dead.
+#[allow(dead_code)]
 pub struct Texts {
   pub no_tasks: &'static str,
   pub open: &'static str,
