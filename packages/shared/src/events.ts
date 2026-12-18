@@ -95,7 +95,17 @@ export type HubEvent =
   | { t: 'arena.updated'; arena: ArenaView }
   | { t: 'arena.diff'; arenaId: string; runId: string; diff: TaskDiff }
   /** A reward to celebrate: "+120 XP" over the building, achievement unlocked. */
-  | { t: 'game.reward'; amount: number; label: string; module?: string; achievement?: { id: string; name: string; cosmetic: string } }
+  | {
+      t: 'game.reward';
+      amount: number;
+      /** XP kind (`flow_done`, …, `goal_claimed`) or `'achievement'`: the desktop labels it with `xp.<kind>` / `achievements.<id>.name`. */
+      kind?: string;
+      /** @deprecated Spanish fallback; use `kind` / `achievement.id`. */
+      label: string;
+      module?: string;
+      /** `name` is a Spanish fallback; use `id`. */
+      achievement?: { id: string; name: string; cosmetic: string };
+    }
   | { t: 'xp.gained'; amount: number; reason: string }
   | { t: 'achievement.unlocked'; id: string }
   | { t: 'flows.updated'; flows: FlowEntry[] }

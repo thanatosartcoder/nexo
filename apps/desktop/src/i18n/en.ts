@@ -670,6 +670,13 @@ export const en: EnMessages = {
   markdown: {
     code: 'code',
   },
+  xp: {
+    flow_done: 'Flow finished',
+    task_under_budget: 'Task under budget',
+    handoff_ok: 'Successful handoff',
+    cross_review: 'Cross-review',
+    goal_claimed: 'Weekly goal',
+  },
   roles: {
     planner: 'Planner',
     investigator: 'Investigator',

@@ -255,6 +255,9 @@ export interface Celebration {
   id: number;
   module: string;
   amount: number;
+  /** XP kind from the core (`flow_done`, …); labelled with `xp.<kind>`. */
+  kind?: string;
+  /** Core's Spanish fallback, for a core that sends no kind. */
   label: string;
 }
 
@@ -902,7 +905,7 @@ export const useHub = create<HubState>((set, get) => ({
         }
         pushToast({ kind: 'xp', text: `+${e.amount} XP` });
         if (e.module) {
-          const c = { id: ++toastSeq, module: e.module, amount: e.amount, label: e.label };
+          const c = { id: ++toastSeq, module: e.module, amount: e.amount, kind: e.kind, label: e.label };
           set({ celebrations: [...get().celebrations, c] });
           setTimeout(() => set({ celebrations: get().celebrations.filter((x) => x.id !== c.id) }), 3600);
         }

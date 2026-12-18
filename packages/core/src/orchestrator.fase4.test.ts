@@ -126,7 +126,7 @@ describe('Orchestrator (Fase 4) · game', () => {
     await orch.handle({ c: 'cosmetic.equip', id: 'statue', equipped: false });
     expect(orch.snapshot().game!.cosmetics.find((c) => c.id === 'statue')!.equipped).toBe(false);
     await orch.handle({ c: 'cosmetic.equip', id: 'crown', equipped: true });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/Rascacielos/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'game.cosmeticLocked', params: { achievementId: 'skyscraper' } } });
     orch.close();
   });
 
@@ -164,7 +164,7 @@ describe('Orchestrator (Fase 4) · game', () => {
     const { orch, events } = await setup();
     const goal = () => orch.snapshot().game!.goals.find((g) => g.id === 'three_relays')!;
     await orch.handle({ c: 'game.claim', goalId: 'three_relays', week: goal().week });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/todavía no está cumplido/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'game.goalNotDone' } });
     for (const ref of ['h1', 'h2', 'h3']) orch.game.record('relay', ref);
     expect(goal()).toMatchObject({ progress: 3, done: true });
     expect(xp(orch)).toBe(0); // relays themselves pay nothing
@@ -172,7 +172,7 @@ describe('Orchestrator (Fase 4) · game', () => {
     expect(xp(orch)).toBe(200);
     expect(goal().claimedAt).toBeTruthy();
     await orch.handle({ c: 'game.claim', goalId: 'three_relays', week: goal().week });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/ya se reclamó/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'game.goalAlreadyClaimed' } });
     expect(xp(orch)).toBe(200);
     orch.close();
   });

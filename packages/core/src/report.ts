@@ -1,10 +1,11 @@
 import type { HubDb } from '@hub/db';
-import type { DailyUsagePoint, ModelRef, ProjectUsageRow, Provider, RoleStat, WeeklyReport } from '@hub/shared';
+import type { DailyUsagePoint, ModelRef, ProjectUsageRow, Provider, ReportTip, RoleStat, WeeklyReport } from '@hub/shared';
 
 const DAY = 86_400_000;
 /** Finished runs a model needs in a role before it is compared. */
 export const MIN_RUNS = 2;
 
+/** Spanish role labels, only for the deprecated `tips` fallback; the report itself sends role ids. */
 const ROLE_ES: Record<string, string> = {
   planner: 'Planner',
   researcher: 'Investigador',
@@ -17,10 +18,13 @@ const ROLE_ES: Record<string, string> = {
 
 type Row = Record<string, any>;
 
-export type ReportSource = HubDb | { name: string; db: HubDb };
+export type ReportSource = HubDb | { name?: string; db: HubDb };
 
-function normalizeSources(sources: ReportSource[]): { name: string; db: HubDb }[] {
-  return sources.map((s, idx) => ('db' in s ? s : { name: `Proyecto ${idx + 1}`, db: s }));
+/** A source without a name is identified by its 1-based position; the desktop words it ("Project N"). */
+type Source = { db: HubDb } & ({ name: string; projectIndex?: undefined } | { name?: undefined; projectIndex: number });
+
+function normalizeSources(sources: ReportSource[]): Source[] {
+  return sources.map((s, idx) => ('db' in s && s.name ? { name: s.name, db: s.db } : { projectIndex: idx + 1, db: 'db' in s ? s.db : s }));
 }
 
 /**
@@ -34,7 +38,7 @@ export function weeklyReport(
   modelRef: (id: string) => ModelRef,
   at = Date.now(),
   days: 7 | 30 = 7,
-  projectName = 'Proyecto',
+  projectName?: string,
 ): WeeklyReport {
   return weeklyReportMulti([{ name: projectName, db }], modelRef, at, days);
 }
@@ -82,7 +86,7 @@ export function weeklyReportMulti(
   let firstTryTotal = 0;
   let firstTryOk = 0;
 
-  for (const { name, db } of sources) {
+  for (const { name, projectIndex, db } of sources) {
     let projTokens = 0;
     let projUsd = 0;
     let projRuns = 0;
@@ -102,7 +106,7 @@ export function weeklyReportMulti(
       projRuns += rn;
     }
     if (projTokens > 0 || projRuns > 0) {
-      projects.push({ name, tokens: projTokens, equivUsd: round(projUsd), runs: projRuns });
+      projects.push({ ...(name ? { name } : { projectIndex }), tokens: projTokens, equivUsd: round(projUsd), runs: projRuns });
     }
 
     for (const r of sumUsage(db, prev, from)) {
@@ -205,10 +209,12 @@ export function weeklyReportMulti(
       cancelled: wasteCancelled,
     },
     daily: [...dailyMap.values()],
-    projects: projects.sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name)),
+    projects: projects.sort((a, b) => b.tokens - a.tokens || (a.name ?? '').localeCompare(b.name ?? '') || (a.projectIndex ?? 0) - (b.projectIndex ?? 0)),
     roles,
+    tipItems: [],
     tips: [],
   };
+  report.tipItems = tipItemsFor(report);
   report.tips = tipsFor(report);
   return report;
 }
@@ -287,10 +293,11 @@ const cost = (s: RoleStat) => s.avgUsd ?? s.avgTokens / 1e6;
 
 /**
  * Cheaper model, same results (Fase 5.5): for each role, the most used model
- * against a cheaper one that finishes as often (within 10 points).
+ * against a cheaper one that finishes as often (within 10 points). Returned as
+ * data (Fase 18 §4.2): role ids and numbers; the desktop words them.
  */
-export function tipsFor(r: Pick<WeeklyReport, 'roles' | 'waste' | 'providers' | 'days'>): string[] {
-  const tips: string[] = [];
+export function tipItemsFor(r: Pick<WeeklyReport, 'roles' | 'waste' | 'providers' | 'days'>): ReportTip[] {
+  const tips: ReportTip[] = [];
   const byRole = new Map<string, RoleStat[]>();
   for (const s of r.roles) if (s.runs >= MIN_RUNS) byRole.set(s.role, [...(byRole.get(s.role) ?? []), s]);
   for (const [role, stats] of byRole) {
@@ -299,19 +306,30 @@ export function tipsFor(r: Pick<WeeklyReport, 'roles' | 'waste' | 'providers' | 
       .filter((s) => s !== base && cost(s) <= cost(base) * 0.6 && s.okPct >= base.okPct - 10)
       .sort((a, b) => cost(a) - cost(b))[0];
     if (!better) continue;
-    const ratio = cost(better) / cost(base);
-    tips.push(
-      `${ROLE_ES[role] ?? role}: ${better.model.label} termina el ${better.okPct} % de los pasos con ${ratio < 0.2 ? 'menos de 1/5' : `~${Math.round(ratio * 100)} %`} del costo de ${base.model.label} (${base.okPct} %). Pruébalo en tus flujos.`,
-    );
+    tips.push({
+      kind: 'cheaperModel',
+      role,
+      model: better.model,
+      okPct: better.okPct,
+      costPct: Math.round((cost(better) / cost(base)) * 100),
+      baseModel: base.model,
+      baseOkPct: base.okPct,
+    });
   }
   const total = r.providers.reduce((s, p) => s + p.tokens, 0);
   if (total > 0 && r.waste.tokens / total >= 0.15) {
-    const span = r.days === 30 ? 'del periodo' : 'de la semana';
-    tips.push(
-      `El ${Math.round((100 * r.waste.tokens) / total)} % de los tokens ${span} fue a ejecuciones fallidas o detenidas. Revisa qué las corta (permisos, presupuesto, instrucciones).`,
-    );
+    tips.push({ kind: 'waste', pct: Math.round((100 * r.waste.tokens) / total), days: r.days === 30 ? 30 : 7 });
   }
   return tips;
+}
+
+/** @deprecated Spanish wording of `tipItemsFor`, kept as the `tips` fallback for older desktops. */
+export function tipsFor(r: Pick<WeeklyReport, 'roles' | 'waste' | 'providers' | 'days'>): string[] {
+  return tipItemsFor(r).map((t) =>
+    t.kind === 'cheaperModel'
+      ? `${ROLE_ES[t.role] ?? t.role}: ${t.model.label} termina el ${t.okPct} % de los pasos con ${t.costPct < 20 ? 'menos de 1/5' : `~${t.costPct} %`} del costo de ${t.baseModel.label} (${t.baseOkPct} %). Pruébalo en tus flujos.`
+      : `El ${t.pct} % de los tokens ${t.days === 30 ? 'del periodo' : 'de la semana'} fue a ejecuciones fallidas o detenidas. Revisa qué las corta (permisos, presupuesto, instrucciones).`,
+  );
 }
 
 const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;

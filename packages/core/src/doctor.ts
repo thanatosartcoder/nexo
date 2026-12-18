@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { GlobalDb, HubDb } from '@hub/db';
-import type { CliToolStatus, DoctorCheck, DoctorReport, WorktreeView } from '@hub/shared';
+import { msg, type CliToolStatus, type DoctorCheck, type DoctorReport, type WorktreeView } from '@hub/shared';
 import { isGitRepo } from './git';
 
 const run = promisify(execFile);
@@ -78,7 +78,7 @@ function checkSqliteIntegrity(db: HubDb | GlobalDb): { ok: boolean; detail: stri
     const row = db.prepare('PRAGMA integrity_check').get() as Record<string, unknown> | undefined;
     const val = row ? String(Object.values(row)[0] ?? '') : '';
     return val.toLowerCase() === 'ok'
-      ? { ok: true, detail: 'Integridad OK' }
+      ? { ok: true, detail: 'ok' }
       : { ok: false, detail: `integrity_check: ${val || 'error'}` };
   } catch (err) {
     return { ok: false, detail: err instanceof Error ? err.message : String(err) };
@@ -133,6 +133,9 @@ export function installClaudeStatusLine(homeDir = homedir()): { scriptPath: stri
   return { scriptPath, settingsPath, backedUp };
 }
 
+/** Codes of the fixed Doctor checks; CLI checks use `cli.<toolId>` (Fase 18 §4.2). */
+export const DOCTOR_CHECK_CODES = ['git', 'claudeQuotaMonitor', 'folderPermissions', 'sqlite', 'repoWorktrees'] as const;
+
 export interface DoctorOptions {
   repoPath: string;
   db: HubDb;
@@ -145,7 +148,13 @@ export interface DoctorOptions {
   probe?: ProbeFn;
 }
 
-/** Runs full Nexo Doctor diagnostics across CLIs, Claude statusLine, folder permissions, SQLite & git worktrees. */
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/**
+ * Runs full Nexo Doctor diagnostics across CLIs, Claude statusLine, folder permissions, SQLite & git worktrees.
+ * Each check carries a stable `code` and a coded `detailMsg` (Fase 18 §4.2); `title`/`detail`/`fixLabel`
+ * are Spanish fallbacks for older desktops.
+ */
 export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   const homeDir = opts.homeDir ?? homedir();
   const hubHome = opts.hubHome ?? join(homeDir, '.hub-ia');
@@ -166,20 +175,21 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
           : t.id === 'gh'
             ? 'gh auth login'
             : undefined;
+    const base = { id: `cli:${t.id}`, category: 'cli' as const, code: `cli.${t.id}` as const, name: t.label, title: t.label };
+    const version = t.version ? { version: t.version } : {};
     if (!t.installed) {
       checks.push({
-        id: `cli:${t.id}`,
-        category: 'cli',
-        title: t.label,
+        ...base,
         status: isCoreAi && !anyAiReady ? 'error' : 'warn',
+        detailMsg: t.noteMsg ?? msg('doctor.cli.binaryMissing', { bin: t.bin }),
         detail: t.note ?? `Binario «${t.bin}» no encontrado en PATH.`,
       });
     } else if (t.authenticated === false) {
       checks.push({
-        id: `cli:${t.id}`,
-        category: 'cli',
-        title: t.label,
+        ...base,
+        ...version,
         status: 'warn',
+        detailMsg: t.noteMsg ?? msg('cli.loginPending'),
         detail: `${t.version ? `v${t.version} · ` : ''}${t.note ?? 'Sesión pendiente'}`,
         command: loginCmd,
         fixAction: 'refresh-cli',
@@ -187,10 +197,10 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       });
     } else {
       checks.push({
-        id: `cli:${t.id}`,
-        category: 'cli',
-        title: t.label,
+        ...base,
+        ...version,
         status: 'ok',
+        detailMsg: t.noteMsg ?? msg('cli.ready'),
         detail: `${t.version ? `v${t.version} · ` : ''}${t.note ?? 'Listo'}`,
       });
     }
@@ -202,12 +212,15 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     isGitRepo(opts.repoPath),
   ]);
 
+  const gitVersion = gitProbe.ok ? firstVersion(gitProbe.out) : undefined;
   checks.push({
     id: 'cli:git',
     category: 'cli',
-    title: 'Git',
+    code: 'git',
     status: gitProbe.ok ? 'ok' : 'error',
-    detail: gitProbe.ok ? `v${firstVersion(gitProbe.out) ?? 'instalado'} disponible` : 'Git no encontrado en PATH (requerido para worktrees y diffs).',
+    detailMsg: !gitProbe.ok ? msg('doctor.git.missing') : gitVersion ? msg('doctor.git.available', { version: gitVersion }) : msg('doctor.git.installed'),
+    title: 'Git',
+    detail: gitProbe.ok ? `v${gitVersion ?? 'instalado'} disponible` : 'Git no encontrado en PATH (requerido para worktrees y diffs).',
   });
 
   // 2. Claude statusLine quota monitor (ADR-0011)
@@ -215,13 +228,13 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   const scriptPath = join(homeDir, '.hub', 'claude-statusline.sh');
   const claudeSettingsPath = join(homeDir, '.claude', 'settings.json');
   const usagePath = join(homeDir, '.hub', 'claude-usage.json');
+  const quota = { id: 'quota:statusline', category: 'quota' as const, code: 'claudeQuotaMonitor' as const, title: 'Monitor de cuota Claude (statusLine)' };
 
   if (!claudeCli?.installed) {
     checks.push({
-      id: 'quota:statusline',
-      category: 'quota',
-      title: 'Monitor de cuota Claude (statusLine)',
+      ...quota,
       status: 'ok',
+      detailMsg: msg('doctor.quota.noClaude'),
       detail: 'Claude Code no está instalado; no se requiere configurar statusLine.',
     });
   } else {
@@ -242,42 +255,37 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       if (!scriptOk) missing.push('script ~/.hub/claude-statusline.sh');
       if (!settingsOk) missing.push('entrada statusLine en ~/.claude/settings.json');
       checks.push({
-        id: 'quota:statusline',
-        category: 'quota',
-        title: 'Monitor de cuota Claude (statusLine)',
+        ...quota,
         status: 'warn',
+        detailMsg: msg(!scriptOk && !settingsOk ? 'doctor.quota.missingBoth' : !scriptOk ? 'doctor.quota.missingScript' : 'doctor.quota.missingSettings'),
         detail: `Falta ${missing.join(' y ')}. Sin esto, Nexo solo ve la cuota de Claude dentro de sus propios runs.`,
         fixAction: 'install-statusline',
         fixLabel: 'Instalar statusLine',
       });
     } else if (!jqProbe.ok) {
       checks.push({
-        id: 'quota:statusline',
-        category: 'quota',
-        title: 'Monitor de cuota Claude (statusLine)',
+        ...quota,
         status: 'warn',
+        detailMsg: msg('doctor.quota.jqMissing'),
         detail: 'El script está instalado, pero falta «jq» en PATH para procesar la cuota de Claude.',
         command: 'brew install jq',
       });
     } else {
+      let detailMsg = msg('doctor.quota.ready');
       let extra = 'Configurado y listo.';
       if (existsSync(usagePath)) {
         try {
           const mins = Math.max(0, Math.round((Date.now() - statSync(usagePath).mtimeMs) / 60_000));
+          detailMsg = mins < 2 ? msg('doctor.quota.activeNow') : msg('doctor.quota.activeMinutes', { minutes: mins });
           extra = mins < 2 ? 'Activo · última lectura hace un momento.' : `Activo · última lectura hace ${mins} min.`;
         } catch {
           // Ignore stat error.
         }
       } else {
+        detailMsg = msg('doctor.quota.waiting');
         extra = 'Configurado · esperando la próxima sesión de Claude Code.';
       }
-      checks.push({
-        id: 'quota:statusline',
-        category: 'quota',
-        title: 'Monitor de cuota Claude (statusLine)',
-        status: 'ok',
-        detail: extra,
-      });
+      checks.push({ ...quota, status: 'ok', detailMsg, detail: extra });
     }
   }
 
@@ -285,15 +293,16 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   const repoHubDir = join(opts.repoPath, '.hub');
   const hubHomeWritable = existsSync(hubHome) ? isWritable(hubHome) : true;
   const repoHubWritable = existsSync(repoHubDir) ? isWritable(repoHubDir) : isWritable(opts.repoPath);
+  const foldersOk = hubHomeWritable && repoHubWritable;
+  const blockedDir = !hubHomeWritable ? hubHome : repoHubDir;
   checks.push({
     id: 'storage:dirs',
     category: 'storage',
+    code: 'folderPermissions',
+    status: foldersOk ? 'ok' : 'error',
+    detailMsg: foldersOk ? msg('doctor.folders.ok') : msg('doctor.folders.notWritable', { path: blockedDir }),
     title: 'Permisos de carpetas locales',
-    status: hubHomeWritable && repoHubWritable ? 'ok' : 'error',
-    detail:
-      hubHomeWritable && repoHubWritable
-        ? 'Lectura y escritura OK en ~/.hub-ia y .hub/ del repositorio.'
-        : `Sin permiso de escritura en ${!hubHomeWritable ? hubHome : repoHubDir}.`,
+    detail: foldersOk ? 'Lectura y escritura OK en ~/.hub-ia y .hub/ del repositorio.' : `Sin permiso de escritura en ${blockedDir}.`,
   });
 
   // 4. SQLite health (repo DB + global DB)
@@ -301,38 +310,51 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   let repoDbSize = '';
   if (opts.dbPath && existsSync(opts.dbPath)) {
     try {
-      repoDbSize = ` · ${formatKb(statSync(opts.dbPath).size)}`;
+      repoDbSize = formatKb(statSync(opts.dbPath).size);
     } catch {
       // Ignore stat error.
     }
   }
   const globalDbCheck = opts.globalDb ? checkSqliteIntegrity(opts.globalDb) : undefined;
   const sqliteOk = repoDbCheck.ok && (globalDbCheck?.ok ?? true);
+  // File names, sizes and integrity_check output are data, shown as-is.
+  const okFiles = [`hub.sqlite${repoDbSize ? ` (${repoDbSize})` : ''}`, ...(globalDbCheck ? ['global.sqlite'] : [])].join(', ');
+  const failures = [!repoDbCheck.ok ? `hub.sqlite: ${repoDbCheck.detail}` : '', globalDbCheck && !globalDbCheck.ok ? `global.sqlite: ${globalDbCheck.detail}` : '']
+    .filter(Boolean)
+    .join(' · ');
   checks.push({
     id: 'storage:sqlite',
     category: 'storage',
-    title: 'Bases de datos SQLite',
+    code: 'sqlite',
     status: sqliteOk ? 'ok' : 'error',
-    detail: sqliteOk
-      ? `hub.sqlite OK${repoDbSize}${globalDbCheck ? ' · global.sqlite OK' : ''}.`
-      : [!repoDbCheck.ok ? `hub.sqlite: ${repoDbCheck.detail}` : '', globalDbCheck && !globalDbCheck.ok ? `global.sqlite: ${globalDbCheck.detail}` : '']
-          .filter(Boolean)
-          .join(' · '),
+    detailMsg: sqliteOk ? msg('doctor.sqlite.ok', { files: okFiles }) : msg('doctor.sqlite.failed', { detail: failures }),
+    title: 'Bases de datos SQLite',
+    detail: sqliteOk ? `hub.sqlite OK${repoDbSize ? ` · ${repoDbSize}` : ''}${globalDbCheck ? ' · global.sqlite OK' : ''}.` : failures,
   });
 
   // 5. Git repository & orphan worktrees
   const orphans = opts.worktrees.filter((w) => w.kind === 'orphan');
+  const nOrphans = orphans.length;
+  const nWorktrees = opts.worktrees.length;
   checks.push({
     id: 'git:repo',
     category: 'git',
+    code: 'repoWorktrees',
+    status: !gitRepo ? 'warn' : nOrphans > 0 ? 'warn' : 'ok',
+    detailMsg: !gitRepo
+      ? msg('doctor.repo.notGit')
+      : nOrphans > 0
+        ? msg('doctor.repo.orphans', { count: nOrphans })
+        : msg('doctor.repo.ok', { count: nWorktrees }),
     title: 'Repositorio Git y worktrees',
-    status: !gitRepo ? 'warn' : orphans.length > 0 ? 'warn' : 'ok',
     detail: !gitRepo
       ? 'Esta carpeta no es un repositorio Git; los worktrees aislados y diffs están desactivados.'
-      : orphans.length > 0
-        ? `${orphans.length} worktree${orphans.length === 1 ? '' : 's'} huérfano${orphans.length === 1 ? '' : 's'} en .hub/worktrees ocupando espacio.`
-        : `${opts.worktrees.length} worktree${opts.worktrees.length === 1 ? '' : 's'} activos · sin huérfanos.`,
-    ...(orphans.length > 0 ? { fixAction: 'clean-orphans' as const, fixLabel: `Limpiar ${orphans.length} huérfano${orphans.length === 1 ? '' : 's'}` } : {}),
+      : nOrphans > 0
+        ? `${nOrphans} ${plural(nOrphans, 'worktree huérfano', 'worktrees huérfanos')} en .hub/worktrees ocupando espacio.`
+        : `${nWorktrees} ${plural(nWorktrees, 'worktree', 'worktrees')} activos · sin huérfanos.`,
+    ...(nOrphans > 0
+      ? { fixAction: 'clean-orphans' as const, fixParams: { count: nOrphans }, fixLabel: `Limpiar ${nOrphans} ${plural(nOrphans, 'huérfano', 'huérfanos')}` }
+      : {}),
   });
 
   const summary = {

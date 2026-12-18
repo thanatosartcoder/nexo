@@ -328,6 +328,7 @@ export interface PlayerState {
   level: number;
   streakDays: number;
   rank?: RankId;
+  /** @deprecated Spanish fallback; the desktop names the rank with `ranks.<rank>.*`. */
   rankName?: string;
   /** XP inside the current level and XP a level needs (SPEC §11.2: 500). */
   levelXp?: number;
@@ -336,20 +337,22 @@ export interface PlayerState {
 
 export type CosmeticId = 'statue' | 'park' | 'drone' | 'watchtower' | 'golden_helmet' | 'night_mode' | 'exclusive_template' | 'crown';
 
+/** The desktop names achievements with `achievements.<id>.*`; `name`/`description` are Spanish fallbacks. */
 export interface AchievementView {
   id: string;
-  name: string;
-  description: string;
+  name?: string;
+  description?: string;
   progress: number;
   target: number;
   unlockedAt?: string;
   cosmetic: CosmeticId;
 }
 
+/** The desktop names cosmetics with `cosmetics.<id>.*`; `name`/`description` are Spanish fallbacks. */
 export interface CosmeticView {
   id: CosmeticId;
-  name: string;
-  description: string;
+  name?: string;
+  description?: string;
   achievementId: string;
   unlocked: boolean;
   equipped: boolean;
@@ -359,8 +362,9 @@ export interface WeeklyGoalView {
   id: string;
   /** ISO week, e.g. 2026-W51. */
   week: string;
-  name: string;
-  description: string;
+  /** Spanish fallbacks; the desktop names goals with `goals.<id>.*`. */
+  name?: string;
+  description?: string;
   progress: number;
   target: number;
   unit?: '%';
@@ -372,9 +376,11 @@ export interface WeeklyGoalView {
 }
 
 export interface XpEventView {
+  /** XP kind (`flow_done`, `task_under_budget`, `handoff_ok`, `cross_review`, `goal_claimed`): the desktop labels it with `xp.<kind>`. */
   kind: string;
   amount: number;
-  label: string;
+  /** @deprecated Spanish fallback; use `kind`. */
+  label?: string;
   at: string;
   module?: string;
 }
@@ -520,16 +526,35 @@ export type DoctorStatus = 'ok' | 'warn' | 'error';
 
 export type DoctorFixAction = 'install-statusline' | 'clean-orphans' | 'refresh-cli';
 
+/**
+ * Stable codes of the Doctor checks (Fase 18 §4.2). CLI checks use `cli.<toolId>` (e.g. `cli.claude-code`);
+ * the desktop titles them with `name` (a proper name), the rest with `doctor.<code>.title`.
+ */
+export type DoctorCheckCode = 'git' | 'claudeQuotaMonitor' | 'folderPermissions' | 'sqlite' | 'repoWorktrees' | `cli.${string}`;
+
 export interface DoctorCheck {
   id: string;
   category: 'cli' | 'quota' | 'storage' | 'git';
-  title: string;
+  /** Stable check code (Fase 18): the desktop picks the title by it. */
+  code: DoctorCheckCode;
+  /** Proper name for checks titled by data (CLI tools: "Claude Code", "GitHub CLI"). */
+  name?: string;
+  /** Tool version, shown as-is (e.g. "v2.1.0 · <detail>"). */
+  version?: string;
   status: DoctorStatus;
-  detail: string;
+  /** Coded status/advice; raw paths, versions and errors travel in its params. */
+  detailMsg: Msg;
   /** Optional terminal command the user can run to resolve manually. */
   command?: string;
-  /** Built-in 1-click repair action supported by the core. */
+  /** Built-in 1-click repair action supported by the core; the desktop labels it with `doctor.fix.<fixAction>`. */
   fixAction?: DoctorFixAction;
+  /** Values for the fix label (`clean-orphans`: `{ count }`). */
+  fixParams?: Record<string, string | number>;
+  /** @deprecated Spanish fallback for older desktops; use `code`/`name`. */
+  title?: string;
+  /** @deprecated Spanish fallback for older desktops; use `detailMsg`. */
+  detail?: string;
+  /** @deprecated Spanish fallback for older desktops; use `fixAction` + `fixParams`. */
   fixLabel?: string;
 }
 
@@ -548,6 +573,9 @@ export interface CliToolStatus {
   installed: boolean;
   version?: string;
   authenticated?: boolean;
+  /** Coded status note (Fase 18): `cli.*` codes. */
+  noteMsg?: Msg;
+  /** @deprecated Spanish fallback for older desktops; use `noteMsg`. */
   note?: string;
 }
 
@@ -793,7 +821,10 @@ export interface DailyUsagePoint {
 }
 
 export interface ProjectUsageRow {
-  name: string;
+  /** Repository name; absent for an unnamed source, which carries `projectIndex` instead. */
+  name?: string;
+  /** 1-based position of an unnamed source ("Project N" is the desktop's wording). */
+  projectIndex?: number;
   tokens: number;
   equivUsd: number;
   runs: number;
@@ -819,8 +850,19 @@ export interface WeeklyReport {
   projects?: ProjectUsageRow[];
   /** Last 30 days, by role then cheapest first. */
   roles: RoleStat[];
+  /** Structured savings tips (Fase 18): the desktop words them. */
+  tipItems: ReportTip[];
+  /** @deprecated Spanish fallback for older desktops; use `tipItems`. */
   tips: string[];
 }
+
+/**
+ * A savings tip as data. `role` is a role id (`researcher`, never `'Investigador'`).
+ * `costPct` is the cheaper model's cost as a % of the base model's (under 20: "less than 1/5").
+ */
+export type ReportTip =
+  | { kind: 'cheaperModel'; role: string; model: ModelRef; okPct: number; costPct: number; baseModel: ModelRef; baseOkPct: number }
+  | { kind: 'waste'; pct: number; days: 7 | 30 };
 
 export type PrStateFilter = 'open' | 'closed' | 'all';
 export type PrCheckStatus = 'queued' | 'in_progress' | 'completed';

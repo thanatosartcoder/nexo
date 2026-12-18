@@ -670,6 +670,13 @@ export const es = {
   markdown: {
     code: 'código',
   },
+  xp: {
+    flow_done: 'Flujo terminado',
+    task_under_budget: 'Tarea bajo presupuesto',
+    handoff_ok: 'Traspaso exitoso',
+    cross_review: 'Revisión cruzada',
+    goal_claimed: 'Objetivo semanal',
+  },
   roles: {
     planner: 'Planner',
     investigator: 'Investigador',
@@ -1129,6 +1136,56 @@ export const es = {
     doctor: {
       statusLineInstalled: 'statusLine de Claude instalado en {path}.',
       statusLineInstalledBackup: 'statusLine de Claude instalado en {path} (respaldo guardado en settings.json.bak).',
+      cli: { binaryMissing: 'Binario «{bin}» no encontrado en PATH.' },
+      git: {
+        available: 'v{version} disponible',
+        installed: 'Instalado',
+        missing: 'Git no encontrado en PATH (requerido para worktrees y diffs).',
+      },
+      quota: {
+        noClaude: 'Claude Code no está instalado; no se requiere configurar statusLine.',
+        missingScript: 'Falta el script ~/.hub/claude-statusline.sh. Sin esto, Nexo solo ve la cuota de Claude dentro de sus propios runs.',
+        missingSettings:
+          'Falta la entrada statusLine en ~/.claude/settings.json. Sin esto, Nexo solo ve la cuota de Claude dentro de sus propios runs.',
+        missingBoth:
+          'Falta el script ~/.hub/claude-statusline.sh y la entrada statusLine en ~/.claude/settings.json. Sin esto, Nexo solo ve la cuota de Claude dentro de sus propios runs.',
+        jqMissing: 'El script está instalado, pero falta «jq» en PATH para procesar la cuota de Claude.',
+        activeNow: 'Activo · última lectura hace un momento.',
+        activeMinutes: 'Activo · última lectura hace {minutes} min.',
+        ready: 'Configurado y listo.',
+        waiting: 'Configurado · esperando la próxima sesión de Claude Code.',
+      },
+      folders: {
+        ok: 'Lectura y escritura OK en ~/.hub-ia y .hub/ del repositorio.',
+        notWritable: 'Sin permiso de escritura en {path}.',
+      },
+      sqlite: {
+        ok: 'Bases de datos OK: {files}.',
+        failed: 'Falló la comprobación de integridad: {detail}',
+      },
+      repo: {
+        notGit: 'Esta carpeta no es un repositorio Git; los worktrees aislados y diffs están desactivados.',
+        orphans: '{count, plural, one {# worktree huérfano} other {# worktrees huérfanos}} en .hub/worktrees ocupando espacio.',
+        ok: '{count, plural, one {# worktree activo} other {# worktrees activos}} · sin huérfanos.',
+      },
+    },
+    cli: {
+      notInstalled: 'No instalado en PATH',
+      modelsAvailable: '{count, plural, one {# modelo disponible} other {# modelos disponibles}}',
+      loginPending: 'Sesión pendiente',
+      ready: 'Listo',
+      ghOptional: 'Opcional (PRs y CI)',
+      sessionActive: 'Sesión activa',
+      runGhLogin: 'Ejecuta gh auth login',
+      tokeiActive: 'Conteo rápido activo',
+      tokeiOptional: 'Opcional (usa contador propio)',
+    },
+    game: {
+      goalUnavailable: 'Ese objetivo ya no se puede reclamar.',
+      goalAlreadyClaimed: 'Ese premio ya se reclamó.',
+      goalNotDone: 'El objetivo todavía no está cumplido.',
+      cosmeticUnknown: 'No existe el cosmético {id}.',
+      cosmeticLocked: 'Desbloquea su logro para usar este premio.',
     },
     pr: {
       commentPosted: 'Comentario publicado en GitHub.',

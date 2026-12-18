@@ -285,8 +285,8 @@ export const BuildingMesh = memo(function BuildingMesh({
               <span className="font-mono text-xl font-medium text-gold drop-shadow-[0_2px_10px_rgb(235_199_122/0.55)]">+{celebration.amount} XP</span>
               <span className="glass flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] text-text">
                 <span className="grid h-4 w-4 place-items-center rounded-full bg-gemini text-[10px] text-cta-text">✓</span>
-                {celebration.label}
-                {celebration.label === 'Flujo terminado' && ` ${t('city.floorGained')}`}
+                {xpLabel(celebration.kind, celebration.label)}
+                {celebration.kind === 'flow_done' && ` ${t('city.floorGained')}`}
               </span>
             </div>
           )}
@@ -335,6 +335,20 @@ export const BuildingMesh = memo(function BuildingMesh({
     </group>
   );
 });
+
+const XP_KEY: Record<string, MessageKey> = {
+  flow_done: 'xp.flow_done',
+  task_under_budget: 'xp.task_under_budget',
+  handoff_ok: 'xp.handoff_ok',
+  cross_review: 'xp.cross_review',
+  goal_claimed: 'xp.goal_claimed',
+};
+
+/** Label of an XP kind in the UI language; the core's fallback when the kind is unknown or missing. */
+export function xpLabel(kind: string | undefined, fallback: string): string {
+  const key = kind ? XP_KEY[kind] : undefined;
+  return key ? t(key) : fallback;
+}
 
 export function roleLabel(role: string): string {
   const map: Record<string, MessageKey> = {
