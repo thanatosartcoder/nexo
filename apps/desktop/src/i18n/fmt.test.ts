@@ -19,4 +19,8 @@ describe('fmt', () => {
     expect(fmt.relative(NOW - 5 * 60_000, NOW)).toBe('5 min. ago');
     expect(fmt.relative(NOW - 2 * 86_400_000, NOW)).toBe('2 days ago');
   });
+  it('returns a dash for unparseable dates instead of throwing', () => {
+    expect(fmt.relative('not a date', NOW)).toBe('—');
+    expect(fmt.relative(Number.NaN, NOW)).toBe('—');
+  });
 });

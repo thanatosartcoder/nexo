@@ -12,7 +12,9 @@ export const fmt = {
   dateTime: (d: DateIn, opts: Intl.DateTimeFormatOptions) => toDate(d).toLocaleString(intlLocale(), opts),
   /** «hace 5 min» / «5 min. ago»; under 45 s it says «hace un momento». */
   relative(ts: DateIn, now = Date.now()): string {
-    const s = Math.round((now - toDate(ts).getTime()) / 1000);
+    const ms = toDate(ts).getTime();
+    if (!Number.isFinite(ms)) return '—'; // unparseable input must not reach Intl (RangeError)
+    const s = Math.round((now - ms) / 1000);
     if (s < 45) return t('common.justNow');
     const rtf = new Intl.RelativeTimeFormat(intlLocale(), { numeric: 'always', style: 'short' });
     if (s < 3600) return rtf.format(-Math.round(s / 60), 'minute');
