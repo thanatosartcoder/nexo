@@ -3,11 +3,13 @@ import { Check, CheckSquare, Copy, Square } from 'lucide-react';
 import { parseMarkdown, type MarkdownBlock, type MarkdownInline } from '@hub/shared';
 import { tokenizeCodeLine, type TokenKind } from './diffSyntax';
 import { cx } from './primitives';
+import { useT } from '../i18n';
 
 const TOKEN_COLOR: Record<TokenKind, string> = {
   kw: 'text-claude',
   str: 'text-gemini',
   num: 'text-gold',
+  // i18n-ignore class names
   cmt: 'text-text-muted italic',
   type: 'text-blueprint',
   var: 'text-warning',
@@ -94,6 +96,7 @@ function renderInlines(nodes: MarkdownInline[], keyPrefix: string): ReactNode {
 }
 
 function CodeBlock({ code, lang }: { code: string; lang?: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const ext = lang ? LANG_EXT[lang.toLowerCase()] : undefined;
   const lines = useMemo(() => code.split('\n'), [code]);
@@ -107,14 +110,14 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   return (
     <div className="overflow-hidden rounded-[12px] border border-line bg-bg-deep/95">
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
-        <span className="font-mono text-[10.5px] uppercase tracking-wider text-text-muted">{lang || 'código'}</span>
+        <span className="font-mono text-[10.5px] uppercase tracking-wider text-text-muted">{lang || t('markdown.code')}</span>
         <button
           type="button"
           onClick={copy}
           className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[10.5px] text-text-muted transition-colors hover:bg-glass-hover hover:text-text"
         >
           {copied ? <Check size={11} className="text-gemini" /> : <Copy size={11} />}
-          {copied ? 'Copiado' : 'Copiar'}
+          {copied ? t('common.copied') : t('common.copy')}
         </button>
       </div>
       <pre className="max-h-80 overflow-auto p-3 font-mono text-[11.5px] leading-relaxed text-text-2">
@@ -185,6 +188,7 @@ function renderBlocks(
             key={key}
             className={cx(
               'space-y-1.5',
+              // i18n-ignore class names
               block.ordered && 'list-decimal pl-5',
             )}
           >

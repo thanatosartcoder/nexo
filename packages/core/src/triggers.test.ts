@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -153,7 +154,7 @@ exit 2
       adapters: [fakeAdapter('gemini', GEMINI, { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl'), FAKE_CLI_APPEND: FILE })],
     });
     const events: HubEvent[] = [];
-    orch.subscribe((e) => events.push(e));
+    orch.subscribe((e) => events.push(coded(e)));
     await orch.init();
     orch.routing.updateSettings({ llmClassifier: false });
     await orch.handle({

@@ -1,16 +1,17 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { Provider, QuotaWindow } from '@hub/shared';
 import { color } from '@hub/ui';
+import { fmt, describeMsg, intlLocale, useT, type MessageKey } from '../i18n';
 import { useHub } from '../state/store';
 import { ProviderBadge, cx } from './primitives';
 
 const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode' };
-const WINDOW_LABEL = { '5h': 'Sesión · 5 h', '7d': 'Semana · 7 d' } as const;
+const WINDOW_LABEL = { '5h': 'quotas.window.5h', '7d': 'quotas.window.7d' } as const satisfies Record<string, MessageKey>;
 const EFFORTS = [
-  { value: 'low', label: 'Bajo' },
-  { value: 'medium', label: 'Medio' },
-  { value: 'high', label: 'Alto' },
-] as const;
+  { value: 'low', label: 'quotas.effortLow' },
+  { value: 'medium', label: 'quotas.effortMedium' },
+  { value: 'high', label: 'quotas.effortHigh' },
+] as const satisfies readonly { value: string; label: MessageKey }[];
 
 function useNow(ms = 30_000): number {
   const [now, setNow] = useState(Date.now());
@@ -21,14 +22,14 @@ function useNow(ms = 30_000): number {
   return now;
 }
 
-function resetsIn(iso: string, now: number): string | undefined {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return undefined;
-  const min = Math.max(0, Math.round((t - now) / 60_000));
-  if (min < 60) return `se reinicia en ${min} min`;
+function resetsIn(t: ReturnType<typeof useT>, iso: string, now: number): string | undefined {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return undefined;
+  const min = Math.max(0, Math.round((at - now) / 60_000));
+  if (min < 60) return t('quotas.resetsInMin', { min });
   const h = Math.floor(min / 60);
-  if (h < 48) return `se reinicia en ${h} h ${min % 60} min`;
-  return `se reinicia en ${Math.round(h / 24)} días`;
+  if (h < 48) return t('quotas.resetsInHours', { h, min: min % 60 });
+  return t('quotas.resetsInDays', { n: Math.round(h / 24) });
 }
 
 function toneColor(pct: number): string {
@@ -42,9 +43,10 @@ function pick(quotas: QuotaWindow[], provider: Provider, window: '5h' | '7d'): Q
 }
 
 function WindowBar({ q, now }: { q?: QuotaWindow; now: number }) {
+  const t = useT();
   if (!q) return null;
   const pct = Math.min(100, Math.max(0, q.usedPct));
-  const label = WINDOW_LABEL[q.window];
+  const label = t(WINDOW_LABEL[q.window]);
   if (q.stale) {
     return (
       <div>
@@ -52,7 +54,7 @@ function WindowBar({ q, now }: { q?: QuotaWindow; now: number }) {
           <span className="label-mono">{label}</span>
           <span className="font-mono text-sm text-text-muted">—</span>
         </div>
-        <p className="mt-1 text-[12px] text-text-muted">Se reinició. El dato nuevo llega con la próxima ejecución de este proveedor.</p>
+        <p className="mt-1 text-[12px] text-text-muted">{t('quotas.staleNote')}</p>
       </div>
     );
   }
@@ -61,13 +63,13 @@ function WindowBar({ q, now }: { q?: QuotaWindow; now: number }) {
       <div className="flex items-baseline justify-between gap-3">
         <span className="label-mono">{label}</span>
         <span className="font-mono text-sm" style={{ color: toneColor(pct) }}>
-          {Math.round(pct)} %
+          {t('quotas.pct', { pct: Math.round(pct) })}
         </span>
       </div>
       <div
         className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-raised"
         role="progressbar"
-        aria-label={`${label}: ${Math.round(pct)} % usado`}
+        aria-label={t('quotas.usedAria', { label, pct: Math.round(pct) })}
         aria-valuenow={Math.round(pct)}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -75,13 +77,14 @@ function WindowBar({ q, now }: { q?: QuotaWindow; now: number }) {
         <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, background: toneColor(pct) }} />
       </div>
       <p className="mt-1 font-mono text-[11px] text-text-muted">
-        {[resetsIn(q.resetsAt, now), q.source === 'cli' ? 'dato del CLI' : 'estimado'].filter(Boolean).join(' · ')}
+        {[resetsIn(t, q.resetsAt, now), q.source === 'cli' ? t('quotas.sourceCli') : t('quotas.sourceEstimate')].filter(Boolean).join(' · ')}
       </p>
     </div>
   );
 }
 
 const ProviderCard = memo(function ProviderCard({ provider, now }: { provider: Provider; now: number }) {
+  const t = useT();
   const quotas = useHub((s) => s.quotas);
   const allForecasts = useHub((s) => s.forecasts);
   const runs = useHub((s) => s.runs);
@@ -90,24 +93,27 @@ const ProviderCard = memo(function ProviderCard({ provider, now }: { provider: P
   const w7 = useMemo(() => pick(quotas, provider, '7d'), [quotas, provider]);
   const { tokens, cost } = useMemo(() => {
     const cutoff = now - 86_400_000;
-    let t = 0;
+    let tk = 0;
     let c = 0;
     for (const r of runs) {
       if (r.model.provider === provider && Date.parse(r.startedAt) > cutoff) {
-        t += r.tokens;
+        tk += r.tokens;
         c += r.costUsd ?? 0;
       }
     }
-    return { tokens: t, cost: c };
+    return { tokens: tk, cost: c };
   }, [runs, provider, now]);
 
   return (
-    <section className="rounded-2xl border border-line bg-surface/60 p-4" aria-label={`Cuota de ${NAMES[provider]}`}>
+    <section className="rounded-2xl border border-line bg-surface/60 p-4" aria-label={t('quotas.providerAria', { name: NAMES[provider] })}>
       <header className="flex items-center gap-2.5">
         <ProviderBadge provider={provider} size={24} />
         <h3 className="text-[15px] font-medium text-text">{NAMES[provider]}</h3>
         <span className="ml-auto font-mono text-[11px] text-text-muted">
-          24 h · {tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens} tokens · ${cost.toFixed(3)}
+          {t('quotas.usage24h', {
+            tokens: tokens >= 1000 ? `${fmt.number(Math.round(tokens / 100) / 10)}k` : fmt.number(tokens),
+            cost: `$${cost.toLocaleString(intlLocale(), { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`,
+          })}
         </span>
       </header>
       {w5 || w7 ? (
@@ -116,7 +122,7 @@ const ProviderCard = memo(function ProviderCard({ provider, now }: { provider: P
           <WindowBar q={w7} now={now} />
         </div>
       ) : (
-        <p className="mt-3 text-sm text-text-muted">Sin datos todavía: aparecen con la primera ejecución.</p>
+        <p className="mt-3 text-sm text-text-muted">{t('quotas.noData')}</p>
       )}
       {forecasts.length > 0 && (
         <ul className="mt-3 space-y-1">
@@ -126,7 +132,7 @@ const ProviderCard = memo(function ProviderCard({ provider, now }: { provider: P
               className="text-[13px] leading-snug"
               style={{ color: f.tone === 'danger' ? color.danger : f.tone === 'warn' ? color.warning : color.text2 }}
             >
-              {f.text}
+              {describeMsg(f.msg, f.text)}
             </li>
           ))}
         </ul>
@@ -137,6 +143,7 @@ const ProviderCard = memo(function ProviderCard({ provider, now }: { provider: P
 
 /** Cuotas y uso (SPEC §8): windows, reset times, forecasts and effort. */
 export function QuotasPanel({ className }: { className?: string }) {
+  const t = useT();
   const now = useNow();
   const settings = useHub((s) => s.settings);
   const send = useHub((s) => s.send);
@@ -147,8 +154,8 @@ export function QuotasPanel({ className }: { className?: string }) {
       <ProviderCard provider="claude" now={now} />
       {settings && (
         <div className="flex items-center justify-between gap-3 px-1">
-          <span className="label-mono">Esfuerzo</span>
-          <div className="flex gap-1 rounded-full border border-line p-1" role="radiogroup" aria-label="Esfuerzo de los agentes">
+          <span className="label-mono">{t('quotas.effort')}</span>
+          <div className="flex gap-1 rounded-full border border-line p-1" role="radiogroup" aria-label={t('quotas.effortAria')}>
             {EFFORTS.map((e) => (
               <button
                 key={e.value}
@@ -161,13 +168,13 @@ export function QuotasPanel({ className }: { className?: string }) {
                   settings.effort === e.value ? 'bg-cta text-cta-text' : 'text-text-2 hover:text-text',
                 )}
               >
-                {e.label}
+                {t(e.label)}
               </button>
             ))}
           </div>
         </div>
       )}
-      {mode === 'simulated' && <p className="px-1 text-xs text-text-muted">Datos simulados: no hay orquestador conectado.</p>}
+      {mode === 'simulated' && <p className="px-1 text-xs text-text-muted">{t('quotas.simulated')}</p>}
     </div>
   );
 }

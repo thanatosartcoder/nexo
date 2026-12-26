@@ -12,6 +12,8 @@ import {
   detectSubmodules,
   importsOf,
   layoutCity,
+  organizeCityPrompt,
+  organizeSubCityPrompt,
   parseOrganizedCity,
   resolveImport,
   saveCityConfig,
@@ -323,5 +325,18 @@ describe('drill-down (Plan 3, 10.1)', () => {
     const fallback = await computeSubCity(repo, root.modules, ['Frontend', 'NoExiste'], files, new Map(), []);
     expect(fallback.scope).toEqual(['Frontend']);
     expect(fallback.buildings.map((b) => b.module).sort()).toEqual(['UI', 'Vistas']);
+  });
+});
+
+describe('organize prompts', () => {
+  it('ask for module names in the reply language and keep the JSON keys', () => {
+    expect(organizeCityPrompt('tree')).toContain('names in Spanish');
+    expect(organizeCityPrompt('tree', 'en')).toContain('names in English');
+    expect(organizeCityPrompt('tree', 'en')).toContain('{ "modules": [{ "name": "...", "paths": ["..."] }] }');
+    expect(organizeSubCityPrompt('Pagos', 'sub')).toContain('names in Spanish');
+    const sub = organizeSubCityPrompt('Pagos', 'sub', 'en');
+    expect(sub).toContain('names in English');
+    expect(sub).toContain('the module "Pagos"');
+    expect(sub).toContain('{ "modules": [{ "name": "...", "paths": ["..."] }] }');
   });
 });

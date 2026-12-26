@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useHub } from '../state/store';
 import { Pill, ProviderBadge } from './primitives';
+import { describeMsg, useT } from '../i18n';
 
 /**
  * Subscription switch warning (SPEC §7.4 / §12.3): origin badge shrinks and dims,
@@ -9,6 +10,7 @@ import { Pill, ProviderBadge } from './primitives';
  * switches on its own when the countdown ends.
  */
 export function SwitchNotice() {
+  const t = useT();
   const proposal = useHub((s) => s.proposal);
   const send = useHub((s) => s.send);
   const tasks = useHub((s) => s.tasks);
@@ -23,7 +25,7 @@ export function SwitchNotice() {
   }, [proposal]);
 
   if (!proposal) return null;
-  const task = tasks.find((t) => t.id === proposal.taskId);
+  const task = tasks.find((x) => x.id === proposal.taskId);
   const totalMs = Math.max(0, proposal.autoAt - Date.now());
 
   return (
@@ -56,20 +58,20 @@ export function SwitchNotice() {
             </span>
           </div>
           <div className="min-w-0">
-            <p className="label-mono">Cambio de suscripción · {left}s</p>
+            <p className="label-mono">{t('switchNotice.title', { left })}</p>
             <h2 id="switch-title" className="mt-1 text-[15px] font-medium text-text">
-              {proposal.reason.replace(/\.+$/, '')}.
+              {describeMsg(proposal.reasonMsg, proposal.reason).replace(/\.+$/, '')}.
             </h2>
             <p id="switch-desc" className="mt-1 text-[13px] leading-relaxed text-text-2">
-              «{task?.title ?? proposal.taskId}» pasará a {proposal.to.label}. El contexto viaja por el Context Hub.
+              {t('switchNotice.body', { task: task?.title ?? proposal.taskId, model: proposal.to.label })}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2 px-5 pb-4">
           <Pill variant="cta" onClick={() => send({ c: 'switch.confirm', taskId: proposal.taskId })} autoFocus>
-            Cambiar ahora <ArrowRight size={15} />
+            {t('switchNotice.confirm')} <ArrowRight size={15} />
           </Pill>
-          <Pill onClick={() => send({ c: 'switch.cancel', taskId: proposal.taskId })}>Quedarme</Pill>
+          <Pill onClick={() => send({ c: 'switch.cancel', taskId: proposal.taskId })}>{t('switchNotice.stay')}</Pill>
         </div>
         <div className="h-1 bg-line">
           <div

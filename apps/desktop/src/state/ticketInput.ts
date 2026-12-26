@@ -1,3 +1,4 @@
+import type { Msg } from '@hub/shared';
 /**
  * Single source of truth for detecting Jira, GitHub Issues and Linear links/keys
  * across TopBar, TasksScreen modal and QuickCaptureView.
@@ -14,4 +15,9 @@ export function isTicketUrl(raw: string): boolean {
 export function isTicketInput(raw: string): boolean {
   const s = raw.trim();
   return TICKET_URL_RE.test(s) || TICKET_SHORT_RE.test(s);
+}
+
+/** Import errors the person fixes in Settings · Integrations (missing Jira/Linear credentials). */
+export function ticketNeedsSettings(m: Msg | undefined): boolean {
+  return m?.code === 'ticket.needsSettings' || m?.code === 'ticket.needsSettingsBranch';
 }

@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css';
 import { color } from '@hub/ui';
 import { subscribeShell } from '../state/shellBus';
 import { useHub } from '../state/store';
+import { t as tNow, useT } from '../i18n';
 
 const THEME = {
   background: color.bgDeep,
@@ -30,6 +31,7 @@ const THEME = {
  * Only imported inside lazy TaskDrawer so vendor-xterm stays deferred from startup.
  */
 export function WorktreeTerminal({ taskId }: { taskId: string }) {
+  const t = useT();
   const send = useHub((s) => s.send);
   const hostRef = useRef<HTMLDivElement>(null);
   const [meta, setMeta] = useState<{ cwd?: string; shell?: string; closed?: boolean }>({});
@@ -42,6 +44,7 @@ export function WorktreeTerminal({ taskId }: { taskId: string }) {
 
     const term = new XTerm({
       theme: THEME,
+      // i18n-ignore font family
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontSize: 12,
       lineHeight: 1.35,
@@ -61,7 +64,7 @@ export function WorktreeTerminal({ taskId }: { taskId: string }) {
         term.write(e.data);
       } else if (e.t === 'shell.closed') {
         setMeta((prev) => ({ ...prev, closed: true }));
-        term.writeln('\r\n\x1b[90m[sesión finalizada]\x1b[0m');
+        term.writeln(`\r\n\x1b[90m${tNow('terminal.sessionEnded')}\x1b[0m`);
       }
     });
 
@@ -116,14 +119,14 @@ export function WorktreeTerminal({ taskId }: { taskId: string }) {
             onClick={() => setRestartKey((n) => n + 1)}
             className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[10px] text-text hover:bg-glass-hover"
           >
-            <RotateCw size={10} /> Reiniciar
+            <RotateCw size={10} /> {t('terminal.restart')}
           </button>
         )}
       </div>
       <div
         ref={hostRef}
         className="min-h-0 flex-1 p-2"
-        aria-label="Terminal interactiva del worktree"
+        aria-label={t('terminal.worktreeLabel')}
       />
     </div>
   );

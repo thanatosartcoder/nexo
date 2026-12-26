@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,7 +37,7 @@ describe('Per-task baseBranch (existing branch worktree, diff & merge without sw
       commitPollMs: 0,
     });
     const events: HubEvent[] = [];
-    orch.subscribe((e) => events.push(e));
+    orch.subscribe((e) => events.push(coded(e)));
     await orch.init();
 
     try {

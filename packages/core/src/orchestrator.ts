@@ -13,6 +13,7 @@ import type {
   HubCommand,
   HubEvent,
   ModelRef,
+  Msg,
   PermissionRequest,
   PrDetail,
   PrPanelError,
@@ -40,7 +41,8 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { renderPromptTemplate } from '@hub/shared';
+import { HubError, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
+import { RUN_CANCELLED } from '@hub/adapters';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
@@ -65,6 +67,7 @@ import {
   MergeConflictError,
   changedFilesForBranch,
   changedFilesForTask,
+  diffReason,
   ensureArenaWorktree,
   ensureTaskWorktree,
   excludeHubDirs,
@@ -86,6 +89,7 @@ import {
 import { WorkflowEngine, type StepContext } from './workflow-engine';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
+import { AGENT, RUN_LINES } from './agent-text';
 import { inferTaskModule } from './task-module';
 
 export interface OrchestratorConfig {
@@ -142,14 +146,7 @@ const PR_POLL_IDLE_MS = 60_000;
 const PR_LIST_FRESH_MS = 15_000;
 const PR_DETAIL_FRESH_MS = 10_000;
 
-const AGENT_GUIDE = [
-  'Trabajas desde Hub IA, junto con agentes de otros proveedores.',
-  'El servidor MCP "context-hub" es la fuente de verdad del proyecto:',
-  '- Al empezar, llama a get_project_context.',
-  '- Registra las decisiones técnicas con save_decision.',
-  '- Antes de terminar, llama a write_handoff con objetivo, hecho, pendiente, archivos y decisiones.',
-  '- Ejecuta un solo comando simple por llamada en terminal (sin encadenar con &&, ;, | ni redirecciones).',
-].join('\n');
+const AGENT_GUIDE = AGENT.guide;
 
 interface ActiveRun {
   run: Run;
@@ -275,6 +272,7 @@ export class Orchestrator {
     this.library = new FlowLibrary(cfg.repoPath, {
       knownModels: () => new Set(this.catalog.keys()),
       exclusive: () => this.game.isEquipped('exclusive_template'),
+      locale: () => this.locale(),
       onChange: () => {
         this.emit({ t: 'flows.updated', flows: this.library.entries() });
         this.game.check();
@@ -304,6 +302,7 @@ export class Orchestrator {
       createTask: (title, description, opts) => this.createTask(title, description, undefined, opts),
       startArena: (taskId, models, opts) => this.arenas.start(taskId, models, opts),
       resolveStepPrompt: (taskId, step) => this.resolveStepPrompt(taskId, step),
+      locale: () => this.locale(),
     });
     this.arenas = new Arenas({
       db: cfg.db,
@@ -330,6 +329,7 @@ export class Orchestrator {
       apply: async (taskId, slug) => void (await this.workflows.apply(taskId, slug, { auto: true })),
       setting: (k) => this.repo.setting(k),
       setSetting: (k, v) => this.repo.setSetting(k, v),
+      locale: () => this.locale(),
     });
     this.prPanel = new PrPanelService(cfg.repoPath, cfg.ghBin ?? 'gh', cfg.ghProbe);
     this.triggers = new TriggerWatcher({
@@ -342,6 +342,7 @@ export class Orchestrator {
       apply: async (taskId, slug) => void (await this.workflows.apply(taskId, slug, { auto: true })),
       setting: (k) => this.repo.setting(k),
       setSetting: (k, v) => this.repo.setSetting(k, v),
+      locale: () => this.locale(),
     });
   }
 
@@ -411,7 +412,7 @@ export class Orchestrator {
   private track<T>(p: Promise<T>): Promise<T> {
     this.background.add(p);
     void p
-      .catch((err: unknown) => this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) }))
+      .catch((err: unknown) => this.emit(errorEvent(err)))
       .finally(() => this.background.delete(p));
     return p;
   }
@@ -452,7 +453,7 @@ export class Orchestrator {
     const row = this.repo.taskRow(taskId);
     const from = this.repo.taskRow(fromId);
     const handoff = this.store.getHandoff(fromId);
-    if (!row || !from || !handoff) throw new Error('Esa tarea no dejó un traspaso para reutilizar.');
+    if (!row || !from || !handoff) throw new HubError(msg('task.noHandoff'));
     return reusePrompt(row.title, row.description ?? undefined, from as any, handoff);
   }
 
@@ -467,9 +468,9 @@ export class Orchestrator {
       const model = this.queuedModel(row);
       if (!model) continue;
       this.repo.setQueued(row.id, false);
-      this.emit({ t: 'notice', tone: 'info', message: `«${row.title}»: ${this.modelRef(model).label} tiene cuota de nuevo; la tarea arranca.` });
+      this.emit(noticeEvent('info', msg('task.quotaBack', { title: row.title, model: this.modelRef(model).label })));
       await this.startRun(row.id, { model }).catch((err) => {
-        this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+        this.emit(errorEvent(err));
         this.emit({ t: 'task.updated', task: this.repo.task(row.id)! });
       });
     }
@@ -483,9 +484,9 @@ export class Orchestrator {
 
   private queueRun(taskId: string, queued: boolean): void {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    if (queued && (this.runningFor(taskId) || this.repo.openWorkflowFor(taskId))) throw new Error('La tarea ya está en marcha o tiene un flujo abierto.');
-    if (queued && row.status === 'done') throw new Error('La tarea ya está terminada.');
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (queued && (this.runningFor(taskId) || this.repo.openWorkflowFor(taskId))) throw new HubError(msg('task.busyOrFlow'));
+    if (queued && row.status === 'done') throw new HubError(msg('task.alreadyDone'));
     this.repo.setQueued(taskId, queued);
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
     if (queued) this.track(this.startWaiting());
@@ -601,6 +602,8 @@ export class Orchestrator {
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
           this.emitSettings();
+          // Built-in templates are listed in the UI language (Fase 18 §4.3).
+          if (cmd.patch.locale !== undefined) this.emit({ t: 'flows.updated', flows: this.library.entries() });
           break;
         case 'price.update':
           this.repo.setPrice(cmd.price);
@@ -622,7 +625,7 @@ export class Orchestrator {
           const { warnings } = this.library.save(cmd.yaml, cmd.previousSlug);
           this.emit({ t: 'flows.updated', flows: this.library.entries() });
           this.game.check();
-          if (warnings.length) this.emit({ t: 'notice', tone: 'warn', message: `Flujo guardado con avisos: ${warnings.join('; ')}` });
+          if (warnings.length) this.emit(noticeEvent('warn', msg('flow.savedWithWarnings', { warnings: warnings.join('; ') })));
           break;
         }
         case 'flow.delete':
@@ -733,14 +736,14 @@ export class Orchestrator {
         case 'memory.update': {
           if (cmd.source === 'context') {
             await this.store.writeMasterContext(cmd.body);
-            this.emit({ t: 'notice', tone: 'info', message: 'CONTEXT.md guardado y reindexado.' });
+            this.emit(noticeEvent('info', msg('memory.contextSaved')));
           } else if (cmd.source === 'decision') {
             const ok = await this.store.updateDecision(cmd.ref, cmd.title ?? '', cmd.body);
-            if (!ok) throw new Error('Esa decisión ya no existe.');
-            this.emit({ t: 'notice', tone: 'info', message: 'Decisión actualizada y reindexada.' });
+            if (!ok) throw new HubError(msg('memory.decisionGone'));
+            this.emit(noticeEvent('info', msg('memory.decisionUpdated')));
           } else if (cmd.source === 'note') {
             await this.store.saveNote(cmd.ref, cmd.title ?? '', cmd.body);
-            this.emit({ t: 'notice', tone: 'info', message: 'Nota actualizada y reindexada.' });
+            this.emit(noticeEvent('info', msg('memory.noteUpdated')));
           }
           this.emit({
             t: 'memory.listed',
@@ -751,7 +754,7 @@ export class Orchestrator {
         }
         case 'memory.createNote':
           await this.store.saveNote(undefined, cmd.title, cmd.body, cmd.module);
-          this.emit({ t: 'notice', tone: 'info', message: 'Nota guardada en el Context Hub.' });
+          this.emit(noticeEvent('info', msg('memory.noteSaved')));
           this.emit({
             t: 'memory.listed',
             entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
@@ -763,8 +766,8 @@ export class Orchestrator {
           else if (cmd.source === 'handoff') this.store.deleteHandoff(cmd.ref);
           else if (cmd.source === 'note') this.store.deleteNote(cmd.ref);
           else if (cmd.source === 'doc') this.store.deleteDoc(cmd.ref);
-          else throw new Error('CONTEXT.md se edita, no se borra desde aquí.');
-          this.emit({ t: 'notice', tone: 'info', message: 'Entrada eliminada de la memoria.' });
+          else throw new HubError(msg('memory.contextNotDeletable'));
+          this.emit(noticeEvent('info', msg('memory.entryDeleted')));
           this.emit({
             t: 'memory.listed',
             entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
@@ -785,11 +788,7 @@ export class Orchestrator {
             entries: listMemoryEntries(this.cfg.db, this.store, (p) => this.city.moduleFor(p)),
             contextMd: this.store.readMasterContext(),
           });
-          this.emit({
-            t: 'notice',
-            tone: 'info',
-            message: `${res.files} documento${res.files === 1 ? '' : 's'} importado${res.files === 1 ? '' : 's'} (${res.chunks} secciones indexadas localmente).`,
-          });
+          this.emit(noticeEvent('info', msg('memory.imported', { files: res.files, chunks: res.chunks })));
           break;
         }
         case 'arena.start':
@@ -876,7 +875,7 @@ export class Orchestrator {
           break;
       }
     } catch (err) {
-      this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+      this.emit(errorEvent(err));
     }
   }
 
@@ -918,10 +917,15 @@ export class Orchestrator {
   /** library.* / rule.* / prompt.* commands; every change re-broadcasts the whole library. */
   private handleLibrary(cmd: LibraryCommand): void {
     const lib = this.promptLibrary;
-    if (!lib) throw new Error('La librería de prompts y reglas no está disponible.');
+    if (!lib) throw new HubError(msg('library.unavailable'));
     const res = applyLibraryCommand(lib, cmd);
-    if (res.notice) this.emit({ t: 'notice', tone: 'info', message: res.notice });
+    if (res.notice) this.emit(noticeEvent('info', res.notice));
     this.emit({ t: 'library.updated', rules: lib.listRules(), prompts: lib.listPrompts() });
+  }
+
+  /** UI language mirrored from the desktop (Fase 18 §4.4); Spanish until the desktop says otherwise. */
+  locale(): 'es' | 'en' {
+    return this.routing.settings().locale ?? 'es';
   }
 
   private libraryContext() {
@@ -967,7 +971,7 @@ export class Orchestrator {
     const chosen = model ?? this.routing.route(h.level, { estimatedTokens: h.estimatedTokens })?.model ?? this.defaultModel().model;
     const baseBranch = opts.baseBranch?.trim() || undefined;
     this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model, ruleSlugs: opts.ruleSlugs });
-    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, estimatedTokens: h.estimatedTokens });
+    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, reasonMsgs: h.reasonMsgs, estimatedTokens: h.estimatedTokens });
     const explicit = opts.module?.trim();
     const module = (explicit && this.moduleNames().includes(explicit) ? explicit : undefined) ?? inferTaskModule([title, description].filter(Boolean).join('\n'), this.moduleNames(), (p) => this.city.moduleFor(p));
     if (module) this.repo.updateTask(id, { module });
@@ -985,14 +989,19 @@ export class Orchestrator {
     const { result, usage, model } = await this.routing.classify(row.title, row.description ?? undefined, this.moduleNames());
     if (usage && model) this.repo.insertUsage({ runId: '', taskId, model, ...usage });
     const now = this.repo.taskRow(taskId)!;
-    const patch: Parameters<CoreRepo['updateTask']>[1] = { level: result.level, reasons: result.reasons, estimatedTokens: result.estimatedTokens };
+    const patch: Parameters<CoreRepo['updateTask']>[1] = {
+      level: result.level,
+      reasons: result.reasons,
+      reasonMsgs: result.reasonMsgs,
+      estimatedTokens: result.estimatedTokens,
+    };
     // Re-route only if nobody picked a model and it hasn't started.
     if (!now.manual_override && now.status === 'todo') {
       const routed = this.routing.route(result.level, { estimatedTokens: result.estimatedTokens });
       if (routed) patch.model = routed.model;
     }
     this.repo.updateTask(taskId, patch);
-    this.emit({ t: 'task.classified', taskId, level: result.level, reasons: result.reasons });
+    this.emit({ t: 'task.classified', taskId, level: result.level, reasons: result.reasons, ...(result.reasonMsgs ? { reasonMsgs: result.reasonMsgs } : {}) });
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
     if (!this.noTriggers.has(taskId)) this.workflows.autoApply(taskId, result.level);
   }
@@ -1008,7 +1017,7 @@ export class Orchestrator {
     ruleSlugs?: string[] | null,
   ): void {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
     const textPatch: { title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null } = {};
     if (ruleSlugs !== undefined) textPatch.ruleSlugs = ruleSlugs;
     if (title !== undefined && title.trim()) textPatch.title = title.trim();
@@ -1042,14 +1051,14 @@ export class Orchestrator {
     opts: { model?: string; prompt?: string; handoff?: Handoff; step?: StepContext; role?: Run['role']; arena?: { id: string; key: string }; worktreeKey?: string } = {},
   ): Promise<Run> {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
     // Arena contenders and parallel workflow branches run side by side; anything else waits for the task's run.
-    if (!opts.arena && !opts.worktreeKey && this.runningFor(taskId)) throw new Error('La tarea ya tiene una ejecución en curso.');
-    if (!opts.arena && this.arenas.openFor(taskId)) throw new Error('La tarea tiene una Arena abierta: elige una propuesta o cancélala.');
+    if (!opts.arena && !opts.worktreeKey && this.runningFor(taskId)) throw new HubError(msg('flow.taskAlreadyRunning'));
+    if (!opts.arena && this.arenas.openFor(taskId)) throw new HubError(msg('task.arenaOpen'));
     // A run started on a task with a flow in progress (provider switch, undo) belongs to its current step.
     const step = opts.step ?? this.workflows.stepContext(taskId);
     if (!step && this.repo.openWorkflowFor(taskId)) {
-      throw new Error('La tarea tiene un flujo en pausa: reanúdalo o cancélalo antes de lanzar otra ejecución.');
+      throw new HubError(msg('task.flowPaused'));
     }
 
     // Without an explicit model, the router decides again: quotas may have moved.
@@ -1060,7 +1069,7 @@ export class Orchestrator {
     const model = this.modelRef(opts.model ?? routed?.model ?? row.assigned_model);
     const adapter = this.adapterFor(model.provider);
     const worktree = this.useWorktrees && step?.worktree !== false;
-    if ((opts.arena || opts.worktreeKey) && !this.useWorktrees) throw new Error('Los pasos en paralelo necesitan un repo git con worktrees.');
+    if ((opts.arena || opts.worktreeKey) && !this.useWorktrees) throw new HubError(msg('task.parallelNeedsWorktrees'));
     const startRef = worktree && row.base_branch ? await resolveStartRef(this.cfg.repoPath, row.base_branch) : undefined;
     const cwd = opts.arena
       ? await ensureArenaWorktree(this.cfg.repoPath, taskId, opts.arena.key)
@@ -1099,7 +1108,7 @@ export class Orchestrator {
 
     const prReview = step?.role === 'reviewer' && !!this.repo.prForTask(taskId);
     const prGuide = prReview
-      ? '\n\nEsta tarea revisa un pull request: al terminar tu revisión, llama a write_review_draft con summary y comments ([{ path, line, body }]) para dejar un borrador local listo para copiar. Nunca publiques nada en GitHub.'
+      ? AGENT.prReviewInstruction
       : '';
     const inherited = this.cfg.profileAllowedCommands?.() ?? [];
     const baseSystem = step ? `${AGENT_GUIDE}\n\n${step.system}${prGuide}` : AGENT_GUIDE;
@@ -1135,18 +1144,10 @@ export class Orchestrator {
     if (step?.promptSlug) explicit.push(...(lib.resolvePrompt(step.promptSlug, ctx)?.ruleSlugs ?? []));
     const res = lib.resolveEffectiveRules({ ...ctx, role: step?.role ?? role, explicitSlugs: explicit });
     if (res.missingSlugs.length) {
-      this.emit({
-        t: 'notice',
-        tone: 'warn',
-        message: `Reglas no encontradas en la librería: ${res.missingSlugs.map((s) => `«${s}»`).join(', ')}.`,
-      });
+      this.emit(noticeEvent('warn', msg('rules.missing', { slugs: res.missingSlugs.join(', ') })));
     }
     if (res.truncated) {
-      this.emit({
-        t: 'notice',
-        tone: 'warn',
-        message: `Las reglas activas superan ${MAX_RULES_BLOCK_CHARS.toLocaleString('es')} caracteres: se aplicaron solo las ${res.rules.length} primeras.`,
-      });
+      this.emit(noticeEvent('warn', msg('rules.truncated', { max: MAX_RULES_BLOCK_CHARS, count: res.rules.length })));
     }
     return res.formattedBlock;
   }
@@ -1168,6 +1169,7 @@ export class Orchestrator {
       taskTitle,
       command: req.command,
       reason: req.reason,
+      ...(req.reasonMsg ? { reasonMsg: req.reasonMsg } : {}),
       suggestedPrefix: req.suggestedPrefix,
       canAlwaysAllow: req.canAlwaysAllow,
       expiresAt: new Date(Date.now() + timeoutMs).toISOString(),
@@ -1217,10 +1219,12 @@ export class Orchestrator {
         integrations: this.routing.settings().integrations,
         ghBin: this.cfg.ghBin,
         fetchFn: this.cfg.fetchFn,
+        locale: this.locale(),
       });
       this.emit({ t: 'ticket.imported', input, ticket });
     } catch (err) {
-      this.emit({ t: 'ticket.imported', input, error: err instanceof Error ? err.message : String(err) });
+      const m = toErrorMsg(err);
+      this.emit({ t: 'ticket.imported', input, error: m.message, errorMsg: m });
     }
   }
 
@@ -1276,7 +1280,7 @@ export class Orchestrator {
     if (!entry) return;
     const taskId = entry.run.taskId;
     if (entry.run.arenaId) return this.cancelRun(runId);
-    if (this.workflows.stepContext(taskId)) return this.workflows.pause(taskId, 'Detenido por el usuario.');
+    if (this.workflows.stepContext(taskId)) return this.workflows.pause(taskId, msg('flow.stoppedByUser'));
     await this.cancelRun(runId);
     if (!this.runningFor(taskId)) {
       this.repo.updateTask(taskId, { status: 'todo' });
@@ -1293,8 +1297,8 @@ export class Orchestrator {
       {
         taskId,
         goal: [row.title, row.description].filter(Boolean).join(' — '),
-        done: last ? [last.summary || (tail ? `Últimas líneas del agente anterior:\n${tail}` : 'Ejecución sin salida')] : [],
-        pending: [`Completar: ${row.title}`],
+        done: last ? [last.summary || AGENT.handoffFallback(tail || undefined)] : [],
+        pending: [AGENT.handoffPending(row.title)],
         files: this.store.listFilesTouched(taskId),
         decisions: this.store.recentDecisions(20).filter((d) => d.taskId === taskId).map((d) => d.title),
       },
@@ -1325,7 +1329,7 @@ export class Orchestrator {
           summary = ev.summary;
         } else if (ev.type === 'error') {
           error = ev.message;
-          cancelled = ev.message === 'Ejecución cancelada';
+          cancelled = ev.message === RUN_CANCELLED;
           quotaExhausted ||= !!ev.quotaExhausted;
         }
       }
@@ -1338,24 +1342,24 @@ export class Orchestrator {
     let reportedFailure = ok && !!stepResult && !stepResult.ok;
     if (reportedFailure) {
       ok = false;
-      error = stepResult?.reason || 'El paso reportó un fallo.';
+      error = stepResult?.reason || AGENT.stepFailedFallback;
     }
 
     const testCmd = this.routing.settings().testCommand?.trim();
     if (ok && !cancelled && !run.arenaId && testCmd) {
       const changed = !!entry.lastFile || (await this.hasWorktreeDiff(input.cwd));
       if (this.workflows.shouldRunTests(run.id, changed)) {
-        out(`\n▸ Ejecutando tests: ${testCmd}\n`);
+        out(`\n${RUN_LINES.runningTests(testCmd)}\n`);
         const tr = await runProjectTests(testCmd, input.cwd);
         this.repo.insertTestRun({ runId: run.id, ...tr });
         if (!tr.ok) {
           ok = false;
           reportedFailure = true;
-          error = 'Los tests del proyecto fallaron.';
-          out(`\n\x1b[31m✖ Tests en rojo (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
-          this.emit({ t: 'notice', tone: 'warn', message: `Tests del proyecto en rojo (${(tr.durationMs / 1000).toFixed(1)} s).` });
+          error = AGENT.projectTestsFailed;
+          out(`\n\x1b[31m${RUN_LINES.testsFailed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
+          this.emit(noticeEvent('warn', msg('tests.failed', { seconds: Math.round(tr.durationMs / 100) / 10 })));
         } else {
-          out(`\n\x1b[32m✔ Tests en verde (${(tr.durationMs / 1000).toFixed(1)} s)\x1b[0m\n`);
+          out(`\n\x1b[32m${RUN_LINES.testsPassed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n`);
         }
       }
     }
@@ -1379,24 +1383,20 @@ export class Orchestrator {
           await finalizeConflictWorktree(this.cfg.repoPath, conflict.taskId, conflict.target);
           await this.merge(conflict.taskId).catch((err: unknown) => {
             this.repo.updateTask(conflict.taskId, { status: 'review' });
-            this.emit({ t: 'error', message: err instanceof Error ? err.message : String(err) });
+            this.emit(errorEvent(err));
           });
         } else {
           this.repo.updateTask(conflict.taskId, { status: 'review' });
           const d = await this.diff(conflict.taskId);
           this.emit({ t: 'task.diff', diff: { ...d, conflicts: leftover } });
-          this.emit({
-            t: 'notice',
-            tone: 'warn',
-            message: `Aún quedan marcadores de conflicto en ${leftover.join(', ')}. Revisa el diff antes de fusionar.`,
-          });
+          this.emit(noticeEvent('warn', msg('merge.conflictsLeft', { files: leftover.join(', ') })));
         }
       } else if (!cancelled) {
         this.repo.updateTask(conflict.taskId, { status: 'review' });
       }
     } else if (run.arenaId) {
       // The Arena decides the task's status once every contender is done.
-      await this.arenas.onRunFinished(this.repo.run(run.id)!).catch((err: unknown) => this.emit({ t: 'error', message: String(err instanceof Error ? err.message : err) }));
+      await this.arenas.onRunFinished(this.repo.run(run.id)!).catch((err: unknown) => this.emit(errorEvent(err)));
     } else {
       const continues = this.workflows.onRunFinished(run, { ok, cancelled, quotaExhausted, error, reportedFailure });
       if (!cancelled) this.repo.updateTask(run.taskId, { status: continues ? 'running' : ok ? 'review' : 'todo' });
@@ -1410,7 +1410,7 @@ export class Orchestrator {
     this.emit({ t: 'run.finished', runId: run.id, ok, underBudget: !budget || finished.tokens <= budget });
     this.emit({ t: 'task.updated', task: this.repo.task(run.taskId)! });
     this.emitCity();
-    if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, `${run.model.label} se quedó sin cuota.`);
+    if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, msg('quota.switch.exhausted', { model: run.model.label }));
   }
 
   private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void): void {
@@ -1418,7 +1418,7 @@ export class Orchestrator {
     switch (ev.type) {
       case 'session':
         this.repo.setRunSession(run.id, ev.sessionId);
-        out(`\x1b[2m● ${ev.model} · sesión ${ev.sessionId.slice(0, 8)}\x1b[0m\n`);
+        out(`\x1b[2m${RUN_LINES.session(ev.model, ev.sessionId.slice(0, 8))}\x1b[0m\n`);
         break;
       case 'text':
         out(ev.chunk.endsWith('\n') ? ev.chunk : ev.chunk + '\n');
@@ -1456,7 +1456,7 @@ export class Orchestrator {
         out(`\n\x1b[31m✖ ${ev.message}\x1b[0m\n`);
         break;
       case 'done':
-        out(`\x1b[2m${ev.ok ? '✓ terminado' : '✖ terminado con errores'}\x1b[0m\n`);
+        out(`\x1b[2m${RUN_LINES.done(ev.ok)}\x1b[0m\n`);
         break;
     }
   }
@@ -1473,10 +1473,10 @@ export class Orchestrator {
     this.runAlerts.add(key);
     const k = (n: number) => `${Math.round(n / 1000)}k`;
     if (level === 'warn') {
-      this.emit({ t: 'notice', tone: 'warn', message: `${run.model.label} va por el ${Math.round((used / limit) * 100)} % del presupuesto de la ejecución (${k(used)} de ${k(limit)}).` });
+      this.emit(noticeEvent('warn', msg('run.budgetWarning', { model: run.model.label, pct: Math.round((used / limit) * 100), used: k(used), limit: k(limit) })));
       return;
     }
-    this.emit({ t: 'notice', tone: 'warn', message: `Ejecución detenida: llegó a su presupuesto de ${k(limit)} tokens. Puedes continuarla con Pasar la posta.` });
+    this.emit(noticeEvent('warn', msg('run.budgetStopped', { limit: k(limit) })));
     this.track(this.userStop(run.id));
   }
 
@@ -1504,7 +1504,7 @@ export class Orchestrator {
     if (ev.window === '5h' && ev.usedPct >= this.routing.settings().switchAtPct) {
       for (const a of this.active.values()) {
         if (a.run.model.provider !== provider || this.declined.has(a.run.id)) continue;
-        this.proposeSwitch(a.run.taskId, a.run.model, `${a.run.model.label} al ${Math.round(ev.usedPct)} % de la sesión.`, a.run.id);
+        this.proposeSwitch(a.run.taskId, a.run.model, msg('quota.switch.sessionAt', { model: a.run.model.label, pct: Math.round(ev.usedPct) }), a.run.id);
       }
     }
   }
@@ -1517,11 +1517,11 @@ export class Orchestrator {
     if (this.overageWarned.has(key)) return;
     this.overageWarned.add(key);
     const name = provider === 'claude' ? 'Claude' : provider === 'gemini' ? 'Gemini' : provider;
-    const when = resetsAt ? ` hasta las ${new Date(resetsAt).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}` : '';
-    this.emit({
-      t: 'error',
-      message: `${name} superó el límite de la sesión y está usando uso adicional, que se cobra aparte de la suscripción. Hub IA no le asignará trabajo nuevo${when}.`,
-    });
+    // 24 h clock: valid in both languages.
+    const time = resetsAt ? new Date(resetsAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+    this.emit(
+      errorEvent(new HubError(resetsAt ? msg('quota.overageUntil', { provider: name, time }) : msg('quota.overage', { provider: name }))),
+    );
   }
 
   /** Dev: pretend a provider's 5 h window is at pct (SPEC §15 Fase 2 acceptance). */
@@ -1532,7 +1532,9 @@ export class Orchestrator {
   }
 
   /** Emits switch.proposed and switches on its own after the countdown, unless disabled. */
-  proposeSwitch(taskId: string, from: ModelRef, reason: string, runId?: string): void {
+  proposeSwitch(taskId: string, from: ModelRef, reason: Msg | string, runId?: string): void {
+    // A plain string is legacy/raw text (kept for callers outside the core).
+    const reasonMsg = typeof reason === 'string' ? msg('error.raw', { detail: reason }) : reason;
     if (this.proposals.has(taskId)) return;
     const row = this.repo.taskRow(taskId);
     if (!row) return;
@@ -1541,8 +1543,8 @@ export class Orchestrator {
       this.workflows.switchTarget(taskId, from) ??
       this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined, exclude: [from.provider] });
     if (!to) {
-      this.emit({ t: 'error', message: `${reason} No hay otro proveedor con cuota disponible.` });
-      this.workflows.onStuck(taskId, reason);
+      this.emit(errorEvent(new HubError(msg('quota.noProvider', nestMsg('reason', reasonMsg)))));
+      this.workflows.onStuck(taskId, reasonMsg);
       return;
     }
     const warn = this.routing.settings().warnBeforeSwitch && this.workflows.confirmSwitch(taskId) !== false;
@@ -1554,7 +1556,7 @@ export class Orchestrator {
     const ms = this.cfg.switchCountdownMs ?? 6_000;
     const timer = setTimeout(() => this.track(this.confirmSwitch(taskId)), ms);
     this.proposals.set(taskId, { from, to, runId, timer });
-    this.emit({ t: 'switch.proposed', taskId, from, to, reason, autoAt: new Date(Date.now() + ms).toISOString() });
+    this.emit({ t: 'switch.proposed', taskId, from, to, reason: reasonMsg.message, reasonMsg, autoAt: new Date(Date.now() + ms).toISOString() });
   }
 
   async confirmSwitch(taskId: string): Promise<void> {
@@ -1563,7 +1565,7 @@ export class Orchestrator {
     clearTimeout(p.timer);
     this.proposals.delete(taskId);
     this.emit({ t: 'switch.confirmed', taskId });
-    await this.passBaton(taskId, p.to.model, `Cambio automático de proveedor: ${p.from.label} se quedó sin cuota. Continúa la tarea.`);
+    await this.passBaton(taskId, p.to.model, AGENT.autoSwitchNote(p.from.label));
     this.repo.updateTask(taskId, { manual: false });
     this.lastSwitch.set(taskId, { from: p.from, to: p.to });
   }
@@ -1581,7 +1583,7 @@ export class Orchestrator {
     const s = this.lastSwitch.get(taskId);
     if (!s) return;
     this.lastSwitch.delete(taskId);
-    await this.passBaton(taskId, s.from.model, 'El usuario deshizo el cambio de proveedor: continúa tú la tarea.');
+    await this.passBaton(taskId, s.from.model, AGENT.undoSwitchNote);
     // The user chose to stay: don't propose again for this run.
     const running = this.runningFor(taskId);
     if (running) this.declined.add(running.run.id);
@@ -1609,17 +1611,17 @@ export class Orchestrator {
   // ── Diff, merge and discard (SPEC §12.1, Fase 3) ──────────────────────────
 
   private async diff(taskId: string) {
-    if (!this.useWorktrees) return { taskId, available: false, reason: 'El proyecto no es un repo git: los agentes trabajan directamente en la carpeta.', files: [] };
+    if (!this.useWorktrees) return { taskId, available: false, ...diffReason(msg('diff.notGit')), files: [] };
     const row = this.repo.taskRow(taskId);
     return taskDiff(this.cfg.repoPath, taskId, undefined, row?.base_branch ?? undefined);
   }
 
   private async merge(taskId: string): Promise<void> {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    if (this.runningFor(taskId)) throw new Error('Espera a que termine la ejecución antes de fusionar.');
-    if (this.arenas.openFor(taskId)) throw new Error('La tarea tiene una Arena abierta: elige una propuesta antes de fusionar.');
-    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new Error('El flujo sigue en marcha: espera a que termine.');
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (this.runningFor(taskId)) throw new HubError(msg('merge.waitRun'));
+    if (this.arenas.openFor(taskId)) throw new HubError(msg('merge.arenaOpen'));
+    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new HubError(msg('merge.flowRunning'));
     this.shells.close(taskId);
     let merged: { target: string; files: number };
     try {
@@ -1637,19 +1639,19 @@ export class Orchestrator {
     this.repo.updateTask(taskId, { status: 'done' });
     this.onTaskDone(taskId);
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
-    this.emit({ t: 'task.diff', diff: { taskId, available: false, reason: `Fusionada en ${target}.`, files: [] } });
-    this.emit({ t: 'notice', tone: 'info', message: `«${row.title}» fusionada en ${target} (${files} ${files === 1 ? 'archivo' : 'archivos'}).` });
+    this.emit({ t: 'task.diff', diff: { taskId, available: false, ...diffReason(msg('diff.mergedInto', { target })), files: [] } });
+    this.emit(noticeEvent('info', msg('task.merged', { title: row.title, target, files })));
     await this.refreshCity();
     this.emitCity();
   }
 
   /** Reverse-merges target into the task worktree and launches an implementer agent to resolve conflicts (Fase 7.4). */
   private async resolveConflicts(taskId: string, modelId?: string): Promise<void> {
-    if (!this.useWorktrees) throw new Error('Esta carpeta no usa worktrees.');
+    if (!this.useWorktrees) throw new HubError(msg('task.noWorktrees'));
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    if (this.runningFor(taskId)) throw new Error('La tarea tiene una ejecución en curso.');
-    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new Error('El flujo sigue en marcha.');
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (this.runningFor(taskId)) throw new HubError(msg('flow.taskBusy'));
+    if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new HubError(msg('task.flowRunning'));
 
     const { target, conflicts } = await prepareConflictWorktree(this.cfg.repoPath, taskId, row.base_branch ?? undefined);
     if (conflicts.length === 0) {
@@ -1657,37 +1659,26 @@ export class Orchestrator {
       return;
     }
     const handoff = await this.handoffFor(taskId).catch(() => undefined);
-    const intro = [
-      `Resolver conflictos de fusión al traer la rama \`${target}\` al worktree de la tarea «${row.title}».`,
-      `Archivos en conflicto:\n${conflicts.map((f) => `- ${f}`).join('\n')}`,
-      'Instrucciones:',
-      '- Edita cada archivo en conflicto para combinar correctamente los cambios de ambas ramas.',
-      '- Elimina TODOS los marcadores de conflicto (`<<<<<<<`, `=======`, `>>>>>>>`).',
-      '- No ejecutes `git merge --abort`. Cuando termines, Hub IA volverá a intentar la fusión automáticamente.',
-    ].join('\n\n');
+    const intro = AGENT.mergeConflictTask({ target, title: row.title, files: conflicts });
     const prompt = handoff
       ? buildHandoffPrompt(handoff, await this.store.getProjectContext(row.title), intro)
       : intro;
     const chosenModel = modelId || row.assigned_model || this.defaultModel().model;
     const run = await this.startRun(taskId, { model: chosenModel, prompt, handoff, role: 'implementer' });
     this.conflictRuns.set(run.id, { taskId, target, files: conflicts });
-    this.emit({
-      t: 'notice',
-      tone: 'info',
-      message: `Resolviendo conflictos en ${conflicts.join(', ')} con ${run.model.label}…`,
-    });
+    this.emit(noticeEvent('info', msg('merge.resolving', { files: conflicts.join(', '), model: run.model.label })));
   }
 
   private async discard(taskId: string): Promise<void> {
     const row = this.repo.taskRow(taskId);
-    if (!row) throw new Error(`No existe la tarea ${taskId}`);
-    if (this.runningFor(taskId)) throw new Error('Detén la ejecución antes de descartar los cambios.');
+    if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    if (this.runningFor(taskId)) throw new HubError(msg('task.stopBeforeDiscard'));
     if (this.repo.openWorkflowFor(taskId)) await this.workflows.cancel(taskId);
     this.shells.close(taskId);
     if (this.useWorktrees) await removeTaskWorktree(this.cfg.repoPath, taskId);
     this.repo.updateTask(taskId, { status: 'todo' });
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
-    this.emit({ t: 'task.diff', diff: { taskId, available: false, reason: 'Cambios descartados.', files: [] } });
+    this.emit({ t: 'task.diff', diff: { taskId, available: false, ...diffReason(msg('diff.discarded')), files: [] } });
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
@@ -1732,7 +1723,7 @@ export class Orchestrator {
 
   private adapterFor(provider: Provider): ProviderAdapter {
     const a = this.cfg.adapters.find((x) => x.provider === provider);
-    if (!a) throw new Error(`No hay adaptador instalado para ${provider}.`);
+    if (!a) throw new HubError(msg('adapter.missing', { provider }));
     return a;
   }
 
@@ -1744,12 +1735,12 @@ export class Orchestrator {
     const targets: WorktreeView[] = [];
     for (const key of [...new Set(keys)]) {
       const w = byKey.get(key);
-      if (!w) throw new Error(`El worktree «${key}» no existe en .hub/worktrees.`);
+      if (!w) throw new HubError(msg('worktrees.notFound', { key }));
       if (w.taskId && (this.runningFor(w.taskId) || w.taskStatus === 'running')) {
-        throw new Error(`No se puede borrar el worktree de una tarea en curso («${w.taskTitle ?? w.key}»).`);
+        throw new HubError(msg('worktrees.taskRunning', { task: w.taskTitle ?? w.key }));
       }
       if (w.kind === 'arena' && w.taskId && this.arenas.openFor(w.taskId)) {
-        throw new Error('No se puede borrar el worktree de una Arena abierta.');
+        throw new HubError(msg('worktrees.arenaOpen'));
       }
       targets.push(w);
     }
@@ -1760,11 +1751,12 @@ export class Orchestrator {
     }
     this.emit({ t: 'worktrees.listed', worktrees: await this.worktrees() });
     const size = freedKb >= 1024 ? `${Math.round(freedKb / 1024)} MB` : `${freedKb} KB`;
-    this.emit({
-      t: 'notice',
-      tone: 'info',
-      message: `${targets.length} worktree${targets.length === 1 ? '' : 's'} eliminado${targets.length === 1 ? '' : 's'}${freedKb > 0 ? ` (${size} liberados)` : ''}.`,
-    });
+    this.emit(
+      noticeEvent(
+        'info',
+        freedKb > 0 ? msg('worktrees.removedFreed', { count: targets.length, size }) : msg('worktrees.removed', { count: targets.length }),
+      ),
+    );
   }
 
   /** Hub IA's worktrees and the task each one belongs to (ADR-0016). */
@@ -1839,22 +1831,18 @@ export class Orchestrator {
   /** Resets custom/AI children for `scope` in `.hub/city.json` and returns to automatic folder detection. */
   private async resetCityScope(scope: string[]): Promise<void> {
     if (!scope.length) return;
-    if (!(await isGitRepo(this.cfg.repoPath))) throw new Error('Esta carpeta no es un repositorio git.');
+    if (!(await isGitRepo(this.cfg.repoPath))) throw new HubError(msg('repo.notGit'));
     const files = this.city.lastFiles.length ? this.city.lastFiles : await listRepoFiles(this.cfg.repoPath);
     saveSubCityConfig(this.cfg.repoPath, this.city.modules, scope, files, undefined);
     await this.city.refresh();
     await this.city.relayout(scope);
     await this.enterCityScope(scope);
-    this.emit({
-      t: 'notice',
-      tone: 'info',
-      message: `Interior de «${scope.at(-1)}» restablecido a subcarpetas automáticas.`,
-    });
+    this.emit(noticeEvent('info', msg('city.interiorReset', { module: scope.at(-1)! })));
   }
 
   /** Uses a cheap model on the folder tree (no source code) to build `.hub/city.json` (root or inside `scope`). */
   private async organizeCity(scope?: string[]): Promise<void> {
-    if (!(await isGitRepo(this.cfg.repoPath))) throw new Error('Esta carpeta no es un repositorio git.');
+    if (!(await isGitRepo(this.cfg.repoPath))) throw new HubError(msg('repo.notGit'));
     const files = await listRepoFiles(this.cfg.repoPath);
     const targetScope = scope?.length ? scope : [];
     const candidates = [
@@ -1866,17 +1854,17 @@ export class Orchestrator {
     if (targetScope.length) {
       const resolved = resolveScopeNode(this.city.modules, targetScope, files);
       const node = resolved.current;
-      if (!node) throw new Error(`No encuentro el edificio «${targetScope.join(' / ')}» para organizar su interior.`);
+      if (!node) throw new HubError(msg('city.buildingNotFound', { scope: targetScope.join(' / ') }));
       const scopedFiles = files.filter((f) => fileMatchesPaths(f, node.paths));
       const summary = summarizeSubtree(node.name, node.paths, scopedFiles);
       const answer = await this.routing.structured(
-        organizeSubCityPrompt(node.name, summary),
+        organizeSubCityPrompt(node.name, summary, this.locale()),
         CITY_ORGANIZE_SCHEMA,
         (out) => parseOrganizedCity(out, scopedFiles),
         candidates,
       );
       if (!answer) {
-        throw new Error(`No pude organizar el interior de «${node.name}» con los modelos baratos disponibles. Revisa tus cuotas o prueba de nuevo.`);
+        throw new HubError(msg('city.organizeInteriorFailed', { module: node.name }));
       }
       const { value, usage, model } = answer;
       if (usage) this.repo.insertUsage({ runId: '', taskId: '', model, ...usage });
@@ -1884,23 +1872,19 @@ export class Orchestrator {
       await this.city.refresh();
       await this.city.relayout(resolved.scope);
       await this.enterCityScope(resolved.scope);
-      this.emit({
-        t: 'notice',
-        tone: 'info',
-        message: `Interior de «${node.name}» organizado con ${model.label}: ${value.length} sub-módulos guardados en .hub/city.json.`,
-      });
+      this.emit(noticeEvent('info', msg('city.interiorOrganized', { module: node.name, model: model.label, count: value.length })));
       return;
     }
 
     const summary = summarizeRepoTree(this.cfg.repoPath, files);
     const answer = await this.routing.structured(
-      organizeCityPrompt(summary),
+      organizeCityPrompt(summary, this.locale()),
       CITY_ORGANIZE_SCHEMA,
       (out) => parseOrganizedCity(out, files),
       candidates,
     );
     if (!answer) {
-      throw new Error('No pude organizar la ciudad con los modelos baratos disponibles. Revisa tus cuotas o prueba de nuevo.');
+      throw new HubError(msg('city.organizeFailed'));
     }
     const { value, usage, model } = answer;
     if (usage) this.repo.insertUsage({ runId: '', taskId: '', model, ...usage });
@@ -1909,11 +1893,7 @@ export class Orchestrator {
     this.currentCityView = undefined;
     await this.city.relayout();
     this.emitCity();
-    this.emit({
-      t: 'notice',
-      tone: 'info',
-      message: `Ciudad organizada con ${model.label}: ${this.city.buildings.length} módulos guardados en .hub/city.json.`,
-    });
+    this.emit(noticeEvent('info', msg('city.organized', { model: model.label, count: this.city.buildings.length })));
   }
 
   // ── Game (SPEC §11): facts in, XP out. Nothing here looks at token counts. ──
@@ -2009,11 +1989,11 @@ export class Orchestrator {
       return;
     }
     if (!(await isGitRepo(this.cfg.repoPath))) {
-      throw new Error('Esta carpeta no es un repositorio git.');
+      throw new HubError(msg('repo.notGit'));
     }
     if (taskId) {
       const row = this.repo.taskRow(taskId);
-      if (!row) throw new Error('Tarea no encontrada.');
+      if (!row) throw new HubError(msg('task.notFound'));
       const res = await changedFilesForTask(this.cfg.repoPath, taskId, row.base_branch ?? undefined);
       this.activeImpact = {
         kind: 'task',
@@ -2103,11 +2083,9 @@ export class Orchestrator {
   private async applyDoctorFix(action: 'install-statusline' | 'clean-orphans' | 'refresh-cli'): Promise<void> {
     if (action === 'install-statusline') {
       const res = installClaudeStatusLine();
-      this.emit({
-        t: 'notice',
-        tone: 'info',
-        message: `statusLine de Claude instalado en ${res.scriptPath}${res.backedUp ? ' (respaldo guardado en settings.json.bak)' : ''}.`,
-      });
+      this.emit(
+        noticeEvent('info', msg(res.backedUp ? 'doctor.statusLineInstalledBackup' : 'doctor.statusLineInstalled', { path: res.scriptPath })),
+      );
       await this.runDoctorDiagnostics(false);
       return;
     }
@@ -2116,11 +2094,7 @@ export class Orchestrator {
       const orphanKeys = wts.filter((w) => w.kind === 'orphan').map((w) => w.key);
       if (orphanKeys.length > 0) {
         await this.removeWorktrees(orphanKeys);
-        this.emit({
-          t: 'notice',
-          tone: 'info',
-          message: `${orphanKeys.length} worktree${orphanKeys.length === 1 ? '' : 's'} huérfano${orphanKeys.length === 1 ? '' : 's'} eliminado${orphanKeys.length === 1 ? '' : 's'}.`,
-        });
+        this.emit(noticeEvent('info', msg('worktrees.orphansRemoved', { count: orphanKeys.length })));
       }
       await this.runDoctorDiagnostics(false);
       return;
@@ -2296,8 +2270,8 @@ export class Orchestrator {
     try {
       await this.refreshPrDetail(number, force);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.emit({ t: 'pr.detailError', number, message });
+      const m = toErrorMsg(err);
+      this.emit({ t: 'pr.detailError', number, msg: m });
     }
   }
 
@@ -2306,8 +2280,8 @@ export class Orchestrator {
       const files = await this.prPanel.diff(number);
       this.emit({ t: 'pr.diff', number, files });
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      this.emit({ t: 'pr.diff', number, files: [], error });
+      const m = toErrorMsg(err);
+      this.emit({ t: 'pr.diff', number, files: [], error: m.message, msg: m });
     }
   }
 
@@ -2316,8 +2290,8 @@ export class Orchestrator {
       const { log, truncated } = await this.prPanel.checkLog(runId);
       this.emit({ t: 'pr.checkLog', number, runId, log, truncated });
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      this.emit({ t: 'pr.checkLog', number, runId, log: '', truncated: false, error });
+      const m = toErrorMsg(err);
+      this.emit({ t: 'pr.checkLog', number, runId, log: '', truncated: false, error: m.message, msg: m });
     }
   }
 
@@ -2400,6 +2374,7 @@ export class Orchestrator {
         author: detail.author ? { login: detail.author } : undefined,
       },
       forkPoint,
+      this.locale(),
     );
     const task = this.createTask(`PR #${detail.number}: ${detail.title}`, description, undefined, { skipTriggers: true });
     if (this.useWorktrees) {
@@ -2417,15 +2392,17 @@ export class Orchestrator {
   private async handlePrComment(number: number, body: string): Promise<void> {
     try {
       await this.prPanel.comment(number, body);
-      this.emit({ t: 'pr.actionResult', action: 'comment', number, ok: true, message: 'Comentario publicado en GitHub.' });
+      const m = msg('pr.commentPosted');
+      this.emit({ t: 'pr.actionResult', action: 'comment', number, ok: true, msg: m });
       await this.refreshPrDetail(number, true).catch(() => undefined);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'comment',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        msg: m,
       });
     }
   }
@@ -2433,24 +2410,20 @@ export class Orchestrator {
   private async handlePrReview(number: number, event: 'approve' | 'request_changes' | 'comment', body?: string): Promise<void> {
     try {
       await this.prPanel.review(number, event, body);
-      const message =
-        event === 'approve'
-          ? `PR #${number} aprobado en GitHub.`
-          : event === 'request_changes'
-            ? `Cambios solicitados en el PR #${number} publicados en GitHub.`
-            : `Revisión del PR #${number} publicada en GitHub.`;
-      this.emit({ t: 'pr.actionResult', action: 'review', number, ok: true, message });
+      const m = msg(event === 'approve' ? 'pr.approved' : event === 'request_changes' ? 'pr.changesRequested' : 'pr.reviewPosted', { number });
+      this.emit({ t: 'pr.actionResult', action: 'review', number, ok: true, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
       ]);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'review',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        msg: m,
       });
     }
   }
@@ -2458,24 +2431,20 @@ export class Orchestrator {
   private async handlePrMerge(number: number, method: 'squash' | 'merge' | 'rebase', deleteBranch?: boolean): Promise<void> {
     try {
       await this.prPanel.merge(number, method, deleteBranch);
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'merge',
-        number,
-        ok: true,
-        message: `PR #${number} fusionado en GitHub (${method}).`,
-      });
+      const m = msg('pr.merged', { number, method });
+      this.emit({ t: 'pr.actionResult', action: 'merge', number, ok: true, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
       ]);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'merge',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        msg: m,
       });
     }
   }
@@ -2483,25 +2452,21 @@ export class Orchestrator {
   private async handlePrRerunCheck(number: number, runId: string, failedOnly: boolean): Promise<void> {
     try {
       await this.prPanel.rerunCheck(runId, failedOnly);
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'rerunCheck',
-        number,
-        ok: true,
-        message: failedOnly ? 'Checks fallidos relanzados en GitHub Actions.' : 'Ejecución de CI relanzada en GitHub Actions.',
-      });
+      const m = msg(failedOnly ? 'pr.failedChecksRerun' : 'pr.ciRerun');
+      this.emit({ t: 'pr.actionResult', action: 'rerunCheck', number, ok: true, msg: m });
       await Promise.all([
         this.refreshPrDetail(number, true).catch(() => undefined),
         this.refreshPrList('open', true).catch(() => undefined),
       ]);
       if (this.prWatch.active) this.schedulePrPoll();
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'rerunCheck',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        msg: m,
       });
     }
   }
@@ -2515,23 +2480,25 @@ export class Orchestrator {
         base: cmd.base,
         draft: cmd.draft,
       });
+      const m = created.number !== undefined ? msg('pr.created', { number: created.number }) : msg('pr.createdNoNumber');
       this.emit({
         t: 'pr.actionResult',
         action: 'create',
         ...(created.number !== undefined ? { number: created.number } : {}),
         ok: true,
-        message: created.number !== undefined ? `PR #${created.number} creado en GitHub.` : 'PR creado en GitHub.',
+        msg: m,
         url: created.url,
       });
       const refreshes: Promise<unknown>[] = [this.refreshPrList('open', true).catch(() => undefined)];
       if (created.number !== undefined) refreshes.push(this.refreshPrDetail(created.number, true).catch(() => undefined));
       await Promise.all(refreshes);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'create',
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        msg: m,
       });
     }
   }
@@ -2539,15 +2506,8 @@ export class Orchestrator {
   private async handlePrCheckoutTask(number: number): Promise<void> {
     try {
       const { taskId, created } = await this.ensurePrTask(number);
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'checkoutTask',
-        number,
-        ok: true,
-        message: created
-          ? `Tarea creada en el worktree del PR #${number} (${taskId}).`
-          : `PR #${number} ya está vinculado a la tarea ${taskId}.`,
-      });
+      const m = created ? msg('pr.taskCreated', { number, taskId }) : msg('pr.alreadyLinked', { number, taskId });
+      this.emit({ t: 'pr.actionResult', action: 'checkoutTask', number, ok: true, msg: m });
       const refreshes: Promise<unknown>[] = [
         this.refreshPrDetail(number, false).catch(() => undefined),
         this.refreshPrList(this.prWatch.state, false).catch(() => undefined),
@@ -2557,12 +2517,13 @@ export class Orchestrator {
       }
       await Promise.all(refreshes);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'checkoutTask',
         number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        msg: m,
       });
     }
   }
@@ -2585,40 +2546,29 @@ export class Orchestrator {
         ...failingChecks.map((c) => c.name),
       ].filter((name, idx, arr) => Boolean(name) && arr.indexOf(name) === idx);
 
-      const promptParts = [
-        `Corrige los fallos de CI del Pull Request #${detail.number}: «${detail.title}».`,
-        `Rama del PR: ${detail.headRefName} (base: ${detail.baseRefName}).`,
-        `URL: ${detail.url}`,
-        checkNames.length ? `Checks con fallo: ${checkNames.join(', ')}.` : 'Revisa los checks de CI que fallaron en este PR.',
-      ];
-      if (logExcerpt) {
-        const snippet = logExcerpt.length > 12_000 ? logExcerpt.slice(-12_000) : logExcerpt;
-        promptParts.push('', 'Extracto del log de CI:', '```', snippet, '```');
-      }
-      promptParts.push(
-        '',
-        'Instrucciones:',
-        '- Reproduce y diagnostica el fallo localmente en este worktree.',
-        '- Aplica la corrección mínima necesaria y verifica con los tests/linters del proyecto.',
-        '- No publiques nada en GitHub ni hagas push automático; deja los cambios listos en el worktree.',
-      );
-
-      await this.startRun(taskId, { prompt: promptParts.join('\n') });
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'fixCi',
-        number: cmd.number,
-        ok: true,
-        message: `Agente iniciado en el worktree del PR #${cmd.number} para corregir el CI (tarea ${taskId}).`,
+      const snippet = logExcerpt && logExcerpt.length > 12_000 ? logExcerpt.slice(-12_000) : logExcerpt;
+      const fixPrompt = AGENT.fixCiTask({
+        number: detail.number,
+        title: detail.title,
+        head: detail.headRefName,
+        base: detail.baseRefName,
+        url: detail.url,
+        checkNames,
+        logExcerpt: snippet || undefined,
       });
+
+      await this.startRun(taskId, { prompt: fixPrompt });
+      const m = msg('pr.fixCiStarted', { number: cmd.number, taskId });
+      this.emit({ t: 'pr.actionResult', action: 'fixCi', number: cmd.number, ok: true, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'fixCi',
         number: cmd.number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        msg: m,
       });
     }
   }
@@ -2631,51 +2581,42 @@ export class Orchestrator {
         const wanted = new Set(cmd.commentIds);
         for (const c of detail.reviewThreads.flat()) {
           if (!wanted.has(c.id)) continue;
-          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : 'comentario general';
+          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : AGENT.generalComment;
           items.push(`- [${loc}] @${c.author}: ${c.body.trim()}`);
         }
       } else {
         for (const c of detail.reviewThreads.flat()) {
-          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : 'comentario general';
+          const loc = c.path ? `${c.path}${c.line !== undefined ? `:${c.line}` : ''}` : AGENT.generalComment;
           items.push(`- [${loc}] @${c.author}: ${c.body.trim()}`);
         }
         for (const r of detail.reviews) {
           if (r.state === 'CHANGES_REQUESTED' || r.body.trim().length > 0) {
-            items.push(`- [Revisión ${r.state}] @${r.author}: ${r.body.trim() || '(cambios solicitados)'}`);
+            items.push(AGENT.reviewItem(r.state, r.author, r.body.trim()));
           }
         }
       }
 
-      const promptParts = [
-        `Atiende los comentarios de revisión del Pull Request #${detail.number}: «${detail.title}».`,
-        `Rama del PR: ${detail.headRefName} (base: ${detail.baseRefName}).`,
-        `URL: ${detail.url}`,
-        '',
-        items.length ? 'Comentarios de revisión a atender:' : 'Revisa el código del PR y atiende el feedback pendiente.',
-        ...items,
-        '',
-        'Instrucciones:',
-        '- Aplica los cambios solicitados en cada archivo/línea de este worktree.',
-        '- Verifica que los tests y tipos sigan pasando.',
-        '- No publiques nada en GitHub ni hagas push automático; deja los cambios listos en el worktree.',
-      ];
-
-      await this.startRun(taskId, { prompt: promptParts.join('\n') });
-      this.emit({
-        t: 'pr.actionResult',
-        action: 'addressReview',
-        number: cmd.number,
-        ok: true,
-        message: `Agente iniciado en el worktree del PR #${cmd.number} para atender la revisión (tarea ${taskId}).`,
+      const reviewPrompt = AGENT.addressReviewTask({
+        number: detail.number,
+        title: detail.title,
+        head: detail.headRefName,
+        base: detail.baseRefName,
+        url: detail.url,
+        items,
       });
+
+      await this.startRun(taskId, { prompt: reviewPrompt });
+      const m = msg('pr.addressReviewStarted', { number: cmd.number, taskId });
+      this.emit({ t: 'pr.actionResult', action: 'addressReview', number: cmd.number, ok: true, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
     } catch (err) {
+      const m = toErrorMsg(err);
       this.emit({
         t: 'pr.actionResult',
         action: 'addressReview',
         number: cmd.number,
         ok: false,
-        message: err instanceof Error ? err.message : String(err),
+        msg: m,
       });
     }
   }

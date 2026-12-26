@@ -9,9 +9,13 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
 type PillVariant = 'cta' | 'glass' | 'gold' | 'warning';
 
 const pillStyles: Record<PillVariant, string> = {
+  // i18n-ignore: CSS class names, not text
   cta: 'bg-cta text-cta-text hover:bg-white font-medium',
+  // i18n-ignore: CSS class names, not text
   glass: 'glass text-text hover:bg-glass-hover',
+  // i18n-ignore: CSS class names, not text
   gold: 'bg-gold text-cta-text font-medium animate-[glow-pulse_1.8s_ease-in-out_infinite]',
+  // i18n-ignore: CSS class names, not text
   warning: 'border border-warning/50 text-warning hover:bg-warning/10',
 };
 

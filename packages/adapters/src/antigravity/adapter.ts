@@ -5,6 +5,7 @@ import type { AdapterEvent, ModelInfo, RunInput, StructuredRequest, UsageEvent }
 import { probe } from '../process';
 import { AcpAgentAdapter, inside, type Json, type ToolInfo, type Verdict } from '../acp/agent';
 import { parseAgyUsage } from './usage';
+import { AGENT } from '../agent-text';
 
 export interface AntigravityOptions {
   /** Path to the official `agy` binary (tests point this at fake-acp). */
@@ -38,7 +39,7 @@ export function decidePermission(tool: ToolInfo, rawInput: Json, cwd: string, al
   if (tool.name === 'call_mcp_tool') {
     return rawInput.ServerName === 'context-hub'
       ? { allow: true }
-      : { allow: false, reason: `servidor MCP no autorizado (${String(rawInput.ServerName)})` };
+      : { allow: false, reason: AGENT.deny.mcpServer(String(rawInput.ServerName)) };
   }
   if (tool.kind === 'execute') {
     // agy sends the command line in rawInput.CommandLine (fixtures/acp-*.jsonl); Cwd when it sets one.
@@ -47,13 +48,13 @@ export function decidePermission(tool: ToolInfo, rawInput: Json, cwd: string, al
     return commandVerdict(cmd, allowedCommands, cwd, runCwd);
   }
   if (!['read', 'edit', 'delete', 'move', 'search'].includes(tool.kind ?? '')) {
-    return { allow: false, reason: `tipo de herramienta no permitido (${tool.kind ?? tool.name})` };
+    return { allow: false, reason: AGENT.deny.toolKind(tool.kind ?? tool.name) };
   }
-  if (!tool.paths.length) return { allow: false, reason: 'herramienta sin rutas declaradas' };
+  if (!tool.paths.length) return { allow: false, reason: AGENT.deny.noPaths };
   const root = resolve(cwd);
   const schemas = join(homedir(), '.gemini', 'antigravity-cli', 'mcp');
   const ok = tool.paths.every((p) => inside(root, p) || (tool.kind === 'read' && inside(schemas, p)));
-  return ok ? { allow: true } : { allow: false, reason: 'ruta fuera del worktree de la tarea' };
+  return ok ? { allow: true } : { allow: false, reason: AGENT.deny.outsideWorktree };
 }
 
 /**
@@ -105,7 +106,7 @@ export class AntigravityAdapter extends AcpAgentAdapter {
   async structured(req: StructuredRequest): Promise<{ output: unknown; usage?: UsageEvent }> {
     const args = ['-p', req.prompt, '--model', agyModelId(req.model, 'low'), '--output-format', 'json', '--json-schema', JSON.stringify(req.schema)];
     const res = await probe(this.bin, args, 90_000, req.cwd, this.env);
-    if (!res.ok) throw new Error('agy no respondió a la clasificación');
+    if (!res.ok) throw new Error('agy did not answer the classification');
     const d = JSON.parse(res.stdout) as {
       response?: string;
       usage?: { input_tokens?: number; output_tokens?: number; thinking_tokens?: number; cache_read_tokens?: number };

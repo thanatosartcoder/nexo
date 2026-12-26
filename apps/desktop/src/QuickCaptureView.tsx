@@ -6,6 +6,7 @@ import { inTauri } from './state/core';
 import { isTicketInput, isTicketUrl } from './state/ticketInput';
 import { useHub } from './state/store';
 import { Pill, cx } from './components/primitives';
+import { describeMsg, useT } from './i18n';
 
 /**
  * Floating system-wide Quick Capture window (`index.html?view=quick-capture`, Plan 4, Fase 14.1).
@@ -22,6 +23,7 @@ export function QuickCaptureView() {
   const ticketImport = useHub((s) => s.ticketImport);
   const importTicket = useHub((s) => s.importTicket);
   const clearTicketImport = useHub((s) => s.clearTicketImport);
+  const tr = useT();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -108,14 +110,14 @@ export function QuickCaptureView() {
       >
         <div className="flex items-center gap-2" data-tauri-drag-region>
           <Sparkles size={15} className="text-cta" />
-          <span className="text-[13.5px] font-medium text-text">Captura rápida · Nexo</span>
+          <span className="text-[13.5px] font-medium text-text">{tr('quickCapture.title')}</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[11px] text-text-muted">Esc cerrar</span>
+          <span className="font-mono text-[11px] text-text-muted">{tr('quickCapture.escHint')}</span>
           <button
             type="button"
             onClick={hide}
-            aria-label="Cerrar captura rápida"
+            aria-label={tr('quickCapture.closeAria')}
             className="grid h-7 w-7 place-items-center rounded-full text-text-muted transition-colors hover:bg-glass-hover hover:text-text"
           >
             <X size={14} />
@@ -125,7 +127,7 @@ export function QuickCaptureView() {
 
       {connected === 'connecting' ? (
         <div className="grid flex-1 place-items-center p-6">
-          <p className="label-mono">Conectando con el orquestador…</p>
+          <p className="label-mono">{tr('app.connectingCore')}</p>
         </div>
       ) : (
         <form
@@ -150,18 +152,18 @@ export function QuickCaptureView() {
                   submit();
                 }
               }}
-              placeholder="Título de la tarea o pega link de Jira / GitHub / Linear…"
-              aria-label="Título de la tarea"
+              placeholder={tr('quickCapture.titlePlaceholder')}
+              aria-label={tr('quickCapture.titleAria')}
               className="h-11 w-full rounded-[14px] border border-line-strong bg-surface px-3.5 text-[14px] text-text placeholder:text-text-muted focus:border-cta focus:outline-none"
             />
             {ticketImport?.error && !ticketImport.loading && (
               <p className="mt-1.5 rounded-[10px] border border-warning/40 bg-surface px-3 py-1.5 text-[12px] text-warning">
-                {ticketImport.error}
+                {describeMsg(ticketImport.errorMsg, ticketImport.error)}
               </p>
             )}
             {isTicketRef && (
               <div className="mt-1.5 flex items-center justify-between rounded-[10px] border border-cta/30 bg-surface px-3 py-1.5 text-[12px] text-text-2">
-                <span>Ticket detectado: pulsa Enter o Importar para cargar título y criterios.</span>
+                <span>{tr('quickCapture.ticketDetected')}</span>
                 <button
                   type="button"
                   disabled={ticketImport?.loading}
@@ -169,7 +171,7 @@ export function QuickCaptureView() {
                   className="inline-flex items-center gap-1 font-medium text-cta hover:underline"
                 >
                   {ticketImport?.loading ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
-                  Importar
+                  {tr('common.import')}
                 </button>
               </div>
             )}
@@ -185,8 +187,8 @@ export function QuickCaptureView() {
               }
             }}
             rows={5}
-            placeholder={'Descripción, contexto o subtareas (opcional):\n- [ ] Primer criterio de aceptación'}
-            aria-label="Descripción de la tarea"
+            placeholder={tr('quickCapture.descPlaceholder')}
+            aria-label={tr('quickCapture.descAria')}
             className="min-h-0 flex-1 resize-none rounded-[14px] border border-line bg-surface p-3 text-[13px] leading-relaxed text-text placeholder:text-text-muted focus:border-line-strong focus:outline-none"
           />
 
@@ -194,7 +196,7 @@ export function QuickCaptureView() {
             <label className="flex items-center gap-2 rounded-[12px] border border-line bg-surface px-3 py-2 text-xs">
               <FolderGit2 size={13} className="shrink-0 text-text-muted" />
               <select
-                aria-label="Repositorio destino"
+                aria-label={tr('quickCapture.repoAria')}
                 value={effectiveRepo}
                 onChange={(e) => {
                   setTargetRepo(e.target.value);
@@ -211,7 +213,7 @@ export function QuickCaptureView() {
                   ))
                 ) : (
                   <option value={effectiveRepo} className="bg-panel-solid text-text">
-                    {projectName || 'Repositorio activo'}
+                    {projectName || tr('quickCapture.activeRepo')}
                   </option>
                 )}
               </select>
@@ -222,18 +224,18 @@ export function QuickCaptureView() {
                 'flex items-center gap-2 rounded-[12px] border border-line bg-surface px-3 py-2 text-xs',
                 !isTargetActive && 'opacity-50',
               )}
-              title={isTargetActive ? 'Rama base del worktree' : 'Usa la rama actual del repositorio seleccionado'}
+              title={isTargetActive ? tr('quickCapture.baseBranchTitle') : tr('quickCapture.otherRepoBranchTitle')}
             >
               <GitBranch size={13} className="shrink-0 text-text-muted" />
               <select
-                aria-label="Rama base"
+                aria-label={tr('quickCapture.baseBranchAria')}
                 disabled={!isTargetActive}
                 value={baseBranch}
                 onChange={(e) => setBaseBranch(e.target.value)}
                 className="min-w-0 flex-1 bg-transparent font-mono text-[11.5px] text-text focus:outline-none"
               >
                 <option value="" className="bg-panel-solid text-text">
-                  {isTargetActive ? `Actual (${currentBranch ?? 'HEAD'})` : 'Rama actual del repo'}
+                  {isTargetActive ? tr('quickCapture.currentBranch', { branch: currentBranch ?? 'HEAD' }) : tr('quickCapture.repoCurrentBranch')}
                 </option>
                 {isTargetActive &&
                   branches.slice(0, 40).map((b) => (
@@ -246,14 +248,14 @@ export function QuickCaptureView() {
           </div>
 
           <footer className="flex items-center justify-between pt-1">
-            <span className="font-mono text-[11px] text-text-muted">⌘↵ crear y cerrar</span>
+            <span className="font-mono text-[11px] text-text-muted">{tr('quickCapture.submitHint')}</span>
             <div className="flex items-center gap-2">
               <Pill type="button" className="h-9 text-xs" onClick={hide}>
-                Cancelar
+                {tr('common.cancel')}
               </Pill>
               <Pill type="submit" variant="cta" className="h-9 text-xs" disabled={!trimmed || ticketImport?.loading}>
                 <CornerDownLeft size={13} />
-                {isTicketRef ? 'Importar ticket' : 'Crear tarea'}
+                {isTicketRef ? tr('quickCapture.importTicket') : tr('quickCapture.createTask')}
               </Pill>
             </div>
           </footer>

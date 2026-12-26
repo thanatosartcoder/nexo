@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { AGENT } from './agent-text';
 import { basename, join } from 'node:path';
 import { DEFAULT_ALLOWED_COMMANDS, commandVerdict, suggestCommandPrefix } from '@hub/adapters';
+import { HubError, msg } from '@hub/shared';
 
 const DOC_FILES = ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md', 'docs/WORKFLOW.md', 'CONTRIBUTING.md'];
 const MAX_DOC_CHARS = 5500;
@@ -85,7 +87,7 @@ export function gatherRepoFlowContext(repoPath: string, currentAllowed: readonly
       const raw = readFileSync(abs, 'utf8').trim();
       if (!raw) continue;
       sources.push(rel);
-      const slice = raw.length > remaining ? `${raw.slice(0, remaining)}\n…(truncado)` : raw;
+      const slice = raw.length > remaining ? `${raw.slice(0, remaining)}\n…(truncated)` : raw;
       chunks.push(`### ${rel}\n${slice}`);
       remaining -= slice.length;
     } catch {
@@ -99,18 +101,11 @@ export function gatherRepoFlowContext(repoPath: string, currentAllowed: readonly
   const suggestedCommands = candidates.filter((c) => !existingSet.has(c)).slice(0, 12);
 
   if (sources.length === 0 && candidates.length === 0) {
-    throw new Error('No encontré CLAUDE.md, AGENTS.md ni scripts en package.json / composer.json en este repositorio.');
+    throw new HubError(msg('flow.repoNoDocs'));
   }
 
   const repoName = basename(repoPath);
-  const promptDescription = [
-    `Diseña un flujo de trabajo para el repositorio «${repoName}» siguiendo exactamente las convenciones, pasos de verificación, tests y revisiones descritos en su documentación.`,
-    sources.length ? `Archivos analizados: ${sources.join(', ')}.` : '',
-    candidates.length ? `Comandos de verificación detectados: ${candidates.slice(0, 10).join(', ')}.` : '',
-    docText ? `\nDocumentación del repositorio:\n${docText}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const promptDescription = AGENT.flowAssistantPrompt({ repoName, sources, commands: candidates, docText });
 
   return { sources, promptDescription, suggestedCommands, repoName };
 }

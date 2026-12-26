@@ -1,3 +1,4 @@
+import { AGENT } from './agent-text';
 import { contentWords, formatHandoff, type ContextStore, type Memory } from '@hub/context-hub';
 import type { SimilarWork, TaskStatus } from '@hub/shared';
 
@@ -43,7 +44,7 @@ export async function findSimilarWork(
 
   for (const hit of await memory.nearest(`${target.title}\n${target.description ?? ''}`, 8, 'handoff')) {
     if (hit.distance > SEMANTIC_MAX) continue;
-    const taskId = /^Traspaso de la tarea (\S+)/.exec(hit.text)?.[1];
+    const taskId = /^(?:Traspaso de la tarea|Handoff for task) (\S+)/.exec(hit.text)?.[1];
     if (taskId && byId.has(taskId)) keep(taskId, 1 - hit.distance / 2, 'significado');
   }
 
@@ -68,11 +69,11 @@ export async function findSimilarWork(
 export function reusePrompt(title: string, description: string | undefined, from: { title: string; status: TaskStatus; worktree?: string }, handoff: Parameters<typeof formatHandoff>[0]): string {
   const where =
     from.status === 'done'
-      ? 'Su trabajo ya está fusionado en la rama principal: búscalo en el código.'
-      : 'Su trabajo aún no está fusionado (está en su propio worktree): úsalo como referencia, no lo copies a ciegas.';
+      ? AGENT.reuseMerged
+      : AGENT.reuseUnmerged;
   return [
     [title, description].filter(Boolean).join('\n\n'),
-    `## Trabajo previo parecido\nLa tarea «${from.title}» resolvió algo similar. ${where}\n\n${formatHandoff(handoff)}`,
-    'Reutiliza sus decisiones, archivos y enfoque en lo que sirva para esta tarea; no repitas la investigación que ya está hecha.',
+    `${AGENT.reuseHeader(from.title, where)}\n\n${formatHandoff(handoff)}`,
+    AGENT.reuseOutro,
   ].join('\n\n');
 }

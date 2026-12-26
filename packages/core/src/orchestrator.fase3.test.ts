@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -39,7 +40,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter 
     adapters: [opts.claude ?? fakeAdapter('claude', CLAUDE, QUICK), opts.gemini ?? fakeAdapter('gemini', GEMINI, QUICK)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events, repoPath };
@@ -64,7 +65,7 @@ steps:
 `;
 
 const wf = (orch: Orchestrator, taskId: string) => orch.snapshot().workflows!.find((w) => w.taskId === taskId)!;
-const notices = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'notice' ? [e.message] : []));
+const notices = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'notice' ? [e.msg.message] : []));
 
 describe('Orchestrator (Fase 3) · flow library', () => {
   it('lists the 4 templates and saves, validates and reloads flows in .hub/flujos', async () => {
@@ -78,14 +79,14 @@ describe('Orchestrator (Fase 3) · flow library', () => {
     expect(orch.snapshot().flows!.find((f) => f.slug === 'implementar-y-revisar')).toMatchObject({ source: 'saved', steps: 2 });
 
     await orch.handle({ c: 'flow.save', yaml: TWO_STEPS.replace('role: reviewer', 'role: revisor') });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/línea 6 · pasos\[2\]\.rol: rol desconocido/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: expect.stringMatching(/line 6 · pasos\[2\]\.rol: unknown role/), code: 'flow.invalid' } });
 
     // Edited outside the app: the watcher reloads it.
     writeFileSync(file, TWO_STEPS.replace('Implementar y revisar', 'Implementar y revisar v2'));
     await until(() => orch.snapshot().flows!.some((f) => f.name === 'Implementar y revisar v2'));
     writeFileSync(join(repoPath, '.hub', 'flujos', 'roto.yaml'), 'name: Roto\nsteps: []\n');
     await until(() => !!orch.snapshot().flows!.find((f) => f.slug === 'roto')?.error);
-    await expect(orch.workflows.apply(orch.createTask('X').id, 'roto')).rejects.toThrow(/tiene errores/);
+    await expect(orch.workflows.apply(orch.createTask('X').id, 'roto')).rejects.toThrow(/^Flow roto.yaml has errors:/);
     orch.close();
   });
 });
@@ -134,7 +135,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     expect(readFileSync(join(repoPath, FILE), 'utf8')).toMatch(/gemini-4-neon/);
     expect(existsSync(join(repoPath, '.hub', 'worktrees', t.id))).toBe(false);
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.status).toBe('done');
-    expect(notices(events).at(-1)).toMatch(/fusionada en main \(1 archivo\)/);
+    expect(notices(events).at(-1)).toMatch(/merged into main \(1 file\)/);
     orch.close();
   });
 
@@ -145,7 +146,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     await orch.idle();
     writeFileSync(join(repoPath, 'CONTEXT.md'), 'cambio local sin commit\n');
     await orch.handle({ c: 'task.merge', taskId: t.id });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/cambios sin guardar en main/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: expect.stringMatching(/unsaved changes in main/), code: 'git.dirtyTarget', params: { target: 'main' } } });
     expect(readFileSync(join(repoPath, 'CONTEXT.md'), 'utf8')).toBe('cambio local sin commit\n');
 
     await orch.handle({ c: 'task.discard', taskId: t.id });
@@ -166,7 +167,8 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     expect(view.status).toBe('done');
     expect(view.steps[0]!.model?.model).toBe('claude-sonnet-5-5');
     expect(view.steps[0]!.runIds).toHaveLength(2);
-    expect(notices(events).some((m) => /falló con Gemini 4 Neon; sigue con su respaldo Claude Sonnet 5.5/.test(m))).toBe(true);
+    expect(notices(events).some((m) => /failed with Gemini 4 Neon; continuing with its fallback Claude Sonnet 5.5/.test(m))).toBe(true);
+    expect(events.some((e) => e.t === 'notice' && e.msg?.code === 'flow.fallbackAfterFailure' && e.msg.params?.stepRole === 'implementer')).toBe(true);
     orch.close();
   });
 
@@ -177,7 +179,8 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar' });
     await until(() => wf(orch, t.id)?.status === 'failed');
     await orch.idle();
-    expect(wf(orch, t.id).note).toMatch(/Implementer falló/);
+    expect(wf(orch, t.id).note).toMatch(/^Implementer failed: /);
+    expect(wf(orch, t.id).noteMsg).toMatchObject({ code: 'flow.stepFailed', params: { step: 'Implementer', stepRole: 'implementer' } });
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.status).toBe('todo');
     orch.close();
   });
@@ -198,9 +201,9 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'tres-pasos' });
     await until(() => wf(orch, t.id)?.status === 'paused');
     await orch.idle();
-    expect(notices(events).some((m) => /flujo al 84 % de su presupuesto/.test(m))).toBe(true);
+    expect(notices(events).some((m) => /flow at 84% of its budget/.test(m))).toBe(true);
     // The step that crossed the line finished; resume goes to the next one.
-    expect(wf(orch, t.id)).toMatchObject({ step: 2, note: expect.stringMatching(/^Presupuesto del flujo agotado/) });
+    expect(wf(orch, t.id)).toMatchObject({ step: 2, note: expect.stringMatching(/^Flow budget exhausted/), noteMsg: { code: 'flow.budgetExhausted', params: { step: 0 } } });
 
     await orch.handle({ c: 'workflow.resume', taskId: t.id });
     await until(() => wf(orch, t.id)?.status === 'done');
@@ -218,9 +221,9 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     const firstRun = orch.snapshot().runs[0]!.id;
     // "Detener" on the run pauses the flow.
     await orch.handle({ c: 'run.cancel', runId: firstRun });
-    expect(wf(orch, t.id)).toMatchObject({ status: 'paused', step: 0, note: 'Detenido por el usuario.' });
+    expect(wf(orch, t.id)).toMatchObject({ status: 'paused', step: 0, note: 'Stopped by the user.', noteMsg: { code: 'flow.stoppedByUser' } });
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.status).toBe('todo');
-    await expect(orch.startRun(t.id)).rejects.toThrow(/flujo en pausa/);
+    await expect(orch.startRun(t.id)).rejects.toThrow(/paused flow/);
 
     await orch.handle({ c: 'workflow.resume', taskId: t.id });
     expect(wf(orch, t.id).status).toBe('running');
@@ -260,7 +263,7 @@ describe('Orchestrator (Fase 3) · triggers and generation', () => {
     await until(() => wf(orch, hard.id)?.status === 'done');
     await orch.idle();
     expect(wf(orch, easy.id)).toBeUndefined();
-    expect(notices(events)).toContain('Tarea de nivel 5: se aplica el flujo «Implementar y revisar» automáticamente.');
+    expect(notices(events)).toContain('Level 5 task: applying flow “Implementar y revisar” automatically.');
     orch.close();
   });
 

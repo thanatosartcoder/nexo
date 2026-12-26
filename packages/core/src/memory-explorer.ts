@@ -3,7 +3,7 @@ import { join, resolve, sep } from 'node:path';
 import { fileMatchesPaths } from '@hub/city';
 import type { ContextStore, Memory } from '@hub/context-hub';
 import type { HubDb } from '@hub/db';
-import type { DocCandidate, MemoryEntry, MemorySource } from '@hub/shared';
+import { memorySectionsMarkdown, type DocCandidate, type MemoryEntry, type MemorySection, type MemorySectionKind, type MemorySource } from '@hub/shared';
 
 export interface MemoryFilter {
   source?: MemorySource;
@@ -39,6 +39,26 @@ function parseDocText(ref: string, text: string): { title: string; body: string 
   const body = nl >= 0 ? text.slice(nl + 1).trim() : '';
   const cleanTitle = first.replace(/^#+\s*/, '').trim() || ref;
   return { title: cleanTitle, body };
+}
+
+/** English headings of the flat handoff body (the UI words them from `sections`). */
+const SECTION_HEADING: Record<MemorySectionKind, string> = {
+  goal: 'Goal',
+  done: 'Done',
+  pending: 'Pending',
+  decisions: 'Decisions',
+  risks: 'Risks',
+};
+
+function handoffSections(payload: { goal?: string; done?: string[]; pending?: string[]; decisions?: string[]; risks?: string }): MemorySection[] {
+  const bullets = (xs: string[]) => xs.map((x) => `- ${x}`).join('\n');
+  const out: MemorySection[] = [];
+  if (payload.goal) out.push({ kind: 'goal', text: payload.goal });
+  if (payload.done?.length) out.push({ kind: 'done', text: bullets(payload.done) });
+  if (payload.pending?.length) out.push({ kind: 'pending', text: bullets(payload.pending) });
+  if (payload.decisions?.length) out.push({ kind: 'decisions', text: bullets(payload.decisions) });
+  if (payload.risks) out.push({ kind: 'risks', text: payload.risks });
+  return out;
 }
 
 function loadAllEntries(
@@ -82,18 +102,16 @@ function loadAllEntries(
     }
     const files = Array.isArray(payload.files) ? payload.files : [];
     const mod = (r.task_id ? taskModules.get(r.task_id) : undefined) ?? moduleFromFiles(files, moduleFor);
-    const parts: string[] = [];
-    if (payload.goal) parts.push(`Objetivo: ${payload.goal}`);
-    if (payload.done?.length) parts.push(`Hecho:\n${payload.done.map((x) => `- ${x}`).join('\n')}`);
-    if (payload.pending?.length) parts.push(`Pendiente:\n${payload.pending.map((x) => `- ${x}`).join('\n')}`);
-    if (payload.decisions?.length) parts.push(`Decisiones:\n${payload.decisions.map((x) => `- ${x}`).join('\n')}`);
-    if (payload.risks) parts.push(`Riesgos: ${payload.risks}`);
+    const sections = handoffSections(payload);
+    const title = taskTitles.get(r.task_id) ?? payload.goal;
     out.push({
       id: `handoff:${r.id}`,
       source: 'handoff',
       ref: r.id,
-      title: taskTitles.get(r.task_id) ?? payload.goal ?? `Traspaso ${r.task_id}`,
-      body: parts.join('\n\n') || String(r.payload),
+      title: title ?? `Handoff ${r.task_id}`,
+      body: memorySectionsMarkdown(sections, (k) => SECTION_HEADING[k as MemorySectionKind]) || String(r.payload),
+      ...(sections.length ? { sections } : {}),
+      ...(title === undefined ? { untitledId: String(r.task_id) } : {}),
       at: r.at,
       ...(mod ? { module: mod } : {}),
       ...(r.task_id ? { taskId: r.task_id } : {}),

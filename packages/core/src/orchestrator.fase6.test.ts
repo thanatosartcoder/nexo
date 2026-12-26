@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -36,7 +37,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter 
     adapters: [opts.claude ?? fakeAdapter('claude', CLAUDE, QUICK), opts.gemini ?? fakeAdapter('gemini', GEMINI, QUICK)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events, repoPath };
@@ -75,7 +76,7 @@ describe('Orchestrator (Fase 6) · live step limits and model validation', () =>
     const runId = wf(orch, t.id).id!;
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: runId, step: { role: 'tester', model: 'gemini-4-hydrogen' } });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: 'Un flujo admite como máximo 12 pasos.' });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: 'A flow allows at most 12 steps.', code: 'flow.maxSteps' } });
     expect(wf(orch, t.id).steps).toHaveLength(12);
 
     await orch.handle({ c: 'workflow.cancel', taskId: t.id });
@@ -95,7 +96,7 @@ describe('Orchestrator (Fase 6) · live step limits and model validation', () =>
     const runId = wf(orch, t.id).id!;
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: runId, step: { role: 'tester', model: 'modelo-desconocido' } });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/^Paso no válido/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: 'Invalid step: unknown model “modelo-desconocido”.', code: 'flow.unknownModel' } });
     expect(wf(orch, t.id).steps).toHaveLength(1);
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: runId, step: { role: 'tester', model: 'claude-haiku-5-5' } });
@@ -244,7 +245,8 @@ steps:
     expect(wf(orch, t.id)).toMatchObject({
       status: 'paused',
       step: 1,
-      note: 'Tester falló 2 veces: revisa.',
+      note: 'Tester failed 2 times: review it.',
+      noteMsg: { code: 'flow.failedTimes', params: { step: 'Tester', stepRole: 'tester', times: 2 } },
     });
     // 1 initial + 2 retries = 3 implementer runs and 3 tester runs.
     const runs = orch.snapshot().runs.filter((r) => r.taskId === t.id);
@@ -301,7 +303,8 @@ steps:
     expect(wf(orch, t.id)).toMatchObject({
       status: 'paused',
       step: 1,
-      note: expect.stringMatching(/Los pasos en paralelo chocan en src\/compartido\.ts/),
+      note: expect.stringMatching(/The parallel steps clash in src\/compartido\.ts/),
+      noteMsg: { code: 'flow.parallelConflict', params: { files: expect.stringMatching(/src\/compartido\.ts/) } },
     });
     orch.close();
   });
@@ -322,7 +325,7 @@ steps:
       generatedBy: 'Gemini 4 Hydrogen',
       modules: [{ name: 'Reportes CSV', paths: ['src/reportes'] }],
     });
-    expect(events.some((e) => e.t === 'notice' && /Ciudad organizada con Gemini 4 Hydrogen/.test(e.message))).toBe(true);
+    expect(events.some((e) => e.t === 'notice' && /City organized with Gemini 4 Hydrogen/.test(e.msg.message))).toBe(true);
     orch.close();
   });
 });

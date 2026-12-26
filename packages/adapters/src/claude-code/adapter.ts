@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { AdapterEvent, ModelInfo, ProviderAdapter, RunInput, StructuredRequest, UsageEvent } from '@hub/shared';
 import { probe, spawnLines } from '../process';
 import { ClaudeStreamParser } from './parser';
+import { RUN_CANCELLED } from '../agent-text';
 
 export interface ClaudeCodeOptions {
   /** Path to the official `claude` binary (tests point this at fake-cli). */
@@ -134,7 +135,7 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
         const cancelled = item.signal === 'SIGTERM';
         yield {
           type: 'error',
-          message: cancelled ? 'Ejecución cancelada' : item.stderr.trim() || `claude salió con código ${item.code}`,
+          message: cancelled ? RUN_CANCELLED : item.stderr.trim() || `claude exited with code ${item.code}`,
           retryable: !cancelled,
         };
         yield { type: 'done', ok: false };
@@ -150,7 +151,7 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
   async structured(req: StructuredRequest): Promise<{ output: unknown; usage?: UsageEvent }> {
     const args = ['-p', req.prompt, '--model', req.model, '--output-format', 'json', '--json-schema', JSON.stringify(req.schema), '--tools', ''];
     const res = await probe(this.bin, args, 90_000, req.cwd, this.env);
-    if (!res.ok) throw new Error('claude no respondió a la clasificación');
+    if (!res.ok) throw new Error('claude did not answer the classification');
     const d = JSON.parse(res.stdout.trim().split('\n').at(-1)!) as {
       structured_output?: unknown;
       result?: string;

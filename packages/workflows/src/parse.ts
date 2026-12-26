@@ -1,11 +1,17 @@
 import { LineCounter, parseDocument, stringify, isNode, type Document } from 'yaml';
 import type { z } from 'zod';
-import { FlowSchema, isParallelStep, type Flow, type FlowInput, type FlowStep } from './schema';
+import { MSG_EN, msg, type Msg, type MsgCode, type MsgParams } from '@hub/shared';
+import { FlowSchema, MCP_SERVERS, ROLES, isParallelStep, type Flow, type FlowInput, type FlowStep } from './schema';
 
 export interface FlowIssue {
-  /** Readable path, e.g. "pasos[2].modelo". */
+  /** Readable path, e.g. "pasos[2].modelo" (Spanish aliases; the desktop matches fields by it). */
   path: string;
+  /** The YAML path itself, e.g. ['steps', 1, 'model'], to label it in the UI language (issuePathLabel). */
+  pathKeys?: (string | number)[];
+  /** English text (`msg.message`), or the raw parser text when there is no code. */
   message: string;
+  /** Coded message for the UI (Fase 18); absent for raw YAML parser / zod default errors. */
+  msg?: Msg;
   /** 1-based line in the YAML, when known. */
   line?: number;
 }
@@ -29,14 +35,21 @@ const FIELD_ES: Record<string, string> = {
   prompt: 'prompt',
 };
 
-export function issuePath(path: readonly PropertyKey[]): string {
+export function issuePath(path: readonly PropertyKey[], locale: 'es' | 'en' = 'es'): string {
   let out = '';
   for (const p of path) {
     if (typeof p === 'number') out += `[${p + 1}]`;
-    else out += (out ? '.' : '') + (FIELD_ES[String(p)] ?? String(p));
+    else out += (out ? '.' : '') + (locale === 'es' ? (FIELD_ES[String(p)] ?? String(p)) : String(p));
   }
-  return out || 'flujo';
+  return out || (locale === 'es' ? 'flujo' : 'flow');
 }
+
+/** An issue's path for display: the YAML's own keys in English, Spanish aliases in Spanish; `path` when there are no keys. */
+export function issuePathLabel(issue: Pick<FlowIssue, 'path' | 'pathKeys'>, locale: 'es' | 'en'): string {
+  return issue.pathKeys ? issuePath(issue.pathKeys, locale) : issue.path;
+}
+
+const keysOf = (path: readonly PropertyKey[]) => path.filter((p): p is string | number => typeof p !== 'symbol');
 
 function lineOf(doc: Document, counter: LineCounter, path: readonly PropertyKey[]): number | undefined {
   // Walk up until a node exists (a missing key points at its parent).
@@ -75,17 +88,45 @@ function flattenZodIssues(issues: readonly z.ZodIssue[], doc?: Document, rawInpu
   return out;
 }
 
+/** Values a `flow.issue.*` template needs, taken from the zod issue itself. */
+function issueParams(i: z.ZodIssue, code: MsgCode): MsgParams | undefined {
+  const p: MsgParams = {};
+  if (code === 'flow.issue.unknownRole') p.roles = ROLES.join(', ');
+  if (code === 'flow.issue.unknownMcp') p.servers = MCP_SERVERS.join(', ');
+  if ('maximum' in i && (typeof i.maximum === 'number' || typeof i.maximum === 'bigint')) p.max = Number(i.maximum);
+  if ('minimum' in i && (typeof i.minimum === 'number' || typeof i.minimum === 'bigint')) p.min = Number(i.minimum);
+  if (i.code === 'custom' && i.params) for (const [k, v] of Object.entries(i.params)) if (typeof v === 'string' || typeof v === 'number') p[k] = v;
+  return p;
+}
+
+function isMsgCode(s: string): s is MsgCode {
+  return Object.hasOwn(MSG_EN, s);
+}
+
+/** A zod issue as a coded message: our `flow.issue.*` codes, unknown keys and missing fields; else undefined. */
+export function zodIssueMsg(i: z.ZodIssue): Msg | undefined {
+  if (i.code === 'unrecognized_keys') return msg('flow.issue.unknownField', { fields: i.keys.join(', ') });
+  if (isMsgCode(i.message)) return msg(i.message, issueParams(i, i.message));
+  if (i.code === 'invalid_type' && /received undefined/.test(i.message)) return msg('flow.issue.missing');
+  return undefined;
+}
+
 function zodIssues(error: z.ZodError, doc?: Document, counter?: LineCounter, rawInput?: unknown): FlowIssue[] {
   return flattenZodIssues(error.issues, doc, rawInput).map((i) => {
-    let message = i.message;
-    if (i.code === 'unrecognized_keys') message = `campo desconocido: ${i.keys.join(', ')}`;
-    else if (i.code === 'invalid_type' && /received undefined/.test(i.message)) message = 'falta este campo';
+    const m = zodIssueMsg(i);
     return {
       path: issuePath(i.path),
-      message,
+      pathKeys: keysOf(i.path),
+      message: m?.message ?? i.message,
+      ...(m ? { msg: m } : {}),
       line: doc && counter ? lineOf(doc, counter, i.path) : undefined,
     };
   });
+}
+
+/** One-line English summary of an issue, e.g. for an error that lists them all. */
+export function issueLine(i: FlowIssue): string {
+  return i.line ? msg('flow.issueLine', { line: i.line, path: i.path, message: i.message }).message : `${i.path}: ${i.message}`;
 }
 
 /** Model ids not in the catalog are warnings (the CLI may still know them), never silent. */
@@ -98,7 +139,10 @@ function modelWarnings(flow: Flow, known?: ReadonlySet<string>): FlowIssue[] {
       ['fallback', s.fallback],
       ...(s.models ?? []).map((m) => ['models', m] as const),
     ] as const) {
-      if (id && !known.has(id)) out.push({ path: issuePath([...basePath, field]), message: `modelo no disponible: ${id}` });
+      if (id && !known.has(id)) {
+        const m = msg('flow.issue.modelUnavailable', { model: id });
+        out.push({ path: issuePath([...basePath, field]), pathKeys: [...basePath, field], message: m.message, msg: m });
+      }
     }
   };
   flow.steps.forEach((s, i) => {

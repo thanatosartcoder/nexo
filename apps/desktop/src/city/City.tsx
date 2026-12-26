@@ -12,6 +12,7 @@ import { Roads } from './Roads';
 import { THEMES, color } from '@hub/ui';
 import { useHub } from '../state/store';
 import { BuildingMesh } from './BuildingMesh';
+import { useT } from '../i18n';
 import { hash } from './constants';
 import type { CameraViewport, CityLayer } from './Minimap';
 
@@ -292,6 +293,7 @@ export function City({
   /** Live camera ground-plane frustum callback for the 2D Minimap. */
   onViewportChange?: (v: CameraViewport) => void;
 }) {
+  const t = useT();
   const controlsRef = useRef<MapControlsImpl | null>(null);
   const worldRef = useRef<Group | null>(null);
   const emitViewportRef = useRef<(() => void) | null>(null);
@@ -303,6 +305,7 @@ export function City({
   const citySpan = Math.max(b.maxX - b.minX, b.maxZ - b.minZ, 8);
   const shadowSpan = Math.max(22, Math.ceil(Math.max(Math.abs(b.minX), Math.abs(b.maxX), Math.abs(b.minZ), Math.abs(b.maxZ)) + 10));
   const tallest = useMemo(
+    // i18n-ignore scanner false positive: generic type and comparison, no text
     () => buildings.reduce<Building | undefined>((m, x) => (!m || x.baseHeight + x.floorsEarned * 0.55 > m.baseHeight + m.floorsEarned * 0.55 ? x : m), undefined),
     [buildings],
   );
@@ -327,7 +330,7 @@ export function City({
       dpr={lowGpu ? 1 : [1, 1.5]}
       gl={{ alpha: true, antialias: !lowGpu, powerPreference: lowGpu ? 'low-power' : 'default' }}
       onPointerMissed={() => onSelect(undefined)}
-      aria-label="Ciudad del código"
+      aria-label={t('city.canvasLabel')}
     >
       <OrthographicCamera makeDefault position={[18, 17, 18]} zoom={zoom} near={-100} far={200} />
       <MapControls

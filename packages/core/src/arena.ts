@@ -1,6 +1,7 @@
 import { newId, now, type HubDb } from '@hub/db';
-import type { ArenaView, HubEvent, ModelRef, Run, TaskDiff } from '@hub/shared';
-import { adoptArenaWorktree, headOf, removeTaskWorktree, taskDiff } from './git';
+import { AGENT } from './agent-text';
+import { HubError, msg, noticeEvent, type ArenaView, type HubEvent, type ModelRef, type Run, type TaskDiff } from '@hub/shared';
+import { adoptArenaWorktree, diffReason, headOf, removeTaskWorktree, taskDiff } from './git';
 import type { CoreRepo } from './repo';
 import type { StepContext } from './workflow-engine';
 
@@ -83,13 +84,13 @@ export class Arenas {
 
   async start(taskId: string, models: string[], opts: { prompt?: string; step?: StepContext; workflowRunId?: string; stepIndex?: number } = {}): Promise<ArenaView> {
     const task = this.h.repo.taskRow(taskId);
-    if (!task) throw new Error(`No existe la tarea ${taskId}`);
+    if (!task) throw new HubError(msg('flow.taskNotFound', { taskId }));
     const unique = [...new Set(models)];
-    if (unique.length < 2 || unique.length > 3) throw new Error('La Arena necesita 2 o 3 modelos distintos.');
-    if (this.h.isRunning(taskId)) throw new Error('Espera a que termine la ejecución en curso antes de abrir una Arena.');
-    if (this.openFor(taskId)) throw new Error('Esta tarea ya tiene una Arena abierta.');
+    if (unique.length < 2 || unique.length > 3) throw new HubError(msg('arena.modelCount'));
+    if (this.h.isRunning(taskId)) throw new HubError(msg('arena.waitForRun'));
+    if (this.openFor(taskId)) throw new HubError(msg('arena.alreadyOpen'));
     const missing = unique.filter((m) => !this.h.hasQuota(m));
-    if (missing.length) throw new Error(`Sin cuota ahora: ${missing.map((m) => this.h.modelRef(m).label).join(', ')}.`);
+    if (missing.length) throw new HubError(msg('arena.noQuota', { models: missing.map((m) => this.h.modelRef(m).label).join(', ') }));
 
     const id = newId('arena');
     this.h.db
@@ -98,7 +99,7 @@ export class Arenas {
     const prompt =
       opts.prompt ??
       [
-        'Arena: otros modelos resuelven esta misma tarea en paralelo y el usuario elegirá la mejor solución. Hazla completa y explica tus decisiones al final.',
+        AGENT.arenaNote,
         '',
         task.title,
         task.description,
@@ -165,11 +166,7 @@ export class Arenas {
     if (!anyOk) await this.cleanup(row);
     this.h.repo.updateTask(row.task_id, { status: anyOk ? 'review' : 'todo' });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
-    this.h.emit({
-      t: 'notice',
-      tone: anyOk ? 'info' : 'warn',
-      message: anyOk ? 'Arena lista: compara las propuestas y elige la ganadora.' : 'Ninguna propuesta de la Arena terminó bien.',
-    });
+    this.h.emit(noticeEvent(anyOk ? 'info' : 'warn', msg(anyOk ? 'arena.ready' : 'arena.allFailed')));
     this.emitView(id);
   }
 
@@ -179,21 +176,21 @@ export class Arenas {
 
   async diff(id: string, runId: string): Promise<TaskDiff> {
     const row = this.row(id);
-    if (!row) throw new Error('Esa Arena ya no existe.');
+    if (!row) throw new HubError(msg('arena.gone'));
     const n = this.runsOf(id).findIndex((r) => r.id === runId) + 1;
-    if (!n) throw new Error('Esa propuesta no es de esta Arena.');
-    if (row.status === 'done' || row.status === 'cancelled') return { taskId: row.task_id, available: false, reason: 'La Arena ya terminó.', files: [] };
+    if (!n) throw new HubError(msg('arena.notThisArena'));
+    if (row.status === 'done' || row.status === 'cancelled') return { taskId: row.task_id, available: false, ...diffReason(msg('arena.finished')), files: [] };
     return this.diffFor(row, n);
   }
 
   async pick(id: string, runId: string): Promise<void> {
     const row = this.row(id);
-    if (!row) throw new Error('Esa Arena ya no existe.');
-    if (row.status !== 'choosing') throw new Error(row.status === 'running' ? 'Espera a que terminen todas las propuestas.' : 'Esta Arena ya terminó.');
+    if (!row) throw new HubError(msg('arena.gone'));
+    if (row.status !== 'choosing') throw new HubError(msg(row.status === 'running' ? 'arena.waitProposals' : 'arena.finished'));
     const runs = this.runsOf(id);
     const n = runs.findIndex((r) => r.id === runId) + 1;
-    if (!n) throw new Error('Esa propuesta no es de esta Arena.');
-    if (runs[n - 1]!.status !== 'done') throw new Error('Esa propuesta no terminó bien: elige otra.');
+    if (!n) throw new HubError(msg('arena.notThisArena'));
+    if (runs[n - 1]!.status !== 'done') throw new HubError(msg('arena.proposalFailed'));
     await adoptArenaWorktree(this.h.repoPath, row.task_id, this.h.keyFor(row.task_id, n));
     for (const [i] of runs.entries()) {
       if (i + 1 !== n) await removeTaskWorktree(this.h.repoPath, this.h.keyFor(row.task_id, i + 1)).catch(() => undefined);
@@ -202,7 +199,7 @@ export class Arenas {
     const winner = this.h.repo.run(runId)!;
     this.h.repo.updateTask(row.task_id, { status: 'review', model: winner.model.model });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
-    this.h.emit({ t: 'notice', tone: 'info', message: `Ganó ${winner.model.label}: su propuesta es ahora el trabajo de la tarea.` });
+    this.h.emit(noticeEvent('info', msg('arena.picked', { model: winner.model.label })));
     this.emitView(id);
     this.h.onPicked({ workflowRunId: row.workflow_run_id ?? undefined, step: row.step ?? undefined, taskId: row.task_id });
   }

@@ -1,5 +1,7 @@
 import type { FlowInput } from './schema';
 
+export type TemplateLocale = 'es' | 'en';
+
 /**
  * Built-in library (SPEC §9.4). Models follow the agreed assignment table:
  * Carbon/Opus for planning, Neon/Sonnet for implementing, a different provider
@@ -98,3 +100,79 @@ export const EXCLUSIVE_TEMPLATES: Record<string, Record<string, unknown>> = {
     ],
   },
 };
+
+/**
+ * Person-visible text of the built-in templates in English (Fase 18 §4.3). Same slugs, steps and
+ * models as the Spanish ones; only names, descriptions and step instructions change.
+ */
+const TEXT_EN: Record<string, { name: string; description: string; steps: Record<number, { name?: string; instructions?: string }> }> = {
+  'feature-completa': {
+    name: 'Full feature',
+    description: 'Plans, implements, reviews with another provider and tests.',
+    steps: { 0: { instructions: 'Read the context and propose a plan by file.' } },
+  },
+  'bugfix-rapido': {
+    name: 'Quick bugfix',
+    description: 'Finds the cause, fixes it and leaves a test that covers it.',
+    steps: { 0: { instructions: 'Reproduce the bug and find the root cause before touching code.' } },
+  },
+  'refactor-seguro': {
+    name: 'Safe refactor',
+    description: 'Pins behavior with tests, refactors and checks that nothing changed.',
+    steps: {
+      0: {
+        name: 'Characterization tests',
+        instructions: 'Before refactoring, write tests that pin the current behavior. Do not change production code.',
+      },
+    },
+  },
+  'revision-cruzada-pr': {
+    name: 'Cross-provider PR review',
+    description: 'Two providers review the worktree changes and one documents them.',
+    steps: { 0: { name: 'Claude review' }, 1: { name: 'Gemini review' } },
+  },
+  'obra-maestra': {
+    name: 'Masterpiece',
+    description: 'Plan reviewed by another provider, implementation, two cross reviews, tests and docs.',
+    steps: {
+      1: {
+        name: 'Plan review',
+        instructions: 'Review the plan from the previous step before writing code: risks, edge cases and what is missing. Do not modify files.',
+      },
+      3: { name: 'Claude review' },
+    },
+  },
+};
+
+function translate<T extends Record<string, unknown>>(slug: string, t: T): T {
+  const en = TEXT_EN[slug];
+  if (!en) return t;
+  const steps = (t.steps as Record<string, unknown>[]).map((step, i) => {
+    const s = en.steps[i];
+    return s ? { ...step, ...s } : step;
+  });
+  return { ...t, name: en.name, description: en.description, steps };
+}
+
+function inLocale<T extends Record<string, unknown>>(all: Record<string, T>, locale: TemplateLocale): Record<string, T> {
+  if (locale === 'es') return all;
+  return Object.fromEntries(Object.entries(all).map(([slug, t]) => [slug, translate(slug, t)]));
+}
+
+const EN_CACHE = new Map<object, unknown>();
+
+function cached<T extends Record<string, unknown>>(all: Record<string, T>, locale: TemplateLocale): Record<string, T> {
+  if (locale === 'es') return all;
+  let hit = EN_CACHE.get(all) as Record<string, T> | undefined;
+  if (!hit) EN_CACHE.set(all, (hit = inLocale(all, locale)));
+  return hit;
+}
+
+/** Built-in templates written in the active UI language; once saved they are the person's file. */
+export function templates(locale: TemplateLocale = 'es'): Record<string, FlowInput> {
+  return cached(TEMPLATES as Record<string, FlowInput & Record<string, unknown>>, locale);
+}
+
+export function exclusiveTemplates(locale: TemplateLocale = 'es'): Record<string, Record<string, unknown>> {
+  return cached(EXCLUSIVE_TEMPLATES, locale);
+}

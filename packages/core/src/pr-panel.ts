@@ -13,6 +13,7 @@ import type {
   PrStateFilter,
   PrSummary,
 } from '@hub/shared';
+import { HubError, msg, type Msg } from '@hub/shared';
 
 export type GhProbe = (
   bin: string,
@@ -331,29 +332,27 @@ export function classifyGhError(stderr: string, stdout?: string): PrPanelError {
       /^(?:[\w./-]+:\s*(?:\d+:\s*)?)?[\w./-]*gh:\s*not found$/m.test(combined));
 
   if (isMissingBinary) {
-    return {
-      code: 'no-gh',
-      message: 'No se encontró GitHub CLI (`gh`). Instálalo (por ejemplo `brew install gh`) para usar el panel de PRs.',
-    };
+    return panelError('no-gh', msg('pr.noGh'));
   }
   if (/gh auth login|not logged into|authentication|http 401|\b401\b|bad credentials/i.test(combined)) {
-    return {
-      code: 'no-auth',
-      message: 'GitHub CLI (`gh`) no tiene sesión iniciada. Ejecuta `gh auth login` en tu terminal.',
-    };
+    return panelError('no-auth', msg('pr.noAuth'));
   }
   if (/none of the git remotes|not a git repository|could not resolve to a repository|no git remotes/i.test(combined)) {
-    return {
-      code: 'no-remote',
-      message: 'Este repositorio no tiene un remoto de GitHub configurado.',
-    };
+    return panelError('no-remote', msg('pr.noRemote'));
   }
 
   const cleaned = combined.replace(/\n{3,}/g, '\n\n').slice(0, 400).trim();
-  return {
-    code: 'error',
-    message: cleaned || 'No se pudo completar la operación con GitHub CLI (`gh`).',
-  };
+  // gh's own output is shown as-is (error.raw); only the empty case is ours.
+  return panelError('error', cleaned ? msg('error.raw', { detail: cleaned }) : msg('pr.ghFailed'));
+}
+
+function panelError(code: PrPanelError['code'], m: Msg): PrPanelError {
+  return { code, message: m.message, msg: m };
+}
+
+/** A failed gh call as a thrown error carrying its coded message. */
+function ghFailure(stderr: string, stdout?: string): HubError {
+  return new HubError(classifyGhError(stderr, stdout).msg!);
 }
 
 /** Cleans ANSI sequences and retains the most relevant tail lines/characters of a CI log. */
@@ -378,13 +377,13 @@ export function truncateCheckLog(raw: string, maxLines = 400, maxChars = 120_000
 
 function assertPrNumber(number: number): void {
   if (!Number.isInteger(number) || number <= 0) {
-    throw new Error('Número de PR inválido.');
+    throw new HubError(msg('pr.invalidNumber'));
   }
 }
 
 function assertRunId(runId: string): void {
   if (!/^\d+$/.test(runId)) {
-    throw new Error('ID de ejecución de CI inválido.');
+    throw new HubError(msg('pr.invalidRunId'));
   }
 }
 
@@ -696,14 +695,14 @@ export class PrPanelService {
       return {
         prs: [],
         ...(this.cachedViewerLogin ? { viewerLogin: this.cachedViewerLogin } : {}),
-        error: { code: 'error', message: 'Respuesta inválida de GitHub CLI al listar PRs.' },
+        error: panelError('error', msg('pr.badListResponse')),
       };
     }
     if (!Array.isArray(parsed)) {
       return {
         prs: [],
         ...(this.cachedViewerLogin ? { viewerLogin: this.cachedViewerLogin } : {}),
-        error: { code: 'error', message: 'Respuesta inesperada de GitHub CLI al listar PRs.' },
+        error: panelError('error', msg('pr.unexpectedListResponse')),
       };
     }
 
@@ -731,7 +730,7 @@ export class PrPanelService {
     ]);
 
     if (!viewRes.ok) {
-      throw new Error(classifyGhError(viewRes.stderr, viewRes.stdout).message);
+      throw ghFailure(viewRes.stderr, viewRes.stdout);
     }
 
     let raw: Record<string, unknown>;
@@ -742,7 +741,7 @@ export class PrPanelService {
       }
       raw = parsed as Record<string, unknown>;
     } catch {
-      throw new Error(`Respuesta inválida de GitHub CLI al cargar el PR #${number}.`);
+      throw new HubError(msg('pr.badDetailResponse', { number }));
     }
 
     const inlineComments = inlineRes.ok ? mapInlineReviewComments(parsePaginatedJsonArray(inlineRes.stdout)) : [];
@@ -762,7 +761,7 @@ export class PrPanelService {
     assertPrNumber(number);
     const res = await this.runProbe(this.ghBin, ['pr', 'diff', String(number)], DEFAULT_TIMEOUT_MS, this.repoPath);
     if (!res.ok) {
-      throw new Error(classifyGhError(res.stderr, res.stdout).message);
+      throw ghFailure(res.stderr, res.stdout);
     }
     return parseUnifiedDiff(res.stdout);
   }
@@ -777,17 +776,17 @@ export class PrPanelService {
     if (fullRes.ok) {
       return truncateCheckLog(fullRes.stdout);
     }
-    throw new Error(classifyGhError(fullRes.stderr || failedRes.stderr, fullRes.stdout || failedRes.stdout).message);
+    throw ghFailure(fullRes.stderr || failedRes.stderr, fullRes.stdout || failedRes.stdout);
   }
 
   async comment(number: number, body: string): Promise<void> {
     assertPrNumber(number);
     if (!body || !body.trim()) {
-      throw new Error('El comentario no puede estar vacío.');
+      throw new HubError(msg('pr.emptyComment'));
     }
     const res = await this.runProbe(this.ghBin, ['pr', 'comment', String(number), '--body', body], DEFAULT_TIMEOUT_MS, this.repoPath);
     if (!res.ok) {
-      throw new Error(classifyGhError(res.stderr, res.stdout).message);
+      throw ghFailure(res.stderr, res.stdout);
     }
   }
 
@@ -800,7 +799,7 @@ export class PrPanelService {
     } as const;
     const flag = flagMap[event];
     if (!flag) {
-      throw new Error('Tipo de revisión inválido.');
+      throw new HubError(msg('pr.invalidReviewType'));
     }
     const args = ['pr', 'review', String(number), flag];
     if (body && body.trim()) {
@@ -808,7 +807,7 @@ export class PrPanelService {
     }
     const res = await this.runProbe(this.ghBin, args, DEFAULT_TIMEOUT_MS, this.repoPath);
     if (!res.ok) {
-      throw new Error(classifyGhError(res.stderr, res.stdout).message);
+      throw ghFailure(res.stderr, res.stdout);
     }
   }
 
@@ -821,13 +820,13 @@ export class PrPanelService {
     } as const;
     const flag = flagMap[method];
     if (!flag) {
-      throw new Error('Método de merge inválido.');
+      throw new HubError(msg('pr.invalidMergeMethod'));
     }
     const args = ['pr', 'merge', String(number), flag];
     if (deleteBranch) args.push('--delete-branch');
     const res = await this.runProbe(this.ghBin, args, DEFAULT_TIMEOUT_MS, this.repoPath);
     if (!res.ok) {
-      throw new Error(classifyGhError(res.stderr, res.stdout).message);
+      throw ghFailure(res.stderr, res.stdout);
     }
   }
 
@@ -837,7 +836,7 @@ export class PrPanelService {
     if (failedOnly) args.push('--failed');
     const res = await this.runProbe(this.ghBin, args, DEFAULT_TIMEOUT_MS, this.repoPath);
     if (!res.ok) {
-      throw new Error(classifyGhError(res.stderr, res.stdout).message);
+      throw ghFailure(res.stderr, res.stdout);
     }
   }
 
@@ -850,8 +849,8 @@ export class PrPanelService {
   }): Promise<{ url: string; number?: number }> {
     const title = input.title.trim();
     const head = input.head.trim();
-    if (!title) throw new Error('El título del PR es obligatorio.');
-    if (!head) throw new Error('La rama origen (head) es obligatoria.');
+    if (!title) throw new HubError(msg('pr.titleRequired'));
+    if (!head) throw new HubError(msg('pr.headRequired'));
 
     const args = ['pr', 'create', '--title', title, '--body', input.body ?? '', '--head', head];
     if (input.base?.trim()) args.push('--base', input.base.trim());
@@ -859,7 +858,7 @@ export class PrPanelService {
 
     const res = await this.runProbe(this.ghBin, args, DEFAULT_TIMEOUT_MS, this.repoPath);
     if (!res.ok) {
-      throw new Error(classifyGhError(res.stderr, res.stdout).message);
+      throw ghFailure(res.stderr, res.stdout);
     }
 
     const prUrlMatch = /https?:\/\/\S+\/pull\/(\d+)/.exec(res.stdout);

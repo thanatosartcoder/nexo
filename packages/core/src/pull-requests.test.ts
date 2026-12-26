@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,7 +76,7 @@ describe('pull_request trigger (ADR-0015)', () => {
       adapters: [fakeAdapter('gemini', GEMINI, { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl'), FAKE_CLI_APPEND: FILE })],
     });
     const events: HubEvent[] = [];
-    orch.subscribe((e) => events.push(e));
+    orch.subscribe((e) => events.push(coded(e)));
     await orch.init();
     orch.routing.updateSettings({ llmClassifier: false });
     await orch.handle({
@@ -125,12 +126,12 @@ steps:
       adapters: [],
     });
     const events: HubEvent[] = [];
-    orch.subscribe((e) => events.push(e));
+    orch.subscribe((e) => events.push(coded(e)));
     await orch.init();
     await orch.handle({ c: 'flow.save', yaml: 'name: PRs\ntrigger:\n  type: pull_request\nsteps:\n  - role: reviewer\n    model: gemini-4-hydrogen\n' });
     await orch.pullRequests.poll();
     await orch.pullRequests.poll();
-    expect(events.filter((e) => e.t === 'notice' && /gh/.test(e.message))).toHaveLength(1);
+    expect(events.filter((e) => e.t === 'notice' && /gh/.test(e.msg.message))).toHaveLength(1);
     orch.close();
   });
 });

@@ -1,4 +1,6 @@
+import type { Msg } from './messages';
 import type {
+  FlowIssueView,
   WorktreeView,
   SimilarWork,
   WeeklyReport,
@@ -49,7 +51,7 @@ export type HubEvent =
   | { t: 'snapshot'; snapshot: Snapshot }
   | { t: 'task.created'; task: Task }
   | { t: 'task.updated'; task: Task }
-  | { t: 'task.classified'; taskId: string; level: number; reasons: string[] }
+  | { t: 'task.classified'; taskId: string; level: number; reasons: string[]; reasonMsgs?: Msg[] }
   | { t: 'run.started'; run: Run }
   | { t: 'run.updated'; run: Run }
   | { t: 'run.output'; runId: string; chunk: string }
@@ -70,7 +72,10 @@ export type HubEvent =
       taskId: string;
       from: ModelRef;
       to: ModelRef;
+      /** English text (`reasonMsg.message`). */
       reason: string;
+      /** `quota.switch.*` (Fase 18). */
+      reasonMsg?: Msg;
       /** ISO time at which the switch happens if nobody answers. */
       autoAt: string;
     }
@@ -93,14 +98,33 @@ export type HubEvent =
   | { t: 'arena.updated'; arena: ArenaView }
   | { t: 'arena.diff'; arenaId: string; runId: string; diff: TaskDiff }
   /** A reward to celebrate: "+120 XP" over the building, achievement unlocked. */
-  | { t: 'game.reward'; amount: number; label: string; module?: string; achievement?: { id: string; name: string; cosmetic: string } }
+  | {
+      t: 'game.reward';
+      amount: number;
+      /** XP kind (`flow_done`, …, `goal_claimed`) or `'achievement'`: the desktop labels it with `xp.<kind>` / `achievements.<id>.name`. */
+      kind?: string;
+      /** @deprecated Spanish fallback; use `kind` / `achievement.id`. */
+      label: string;
+      module?: string;
+      /** `name` is a Spanish fallback; use `id`. */
+      achievement?: { id: string; name: string; cosmetic: string };
+    }
   | { t: 'xp.gained'; amount: number; reason: string }
   | { t: 'achievement.unlocked'; id: string }
   | { t: 'flows.updated'; flows: FlowEntry[] }
-  | { t: 'flow.generated'; yaml: string; model: string; warnings: string[]; suggestedCommands?: string[]; source?: string }
+  | {
+      t: 'flow.generated';
+      yaml: string;
+      model: string;
+      /** English `path: message` lines; `issues` carries the same warnings coded for the UI. */
+      warnings: string[];
+      issues?: FlowIssueView[];
+      suggestedCommands?: string[];
+      source?: string;
+    }
   | { t: 'permission.requested'; request: PermissionRequest }
   | { t: 'permission.resolved'; requestId: string; decision: 'once' | 'always' | 'deny' }
-  | { t: 'ticket.imported'; input: string; ticket?: ImportedTicket; error?: string }
+  | { t: 'ticket.imported'; input: string; ticket?: ImportedTicket; error?: string; errorMsg?: Msg }
   | { t: 'shell.opened'; taskId: string; cwd: string; shell: string }
   | { t: 'shell.output'; taskId: string; data: string }
   | { t: 'shell.closed'; taskId: string; code?: number }
@@ -120,18 +144,24 @@ export type HubEvent =
       error?: PrPanelError;
     }
   | { t: 'pr.detailed'; detail: PrDetail; updatedAt: string }
-  | { t: 'pr.detailError'; number: number; message: string }
-  | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string }
-  | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string }
-  | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; message: string; url?: string }
+  | { t: 'pr.detailError'; number: number; msg: Msg }
+  | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string; msg?: Msg }
+  | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string; msg?: Msg }
+  | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; url?: string; msg: Msg }
   | { t: 'library.updated'; rules: ReusableRule[]; prompts: ReusablePrompt[] }
   | { t: 'codeIndex.updated'; status: CodeIndexStatus }
   | { t: 'codeGraph.stats'; stats: CodeGraphStats }
   | { t: 'codeGraph.plan'; plan: BuildingPlan }
   | { t: 'codeGraph.planError'; module: string; error: string }
   /** Non-error information for a toast (budget alerts, automatic triggers). */
-  | { t: 'notice'; message: string; tone: 'info' | 'warn' }
-  | { t: 'error'; message: string };
+  | {
+      t: 'notice';
+      tone: 'info' | 'warn';
+      msg: Msg;
+      /** Source repo name for notices forwarded from an inactive repo. */
+      repo?: string;
+    }
+  | { t: 'error'; msg: Msg };
 
 /** Commands from UI to core. */
 export type HubCommand =

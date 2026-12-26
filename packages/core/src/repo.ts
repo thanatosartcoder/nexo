@@ -1,5 +1,5 @@
 import { now, type GlobalDb, type HubDb } from '@hub/db';
-import type { ModelPrice, ModelRef, QuotaWindow, ReviewDraft, Role, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import type { ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
 
 type Row = Record<string, any>;
 
@@ -115,6 +115,8 @@ export class CoreRepo {
       manual?: boolean;
       level?: number;
       reasons?: string[];
+      /** Coded heuristic reasons: stored instead of `reasons` when given (same column, Fase 18). */
+      reasonMsgs?: Msg[];
       estimatedTokens?: number;
       ruleSlugs?: string[] | null;
     },
@@ -129,7 +131,8 @@ export class CoreRepo {
     if (patch.model) (sets.push('assigned_model = ?'), vals.push(patch.model));
     if (patch.manual !== undefined) (sets.push('manual_override = ?'), vals.push(patch.manual ? 1 : 0));
     if (patch.level !== undefined) (sets.push('level = ?'), vals.push(patch.level));
-    if (patch.reasons) (sets.push('level_reasons = ?'), vals.push(JSON.stringify(patch.reasons)));
+    const reasons = patch.reasonMsgs ?? patch.reasons;
+    if (reasons) (sets.push('level_reasons = ?'), vals.push(JSON.stringify(reasons)));
     if (patch.estimatedTokens !== undefined) (sets.push('estimated_tokens = ?'), vals.push(patch.estimatedTokens));
     if (patch.ruleSlugs !== undefined) (sets.push('rule_slugs = ?'), vals.push(ruleSlugsJson(patch.ruleSlugs)));
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
@@ -187,7 +190,7 @@ export class CoreRepo {
       tokens: tokens.n,
       workflowSlug: r.workflow_slug ?? undefined,
       manual: !!r.manual_override,
-      reasons: r.level_reasons ? (JSON.parse(r.level_reasons) as string[]) : undefined,
+      ...levelReasons(r.level_reasons),
       estimatedTokens: r.estimated_tokens ?? undefined,
       queuedAt: r.queued_at ?? undefined,
       ...(ruleSlugs.length ? { ruleSlugs } : {}),
@@ -278,14 +281,28 @@ export class CoreRepo {
 
   updateWorkflowRun(
     id: string,
-    patch: { step?: number; status?: string; boost?: number; note?: string | null; ended?: boolean; waitUntil?: string | null; attempts?: Record<string, number> },
+    patch: {
+      step?: number;
+      status?: string;
+      boost?: number;
+      /** Internal marker (e.g. 'approval') or legacy text; clears any coded note. Prefer `noteMsg`. */
+      note?: string | null;
+      /** Coded note: stored as JSON in note_msg, its English text in note. */
+      noteMsg?: Msg | null;
+      ended?: boolean;
+      waitUntil?: string | null;
+      attempts?: Record<string, number>;
+    },
   ): void {
     const sets: string[] = [];
     const vals: (string | number | null)[] = [];
     if (patch.step !== undefined) (sets.push('step = ?'), vals.push(patch.step));
     if (patch.status) (sets.push('status = ?'), vals.push(patch.status));
     if (patch.boost !== undefined) (sets.push('boost = ?'), vals.push(patch.boost));
-    if (patch.note !== undefined) (sets.push('note = ?'), vals.push(patch.note));
+    if (patch.noteMsg !== undefined) {
+      sets.push('note = ?', 'note_msg = ?');
+      vals.push(patch.noteMsg?.message ?? null, patch.noteMsg ? JSON.stringify(patch.noteMsg) : null);
+    } else if (patch.note !== undefined) (sets.push('note = ?', 'note_msg = ?'), vals.push(patch.note, null));
     if (patch.ended) (sets.push('ended_at = ?'), vals.push(now()));
     if (patch.waitUntil !== undefined) (sets.push('wait_until = ?'), vals.push(patch.waitUntil));
     if (patch.attempts !== undefined) (sets.push('attempts = ?'), vals.push(JSON.stringify(patch.attempts)));
@@ -540,4 +557,22 @@ export function parseRuleSlugs(raw: unknown): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * `level_reasons` holds either plain labels (LLM, or rows from before Fase 18) or coded
+ * heuristic reasons (`Msg[]`); the view always has `reasons` (English for coded ones).
+ */
+export function levelReasons(raw: string | null | undefined): { reasons?: string[]; reasonMsgs?: Msg[] } {
+  if (!raw) return {};
+  let list: unknown;
+  try {
+    list = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!Array.isArray(list)) return {};
+  const coded = list.filter((x): x is Msg => !!x && typeof x === 'object' && typeof (x as Msg).code === 'string' && typeof (x as Msg).message === 'string');
+  if (coded.length && coded.length === list.length) return { reasons: coded.map((m) => m.message), reasonMsgs: coded };
+  return { reasons: list.filter((x): x is string => typeof x === 'string') };
 }

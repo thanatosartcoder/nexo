@@ -6,6 +6,7 @@ import { Field, TextInput } from './fields';
 import { BodyEditor, Chip, LibrarySearch, ScopeChips, ScopeFields, copyText, parseTags, useLibraryFilter, useScopeContext } from './LibraryParts';
 import { Count, Glass, Pill, cx } from './primitives';
 import { useHub } from '../state/store';
+import { useT } from '../i18n';
 
 interface PromptDraft {
   id?: string;
@@ -49,6 +50,7 @@ function draftOf(p: ReusablePrompt): PromptDraft {
 
 /** Context Hub → Prompts: reusable prompt templates with {{variables}} and linked rules (Plan 5, Fase 16). */
 export function PromptsTab() {
+  const t = useT();
   const prompts = useHub((s) => s.prompts);
   const rules = useHub((s) => s.rules);
   const send = useHub((s) => s.send);
@@ -131,18 +133,18 @@ export function PromptsTab() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 gap-4">
       <Glass className="flex w-[340px] shrink-0 flex-col gap-3 p-4">
-        <LibrarySearch value={query} onChange={setQuery} label="Buscar prompts" />
+        <LibrarySearch value={query} onChange={setQuery} label={t('context.prompts.searchAria')} />
         <ScopeChips value={scope} onChange={setScope} />
 
         <div className="flex items-center justify-between px-1">
-          <span className="label-mono">Prompts</span>
+          <span className="label-mono">{t('context.prompts.list')}</span>
           <Count>{filtered.length}</Count>
         </div>
 
         <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
           {filtered.length === 0 ? (
             <li className="py-10 text-center text-[13px] text-text-muted">
-              {prompts.length ? 'Ningún prompt coincide con estos filtros.' : 'Aún no tienes prompts. Crea uno o carga las plantillas.'}
+              {prompts.length ? t('context.prompts.noneMatch') : t('context.prompts.noneYet')}
             </li>
           ) : (
             filtered.map((p) => {
@@ -155,17 +157,18 @@ export function PromptsTab() {
                     onClick={() => setSelectedId(p.id)}
                     className={cx(
                       'w-full rounded-[14px] border px-3 py-2.5 text-left transition-colors',
+                      // i18n-ignore class names, not text
                       active ? 'border-cta/50 bg-glass-hover' : 'border-transparent hover:bg-glass',
                     )}
                   >
                     <div className="flex items-center gap-2">
                       <span className="label-mono truncate">{label(p.scope, p.scopeId)}</span>
-                      {p.usageCount > 0 && <span className="ml-auto shrink-0 font-mono text-[10.5px] text-text-muted">{p.usageCount} usos</span>}
+                      {p.usageCount > 0 && <span className="ml-auto shrink-0 font-mono text-[10.5px] text-text-muted">{t('context.prompts.uses', { n: p.usageCount })}</span>}
                     </div>
                     <p className="mt-1 truncate text-[13.5px] text-text">{p.title}</p>
                     <p className="mt-0.5 truncate font-mono text-[11px] text-text-muted">
                       /{p.slug}
-                      {p.ruleSlugs.length ? ` · ${p.ruleSlugs.length} ${p.ruleSlugs.length === 1 ? 'regla' : 'reglas'}` : ''}
+                      {p.ruleSlugs.length ? ` · ${t('context.ruleCount', { n: p.ruleSlugs.length })}` : ''}
                     </p>
                   </button>
                 </li>
@@ -183,10 +186,10 @@ export function PromptsTab() {
               setDraft(EMPTY_DRAFT);
             }}
           >
-            <Plus size={14} /> Nuevo prompt
+            <Plus size={14} /> {t('context.prompts.newPrompt')}
           </Pill>
           <Pill className="w-full justify-center" onClick={() => send({ c: 'library.seedDefaults' })}>
-            <Sparkles size={14} /> Cargar plantillas iniciales
+            <Sparkles size={14} /> {t('context.prompts.seed')}
           </Pill>
         </div>
       </Glass>
@@ -195,28 +198,29 @@ export function PromptsTab() {
         <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
           <div className="min-w-0">
             <p className="label-mono flex items-center gap-1.5 !text-blueprint">
-              <MessageSquareText size={13} /> {selected ? 'Prompt' : 'Nuevo prompt'}
+              <MessageSquareText size={13} /> {selected ? t('context.prompts.headerPrompt') : t('context.prompts.newPrompt')}
             </p>
-            <h2 className="mt-0.5 truncate text-[20px] font-light text-text">{draft.title.trim() || 'Sin título'}</h2>
+            <h2 className="mt-0.5 truncate text-[20px] font-light text-text">{draft.title.trim() || t('context.untitled')}</h2>
             <p className="mt-1 font-mono text-[11px] text-text-muted">/{slug}</p>
           </div>
           {selected && (
             <div className="flex shrink-0 items-center gap-2">
               <Pill onClick={() => copyText(selected.body)}>
-                <Copy size={14} /> Copiar Markdown
+                <Copy size={14} /> {t('context.copyMarkdown')}
               </Pill>
               <Pill variant={confirmDelete ? 'warning' : 'glass'} onClick={remove}>
-                <Trash2 size={14} /> {confirmDelete ? '¿Borrar definitivamente?' : 'Eliminar'}
+                <Trash2 size={14} /> {confirmDelete ? t('context.confirmDelete') : t('context.deleteEntry')}
               </Pill>
             </div>
           )}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Título">
-            <TextInput value={draft.title} onChange={(e) => patch({ title: e.target.value })} placeholder="Ej.: Revisar PR de backend" />
+          <Field label={t('context.titleField')}>
+            <TextInput value={draft.title} onChange={(e) => patch({ title: e.target.value })} placeholder={t('context.prompts.titlePlaceholder')} />
           </Field>
-          <Field label="Slug" hint="Se usa con / y en flujos: prompt: slug">
+          {/* i18n-ignore "Slug" is a technical term, same in both languages */}
+          <Field label="Slug" hint={t('context.prompts.slugHint')}>
             <TextInput
               value={slug}
               onChange={(e) => patch({ slug: e.target.value, slugTouched: true })}
@@ -227,23 +231,23 @@ export function PromptsTab() {
         </div>
         <ScopeFields scope={draft.scope} scopeId={draft.scopeId} onChange={(s, id) => patch({ scope: s, scopeId: id })} />
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Descripción (opcional)">
-            <TextInput value={draft.description} onChange={(e) => patch({ description: e.target.value })} placeholder="Cuándo usar este prompt" />
+          <Field label={t('context.prompts.descField')}>
+            <TextInput value={draft.description} onChange={(e) => patch({ description: e.target.value })} placeholder={t('context.prompts.descPlaceholder')} />
           </Field>
-          <Field label="Etiquetas (separadas por comas)">
-            <TextInput value={draft.tags} onChange={(e) => patch({ tags: e.target.value })} placeholder="revisión, backend" />
+          <Field label={t('context.prompts.tagsField')}>
+            <TextInput value={draft.tags} onChange={(e) => patch({ tags: e.target.value })} placeholder={t('context.prompts.tagsPlaceholder')} />
           </Field>
         </div>
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
-            <span className="label-mono">Reglas vinculadas</span>
+            <span className="label-mono">{t('context.prompts.linkedRules')}</span>
             <button type="button" onClick={() => setContextTab('rules')} className="text-[12px] text-text-muted hover:text-text">
-              + Nueva regla
+              {t('context.prompts.newRuleLink')}
             </button>
           </div>
           {ruleChoices.length === 0 && orphanSlugs.length === 0 ? (
-            <p className="text-[12px] text-text-muted">Aún no hay reglas. Créalas en la pestaña Reglas para vincularlas aquí.</p>
+            <p className="text-[12px] text-text-muted">{t('context.prompts.noRules')}</p>
           ) : (
             <div className="flex flex-wrap gap-1">
               {ruleChoices.map((r) => (
@@ -263,11 +267,11 @@ export function PromptsTab() {
                   key={s}
                   type="button"
                   aria-pressed
-                  title="Esta regla ya no existe: pulsa para desvincularla"
+                  title={t('context.prompts.orphanTitle')}
                   onClick={() => toggleRule(s)}
                   className="h-9 rounded-full px-3.5 text-[12.5px] text-warning hover:bg-glass-hover"
                 >
-                  /{s} (no existe)
+                  {t('context.prompts.orphanLabel', { slug: s })}
                 </button>
               ))}
             </div>
@@ -275,18 +279,18 @@ export function PromptsTab() {
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <span className="label-mono">Variables detectadas</span>
+          <span className="label-mono">{t('context.prompts.variables')}</span>
           {variables.length === 0 ? (
-            <p className="text-[12px] text-text-muted">
-              Usa <code className="font-mono">{'{{tarea}}'}</code>, <code className="font-mono">{'{{rama}}'}</code>, <code className="font-mono">{'{{archivos}}'}</code>… o
-              tus propias variables como <code className="font-mono">{'{{entorno|staging}}'}</code>.
-            </p>
+            <p className="text-[12px] text-text-muted">{t('context.prompts.variablesHelp')}</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {variables.map((v) => (
                 <Chip key={v.name} className={v.builtin ? 'text-gemini' : undefined}>
-                  {v.name}
-                  {v.builtin ? ' · automática' : v.defaultValue ? ` · por defecto «${v.defaultValue}»` : ' · se pide al usarlo'}
+                  {v.builtin
+                    ? t('context.prompts.varBuiltin', { name: v.name })
+                    : v.defaultValue
+                      ? t('context.prompts.varDefault', { name: v.name, value: v.defaultValue })
+                      : t('context.prompts.varAsk', { name: v.name })}
                 </Chip>
               ))}
             </div>
@@ -294,15 +298,15 @@ export function PromptsTab() {
         </div>
 
         <BodyEditor
-          label="Prompt (Markdown)"
+          label={t('context.prompts.bodyLabel')}
           value={draft.body}
           onChange={(v) => patch({ body: v })}
-          placeholder={'Revisa los cambios de {{rama}} para «{{tarea}}».\n\nArchivos:\n{{archivos}}'}
+          placeholder={t('context.prompts.bodyPlaceholder')}
         />
 
         <div className="flex justify-end">
           <Pill variant="cta" disabled={!canSave} onClick={save}>
-            <Save size={14} /> Guardar prompt
+            <Save size={14} /> {t('context.prompts.save')}
           </Pill>
         </div>
       </Glass>

@@ -1,6 +1,7 @@
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 import type { ModelRef } from '@hub/shared';
 import { cx } from './primitives';
+import { useT } from '../i18n';
 
 /** Label + control + inline error, used by the flow editor and inspector. */
 export function Field({ label, error, hint, children, className }: { label: string; error?: string; hint?: string; children: ReactNode; className?: string }) {
@@ -39,10 +40,11 @@ export function Select({ invalid, className, children, ...rest }: SelectHTMLAttr
 
 /** Models grouped by subscription; unknown ids stay selectable so nothing is silently dropped. */
 export function ModelOptions({ models, value, empty }: { models: ModelRef[]; value?: string; empty?: string }) {
+  const t = useT();
   const groups = [
     { label: 'Claude', items: models.filter((m) => m.provider === 'claude') },
     { label: 'Gemini', items: models.filter((m) => m.provider === 'gemini') },
-    { label: 'Otros', items: models.filter((m) => m.provider !== 'claude' && m.provider !== 'gemini') },
+    { label: t('fields.otherModels'), items: models.filter((m) => m.provider !== 'claude' && m.provider !== 'gemini') },
   ].filter((g) => g.items.length);
   const known = value && models.some((m) => m.model === value);
   return (
@@ -54,7 +56,7 @@ export function ModelOptions({ models, value, empty }: { models: ModelRef[]; val
       )}
       {value && !known && (
         <option value={value} className="bg-panel-solid">
-          {value} (no disponible)
+          {t('fields.unavailable', { model: value })}
         </option>
       )}
       {groups.map((g) => (

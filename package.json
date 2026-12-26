@@ -7,6 +7,7 @@
     "build": "turbo run build",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
+    "check:i18n": "node apps/desktop/scripts/check-i18n.mjs",
     "app": "pnpm --filter @hub/context-hub build && pnpm --filter @hub/desktop tauri dev",
     "fake-core": "pnpm --filter @hub/fake-core serve",
     "core": "pnpm --filter @hub/context-hub build && pnpm --filter @hub/core dev --"

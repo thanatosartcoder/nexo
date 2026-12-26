@@ -3,6 +3,7 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { color } from '@hub/ui';
+import { useT } from '../i18n';
 
 const THEME = {
   background: color.bgDeep,
@@ -24,13 +25,15 @@ const THEME = {
 
 /** Live CLI output (xterm.js). Appends only the chunks it hasn't written yet. */
 export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string }) {
+  const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<XTerm>(null);
   const written = useRef(0);
 
   useEffect(() => {
-    const t = new XTerm({
+    const xt = new XTerm({
       theme: THEME,
+      // i18n-ignore font family
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontSize: 12,
       lineHeight: 1.35,
@@ -40,31 +43,31 @@ export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string 
       scrollback: 5000,
     });
     const fit = new FitAddon();
-    t.loadAddon(fit);
-    t.open(host.current!);
+    xt.loadAddon(fit);
+    xt.open(host.current!);
     fit.fit();
-    term.current = t;
+    term.current = xt;
     written.current = 0;
     const ro = new ResizeObserver(() => fit.fit());
     ro.observe(host.current!);
     return () => {
       ro.disconnect();
-      t.dispose();
+      xt.dispose();
       term.current = null;
     };
   }, [runKey]);
 
   useEffect(() => {
-    const t = term.current;
-    if (!t) return;
+    const xt = term.current;
+    if (!xt) return;
     // A backlog replaces the buffer: rewrite from scratch when it shrank.
     if (chunks.length < written.current) {
-      t.reset();
+      xt.reset();
       written.current = 0;
     }
-    for (let i = written.current; i < chunks.length; i++) t.write(chunks[i]!);
+    for (let i = written.current; i < chunks.length; i++) xt.write(chunks[i]!);
     written.current = chunks.length;
   }, [chunks]);
 
-  return <div ref={host} className="h-full w-full overflow-hidden rounded-[12px] bg-bg-deep p-3" aria-label="Salida del agente" role="log" />;
+  return <div ref={host} className="h-full w-full overflow-hidden rounded-[12px] bg-bg-deep p-3" aria-label={t('common.agentOutput')} role="log" />;
 }

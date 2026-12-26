@@ -31,7 +31,7 @@ export class AcpClient {
     });
     this.closed = new Promise((resolve) => {
       this.child.on('close', (code, signal) => {
-        const err = new Error(this.stderrTail() || `agy salió con código ${code}`);
+        const err = new Error(this.stderrTail() || `agy exited with code ${code}`);
         for (const p of this.pending.values()) p.reject(err);
         this.pending.clear();
         resolve({ code, signal });

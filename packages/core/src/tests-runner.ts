@@ -73,7 +73,7 @@ export function runProjectTests(command: string, cwd: string, timeoutMs = DEFAUL
       clearTimeout(timer);
       const durationMs = Date.now() - start;
       let text = chunks.join('').trim();
-      if (timedOut) text = `${text}\n[Tiempo máximo agotado tras ${Math.round(timeoutMs / 1000)} s]`.trim();
+      if (timedOut) text = `${text}\n[Timed out after ${Math.round(timeoutMs / 1000)} s]`.trim();
       if (errMsg) text = `${text}\n${errMsg}`.trim();
       const tail = text ? text.split('\n').slice(-TAIL_LINES).join('\n') : '';
       resolve({ ok: !timedOut && code === 0, durationMs, tail });

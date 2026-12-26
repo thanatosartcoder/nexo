@@ -47,9 +47,9 @@ A phase list for Nexo (formerly "Hub IA") and what was verified when each one wa
 - [x] Phase 16 · Library of reusable prompts and rules ([design](superpowers/specs/2026-12-17-prompts-and-rules-library-design.md))
 - [x] Phase 17 · Code graph per building: key files for agents and the `key_files`, `find_files`, `related_files` MCP tools ([design](superpowers/specs/2026-12-17-code-graph-design.md))
 - [x] Phase 17b · Building plan: Constellation and Floor plan views ([design](superpowers/specs/2026-12-17-building-plan-design.md))
+- [x] Phase 18 · English UI: the whole interface, the tray and menu, and every core message in English and Spanish; follows the system language and can be changed in Settings → Language. Built-in workflow templates follow the UI language, text written for agents is in English, and a strict `check:i18n` keeps untranslated text out ([design](superpowers/specs/2026-12-18-i18n-english-design.md))
 
 ## Pending
 
 - Tested packaging on Linux and Windows support (see [PACKAGING.md](PACKAGING.md)).
-- English UI (i18n of the interface strings).
 - "Night autopilot mode" and per-task budget (backlog in [PLAN-4](PLAN-4.md)).

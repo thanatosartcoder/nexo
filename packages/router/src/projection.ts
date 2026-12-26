@@ -1,7 +1,6 @@
-import type { Effort } from '@hub/shared';
+import { msg, type Effort, type Msg } from '@hub/shared';
 
 export const EFFORT_FACTOR: Record<Effort, number> = { low: 0.6, medium: 1, high: 1.5 };
-export const EFFORT_LABEL: Record<Effort, string> = { low: 'bajo', medium: 'medio', high: 'alto' };
 
 export interface QuotaSample {
   /** Epoch ms. */
@@ -73,11 +72,14 @@ export function project(input: ProjectionInput): Projection {
 }
 
 export interface Forecast {
+  /** English text (`msg.message`). */
   text: string;
   tone: 'ok' | 'warn' | 'danger';
+  /** `quota.forecast.*`, for the UI language. */
+  msg: Msg;
 }
 
-const WINDOW_LABEL = { '5h': 'Sesión', '7d': 'Semana' } as const;
+const coded = (m: Msg, tone: Forecast['tone']): Forecast => ({ text: m.message, tone, msg: m });
 
 function duration(min: number): string {
   if (min < 60) return `${min} min`;
@@ -87,27 +89,26 @@ function duration(min: number): string {
 }
 
 /**
- * Human messages (SPEC §8.4): "Sesión · se agota 18 min antes del reinicio" and,
- * when a lower effort would make it, "Con esfuerzo medio, Opus duraría hasta después del reinicio."
+ * Human messages (SPEC §8.4): "Session · runs out 18 min before the reset" and,
+ * when a lower effort would make it, "At medium effort, Opus would last past the reset."
  */
 export function forecast(window: '5h' | '7d', input: ProjectionInput, modelLabel: string): Forecast[] {
   const effort = input.effort ?? 'medium';
   const p = project(input);
   const out: Forecast[] = [];
-  if (input.usedPct >= 100) return [{ text: `${WINDOW_LABEL[window]} · agotada`, tone: 'danger' }];
+  if (input.usedPct >= 100) return [coded(msg('quota.forecast.exhausted', { window }), 'danger')];
   if (p.minutesBeforeReset === undefined) {
     if (p.pctAtReset !== undefined && p.ratePerHour > 0) {
-      out.push({ text: `${WINDOW_LABEL[window]} · llega al reinicio (~${Math.round(p.pctAtReset)} %)`, tone: 'ok' });
+      out.push(coded(msg('quota.forecast.reachesReset', { window, pct: Math.round(p.pctAtReset) }), 'ok'));
     }
     return out;
   }
-  out.push({
-    text: `${WINDOW_LABEL[window]} · se agota ${duration(p.minutesBeforeReset)} antes del reinicio`,
-    tone: p.minutesBeforeReset > 60 ? 'danger' : 'warn',
-  });
+  out.push(
+    coded(msg('quota.forecast.runsOut', { window, duration: duration(p.minutesBeforeReset) }), p.minutesBeforeReset > 60 ? 'danger' : 'warn'),
+  );
   for (const lower of (['medium', 'low'] as const).filter((e) => EFFORT_FACTOR[e] < EFFORT_FACTOR[effort])) {
     if (project({ ...input, effort: lower }).minutesBeforeReset === undefined) {
-      out.push({ text: `Con esfuerzo ${EFFORT_LABEL[lower]}, ${modelLabel} duraría hasta después del reinicio.`, tone: 'ok' });
+      out.push(coded(msg('quota.forecast.lowerEffort', { effort: lower, model: modelLabel }), 'ok'));
       break;
     }
   }

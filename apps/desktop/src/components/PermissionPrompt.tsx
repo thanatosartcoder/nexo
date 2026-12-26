@@ -1,11 +1,13 @@
 import { ShieldAlert, Terminal } from 'lucide-react';
 import { useHub } from '../state/store';
+import { describeMsg, useT } from '../i18n';
 
 /**
  * Live interactive command approval dialog (Plan 4, Fase 11.1).
  * Uses solid bg-panel-solid + menu-in (no backdrop-blur over WebGL, per docs/PERFORMANCE.md).
  */
 export function PermissionPrompt() {
+  const t = useT();
   const pending = useHub((s) => s.pendingPermissions);
   const send = useHub((s) => s.send);
   const openTask = useHub((s) => s.openTask);
@@ -20,7 +22,7 @@ export function PermissionPrompt() {
   return (
     <aside
       role="alertdialog"
-      aria-label="Permiso para ejecutar comando"
+      aria-label={t('permission.ariaLabel')}
       className="fixed bottom-6 right-6 z-50 w-[440px] max-w-[calc(100vw-32px)] rounded-[var(--radius-card)] border border-warning/50 bg-panel-solid p-4 shadow-2xl animate-[menu-in_.11s_ease-out]"
     >
       <div className="flex items-start gap-3">
@@ -29,10 +31,10 @@ export function PermissionPrompt() {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="label-mono !text-warning">Aprobación de comando en vivo</span>
+            <span className="label-mono !text-warning">{t('permission.heading')}</span>
             {pending.length > 1 && (
               <span className="rounded-full bg-warning/15 px-2 py-0.5 font-mono text-[10px] text-warning">
-                +{pending.length - 1} en espera
+                {t('permission.waiting', { n: pending.length - 1 })}
               </span>
             )}
           </div>
@@ -43,7 +45,7 @@ export function PermissionPrompt() {
           >
             {req.taskTitle}
           </button>
-          <p className="mt-1 text-[12px] text-text-muted">{req.reason}</p>
+          <p className="mt-1 text-[12px] text-text-muted">{describeMsg(req.reasonMsg, req.reason)}</p>
         </div>
       </div>
 
@@ -58,23 +60,23 @@ export function PermissionPrompt() {
           onClick={() => respond('deny')}
           className="h-9 rounded-full border border-danger/40 px-3.5 text-xs font-medium text-danger transition-colors hover:bg-danger/10"
         >
-          Denegar
+          {t('permission.deny')}
         </button>
         <button
           type="button"
           onClick={() => respond('once')}
           className="h-9 rounded-full border border-line-strong bg-surface px-3.5 text-xs font-medium text-text transition-colors hover:bg-surface-raised"
         >
-          Permitir una vez
+          {t('permission.once')}
         </button>
         {req.canAlwaysAllow && req.suggestedPrefix && (
           <button
             type="button"
             onClick={() => respond('always')}
-            title={`Añadir «${req.suggestedPrefix}» a Ajustes · Comandos permitidos`}
+            title={t('permission.alwaysTitle', { prefix: req.suggestedPrefix })}
             className="h-9 rounded-full bg-cta px-3.5 text-xs font-medium text-cta-text transition-opacity hover:opacity-90"
           >
-            Siempre ({req.suggestedPrefix})
+            {t('permission.always', { prefix: req.suggestedPrefix })}
           </button>
         )}
       </div>

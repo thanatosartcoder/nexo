@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { AGENT, type ReplyLanguage } from './agent-text';
 import { detectSubmodules, fileMatchesPaths, type ModuleSpec } from './modules';
+import { HubError, msg } from '@hub/shared';
 
 const CODE_EXTS = new Set([
   '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro',
@@ -64,7 +66,7 @@ export function summarizeRepoTree(repo: string, files: string[], maxDirs = 140):
       // Ignore malformed package.json.
     }
   }
-  lines.push('Carpetas con código (ruta: archivos):');
+  lines.push(AGENT.treeHeader);
   for (const [dir, n] of ranked) {
     lines.push(`- ${dir}: ${n}`);
   }
@@ -97,16 +99,17 @@ export const CITY_ORGANIZE_SCHEMA = {
   },
 };
 
-export function organizeCityPrompt(treeSummary: string): string {
+/** `replyLanguage` is the UI language: module names are labels the person sees. */
+export function organizeCityPrompt(treeSummary: string, replyLanguage: ReplyLanguage = 'es'): string {
   return [
-    'Eres un arquitecto de software organizando un mapa visual de módulos (edificios) para este repositorio.',
-    'A partir del árbol de carpetas, devuelve SOLO un JSON con `{ "modules": [{ "name": "...", "paths": ["..."] }] }`.',
-    'Reglas:',
-    '- Crea entre 6 y 24 módulos bien equilibrados (o menos si el repo es pequeño). No dejes todo colapsado en 3–4 torres gigantes ni crees 50 micro-módulos.',
-    '- Agrupa carpetas relacionadas del mismo dominio funcional en un mismo módulo cuando tenga sentido (por ejemplo Domain/Facturas + Http/Facturas → "Facturas"), o separa dominios grandes en sus submódulos reales.',
-    '- Cada ruta en `paths` DEBE existir exactamente en el árbol dado (prefijo de carpeta relativo al repo, sin glob ni barra final).',
-    '- Nombres cortos, claros y únicos (1–3 palabras, máx. 28 caracteres), sin prefijos redundantes como "src/".',
-    '- Omite carpetas de tests, vendor, node_modules, storage o migraciones, salvo que el repo solo tenga eso.',
+    AGENT.cityIntro,
+    AGENT.cityTask,
+    AGENT.rules,
+    AGENT.cityCount,
+    AGENT.cityGrouping,
+    AGENT.cityPaths,
+    AGENT.cityNames(replyLanguage),
+    AGENT.cityOmit,
     '',
     treeSummary,
   ].join('\n');
@@ -212,7 +215,7 @@ export function saveSubCityConfig(
     const seg = scope[i]!;
     const match = level.find((m) => m.name === seg) ?? level.find((m) => m.name.toLowerCase() === seg.toLowerCase());
     if (!match) {
-      throw new Error(`No encuentro el módulo «${seg}» en la jerarquía de la ciudad.`);
+      throw new HubError(msg('city.moduleNotFound', { module: seg }));
     }
     target = match;
     if (i < scope.length - 1) {
@@ -224,7 +227,7 @@ export function saveSubCityConfig(
     }
   }
 
-  if (!target) throw new Error('Ámbito de edificio no válido.');
+  if (!target) throw new HubError(msg('city.invalidScope'));
   if (children?.length) {
     target.children = children;
   } else {
@@ -262,9 +265,9 @@ export function summarizeSubtree(scopeName: string, scopePaths: string[], files:
     .sort((a, b) => a[0].localeCompare(b[0]));
 
   const lines = [
-    `Edificio / módulo a organizar por dentro: ${scopeName}`,
-    `Rutas que cubre: ${scopePaths.join(', ')}`,
-    'Subcarpetas con código (ruta relativa al repo: archivos):',
+    AGENT.subScope(scopeName),
+    AGENT.subPathsCovered(scopePaths),
+    AGENT.subHeader,
   ];
   for (const [dir, n] of ranked) {
     lines.push(`- ${dir}: ${n}`);
@@ -272,15 +275,15 @@ export function summarizeSubtree(scopeName: string, scopePaths: string[], files:
   return lines.join('\n');
 }
 
-export function organizeSubCityPrompt(scopeName: string, subtreeSummary: string): string {
+export function organizeSubCityPrompt(scopeName: string, subtreeSummary: string, replyLanguage: ReplyLanguage = 'es'): string {
   return [
-    `Eres un arquitecto de software organizando el interior del módulo "${scopeName}" en sub-edificios claros y navegables.`,
-    'A partir de las subcarpetas dadas, devuelve SOLO un JSON con `{ "modules": [{ "name": "...", "paths": ["..."] }] }`.',
-    'Reglas:',
-    '- Crea entre 2 y 16 sub-módulos bien equilibrados dentro de este edificio.',
-    '- Agrupa carpetas relacionadas (por ejemplo vistas + estilos + componentes de una misma área, o capas de un mismo sub-dominio) cuando tenga sentido.',
-    '- Cada ruta en `paths` DEBE pertenecer a las rutas dadas en el listado (prefijo exacto relativo al repo, sin glob ni barra final).',
-    '- Nombres cortos, claros y únicos (1–3 palabras, máx. 28 caracteres), sin repetir el nombre del módulo padre.',
+    AGENT.subIntro(scopeName),
+    AGENT.subTask,
+    AGENT.rules,
+    AGENT.subCount,
+    AGENT.subGrouping,
+    AGENT.subPaths,
+    AGENT.subNames(replyLanguage),
     '',
     subtreeSummary,
   ].join('\n');

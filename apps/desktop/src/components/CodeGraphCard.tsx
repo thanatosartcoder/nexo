@@ -3,25 +3,26 @@ import { RefreshCw } from 'lucide-react';
 import type { CodeGraphGroupStats } from '@hub/shared';
 import { useHub } from '../state/store';
 import { Toggle } from './primitives';
+import { fmt, useT, type MessageKey } from '../i18n';
 
 const MIN_RUNS = 5;
 
-const ROWS: { key: keyof CodeGraphGroupStats; label: string }[] = [
-  { key: 'runs', label: 'Ejecuciones' },
-  { key: 'exploreBeforeEdit', label: 'Exploración antes de editar' },
-  { key: 'toolTotal', label: 'Llamadas a herramientas' },
-  { key: 'graphToolCalls', label: 'Llamadas al grafo' },
-  { key: 'inputTokens', label: 'Tokens de entrada' },
+const ROWS: { key: keyof CodeGraphGroupStats; label: MessageKey }[] = [
+  { key: 'runs', label: 'context.codeGraph.runs' },
+  { key: 'exploreBeforeEdit', label: 'context.codeGraph.exploreBeforeEdit' },
+  { key: 'toolTotal', label: 'context.codeGraph.toolTotal' },
+  { key: 'graphToolCalls', label: 'context.codeGraph.graphToolCalls' },
+  { key: 'inputTokens', label: 'context.codeGraph.inputTokens' },
 ];
 
-function ago(iso?: string): string {
-  if (!iso) return 'nunca';
-  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  return s < 60 ? 'hace un momento' : s < 3600 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.round(s / 3600)} h`;
+function ago(iso: string | undefined, never: string): string {
+  if (!iso) return never;
+  return fmt.relative(iso);
 }
 
 /** Code index status, A/B comparison and control mode (Plan 5, Fase 17). Lazy-loaded from Settings. */
 export function CodeGraphCard() {
+  const t = useT();
   const status = useHub((s) => s.codeIndex);
   const stats = useHub((s) => s.codeGraphStats);
   const send = useHub((s) => s.send);
@@ -30,17 +31,21 @@ export function CodeGraphCard() {
     if (status) send({ c: 'codeGraph.stats' });
   }, [send, status?.indexedAt, !!status]);
 
-  if (!status) return <p className="text-sm text-text-muted">Abre un proyecto para ver su índice de código.</p>;
+  if (!status) return <p className="text-sm text-text-muted">{t('context.codeGraph.openProject')}</p>;
 
   const enough = !!stats && stats.withGraph.runs >= MIN_RUNS && stats.withoutGraph.runs >= MIN_RUNS;
   const state =
-    status.state === 'indexing' ? 'Indexando…' : status.state === 'error' ? `Error: ${status.error ?? 'desconocido'}` : `Actualizado ${ago(status.indexedAt)}`;
+    status.state === 'indexing'
+      ? t('context.codeGraph.indexing')
+      : status.state === 'error'
+        ? t('context.codeGraph.error', { detail: status.error ?? t('context.codeGraph.unknownError') })
+        : t('context.codeGraph.updated', { ago: ago(status.indexedAt, t('context.codeGraph.never')) });
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         <div className="text-sm text-text">
-          <span className="font-medium">{status.files}</span> archivos · <span className="font-medium">{status.edges}</span> relaciones
+          <span className="font-medium">{fmt.number(status.files)}</span> {t('context.codeGraph.files')} · <span className="font-medium">{fmt.number(status.edges)}</span> {t('context.codeGraph.edges')}
           <span className={status.state === 'error' ? 'ml-2 text-danger' : 'ml-2 text-text-muted'}>{state}</span>
         </div>
         <button
@@ -49,7 +54,7 @@ export function CodeGraphCard() {
           disabled={status.state === 'indexing'}
           onClick={() => send({ c: 'codeGraph.reindex' })}
         >
-          <RefreshCw size={13} className={status.state === 'indexing' ? 'animate-spin' : undefined} /> Reindexar
+          <RefreshCw size={13} className={status.state === 'indexing' ? 'animate-spin' : undefined} /> {t('context.codeGraph.reindex')}
         </button>
       </div>
 
@@ -57,31 +62,31 @@ export function CodeGraphCard() {
         <thead>
           <tr className="text-left text-xs text-text-muted">
             <th scope="col" className="py-1 font-normal">
-              <span className="sr-only">Métrica</span>
+              <span className="sr-only">{t('context.codeGraph.metric')}</span>
             </th>
-            <th scope="col" className="py-1 text-right font-normal">Con archivos clave</th>
-            <th scope="col" className="py-1 text-right font-normal">Sin archivos clave</th>
+            <th scope="col" className="py-1 text-right font-normal">{t('context.codeGraph.withKey')}</th>
+            <th scope="col" className="py-1 text-right font-normal">{t('context.codeGraph.withoutKey')}</th>
           </tr>
         </thead>
         <tbody>
           {ROWS.map((r) => (
             <tr key={r.key} className="border-t border-line">
-              <td className="py-1.5 text-text-muted">{r.label}</td>
-              <td className="py-1.5 text-right text-text">{stats ? stats.withGraph[r.key].toLocaleString('es') : '—'}</td>
-              <td className="py-1.5 text-right text-text">{stats ? stats.withoutGraph[r.key].toLocaleString('es') : '—'}</td>
+              <td className="py-1.5 text-text-muted">{t(r.label)}</td>
+              <td className="py-1.5 text-right text-text">{stats ? fmt.number(stats.withGraph[r.key]) : '—'}</td>
+              <td className="py-1.5 text-right text-text">{stats ? fmt.number(stats.withoutGraph[r.key]) : '—'}</td>
             </tr>
           ))}
         </tbody>
       </table>
       {!enough && (
         <p className="text-xs text-text-muted">
-          Datos insuficientes: hacen falta al menos {MIN_RUNS} ejecuciones terminadas en cada columna. Activa el modo control durante unas tareas para llenar la segunda.
+          {t('context.codeGraph.insufficient', { min: MIN_RUNS })}
         </p>
       )}
 
       <Toggle
         checked={status.control}
-        label="Modo control: no inyectar archivos clave en este proyecto (para comparar)"
+        label={t('context.codeGraph.control')}
         onChange={(enabled) => send({ c: 'codeGraph.setControl', enabled })}
       />
     </div>

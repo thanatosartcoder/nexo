@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,6 +44,7 @@ describe('Fase 10 · Repo languages & Impact X-Ray (city.impact)', () => {
     });
     const impacts: (CityImpact | undefined)[] = [];
     orch.subscribe((e: HubEvent) => {
+      coded(e);
       if (e.t === 'city.impact') impacts.push(e.impact);
     });
     await orch.init();

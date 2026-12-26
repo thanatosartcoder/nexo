@@ -4,12 +4,14 @@ import { fmtTokens, issueFor, useDraftActions, type DraftCheck } from '../state/
 import { Field, Select, TextInput } from './fields';
 import { Toggle, cx } from './primitives';
 import { RuleChipsPicker } from './RuleChipsPicker';
+import { fmt, useT } from '../i18n';
 
 const LEVELS = [1, 2, 3, 4, 5];
 const EMPTY_SLUGS: string[] = [];
 
 /** Trigger, budget and options of the draft (SPEC §9.1, §8.5). */
 export function FlowSettings({ flow, check }: { flow: Record<string, any>; check: DraftCheck }) {
+  const t = useT();
   const { setField } = useDraftActions();
   const trigger = flow.trigger ?? { type: 'manual' };
   const options = { confirmProviderSwitch: true, saveDecisionsToHub: true, worktree: true, runTests: false, ...(flow.options ?? {}) };
@@ -33,9 +35,9 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
   return (
     <div className="flex flex-col gap-5">
       <section className="flex flex-col gap-3">
-        <h3 className="label-mono">Disparador</h3>
+        <h3 className="label-mono">{t('flows.settings.trigger')}</h3>
         <Select
-          aria-label="Tipo de disparador"
+          aria-label={t('flows.settings.triggerAria')}
           value={trigger.type}
           onChange={(e) => {
             const type = e.target.value;
@@ -43,24 +45,24 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
               type === 'task_level_gte'
                 ? { type, level: 4 }
                 : type === 'schedule'
-                  ? { type, cron: '0 7 * * 1-5', task: flow.name ? `${flow.name} (programado)` : 'Tarea programada' }
+                  ? { type, cron: '0 7 * * 1-5', task: flow.name ? t('flows.scheduledTask', { name: String(flow.name) }) : t('flows.scheduledTaskDefault') }
                   : { type },
             );
           }}
         >
-          <option value="manual" className="bg-panel-solid">Manual (Aplicar flujo)</option>
-          <option value="task_level_gte" className="bg-panel-solid">Tareas desde un nivel</option>
-          <option value="schedule" className="bg-panel-solid">Programado (cron)</option>
-          <option value="pull_request" className="bg-panel-solid">Pull request nuevo (GitHub)</option>
-          <option value="commit" className="bg-panel-solid">Commit nuevo en una rama</option>
-          <option value="ci_failed" className="bg-panel-solid">Fallo de CI (GitHub Actions)</option>
+          <option value="manual" className="bg-panel-solid">{t('flows.settings.manual')}</option>
+          <option value="task_level_gte" className="bg-panel-solid">{t('flows.settings.level')}</option>
+          <option value="schedule" className="bg-panel-solid">{t('flows.settings.schedule')}</option>
+          <option value="pull_request" className="bg-panel-solid">{t('flows.settings.pullRequest')}</option>
+          <option value="commit" className="bg-panel-solid">{t('flows.settings.commit')}</option>
+          <option value="ci_failed" className="bg-panel-solid">{t('flows.settings.ciFailed')}</option>
         </Select>
         {trigger.type === 'task_level_gte' && (
-          <Field label="Nivel mínimo" hint="Las tareas nuevas de este nivel o más corren el flujo solas." error={err('disparador.level')}>
+          <Field label={t('flows.settings.minLevel')} hint={t('flows.settings.minLevelHint')} error={err('disparador.level')}>
             <Select value={trigger.level ?? 4} onChange={(e) => setTrigger({ ...trigger, level: Number(e.target.value) })}>
               {LEVELS.map((l) => (
                 <option key={l} value={l} className="bg-panel-solid">
-                  Nivel {l}+
+                  {t('flows.settings.levelOption', { n: l })}
                 </option>
               ))}
             </Select>
@@ -69,41 +71,44 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
         {trigger.type === 'pull_request' && (
           <>
             <Field
-              label="Rama destino (opcional)"
-              hint="Solo PR hacia esta rama; vacío = cualquiera. Nexo mira los PR abiertos cada 2 min con `gh`; los que ya estaban abiertos no cuentan. Nada se publica en GitHub."
+              label={t('flows.settings.prBase')}
+              hint={t('flows.settings.prBaseHint')}
               error={err('disparador.base')}
             >
               <TextInput
                 className="font-mono"
+                // i18n-ignore branch name example
                 placeholder="main"
                 value={trigger.base ?? ''}
                 onChange={(e) => setTrigger({ ...trigger, base: e.target.value.trim() || undefined })}
               />
             </Field>
-            <Toggle label="Incluir PR en borrador" checked={!!trigger.drafts} onChange={(v) => setTrigger({ ...trigger, drafts: v || undefined })} />
+            <Toggle label={t('flows.settings.prDrafts')} checked={!!trigger.drafts} onChange={(v) => setTrigger({ ...trigger, drafts: v || undefined })} />
           </>
         )}
         {trigger.type === 'commit' && (
           <>
             <Field
-              label="Rama a vigilar (opcional)"
-              hint="Vacío = rama actual. Se revisa cada minuto sin instalar hooks de git; los commits de fusión de Nexo se ignoran."
+              label={t('flows.settings.commitBranch')}
+              hint={t('flows.settings.commitBranchHint')}
               error={err('disparador.branch')}
             >
               <TextInput
                 className="font-mono"
+                // i18n-ignore branch name example
                 placeholder="main"
                 value={trigger.branch ?? ''}
                 onChange={(e) => setTrigger({ ...trigger, branch: e.target.value.trim() || undefined })}
               />
             </Field>
             <Field
-              label="Rutas (globs separados por coma, opcional)"
-              hint="Ej.: src/**, packages/core/**/*.ts. Vacío = cualquier archivo."
+              label={t('flows.settings.commitPaths')}
+              hint={t('flows.settings.commitPathsHint')}
               error={err('disparador.paths')}
             >
               <TextInput
                 className="font-mono"
+                // i18n-ignore glob example
                 placeholder="src/**"
                 value={Array.isArray(trigger.paths) ? trigger.paths.join(', ') : ''}
                 onChange={(e) => {
@@ -120,23 +125,25 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
         {trigger.type === 'ci_failed' && (
           <>
             <Field
-              label="Workflow (opcional)"
-              hint="Nombre exacto del workflow en GitHub Actions; vacío = cualquiera."
+              label={t('flows.settings.ciWorkflow')}
+              hint={t('flows.settings.ciWorkflowHint')}
               error={err('disparador.workflow')}
             >
               <TextInput
+                // i18n-ignore workflow name example
                 placeholder="CI"
                 value={trigger.workflow ?? ''}
                 onChange={(e) => setTrigger({ ...trigger, workflow: e.target.value.trim() || undefined })}
               />
             </Field>
             <Field
-              label="Rama (opcional)"
-              hint="Consulta `gh run list --status failure` cada 2 min con las últimas 80 líneas del fallo. Nada se publica en GitHub."
+              label={t('flows.settings.ciBranch')}
+              hint={t('flows.settings.ciBranchHint')}
               error={err('disparador.branch')}
             >
               <TextInput
                 className="font-mono"
+                // i18n-ignore branch name example
                 placeholder="main"
                 value={trigger.branch ?? ''}
                 onChange={(e) => setTrigger({ ...trigger, branch: e.target.value.trim() || undefined })}
@@ -147,13 +154,13 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
         {trigger.type === 'schedule' && (
           <>
             <Field
-              label="Cron (min hora día mes díaSemana)"
+              label={t('flows.settings.cron')}
               error={err('disparador.cron')}
-              hint={next ? `Próxima: ${next.toLocaleString('es', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined}
+              hint={next ? t('flows.settings.nextRun', { when: fmt.dateTime(next, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : undefined}
             >
               <TextInput className="font-mono" value={trigger.cron ?? ''} invalid={!!err('disparador.cron')} onChange={(e) => setTrigger({ ...trigger, cron: e.target.value })} />
             </Field>
-            <Field label="Tarea que se crea" error={err('disparador.task')}>
+            <Field label={t('flows.settings.taskToCreate')} error={err('disparador.task')}>
               <TextInput value={trigger.task ?? ''} invalid={!!err('disparador.task')} onChange={(e) => setTrigger({ ...trigger, task: e.target.value })} />
             </Field>
           </>
@@ -161,41 +168,41 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
       </section>
 
       <section className="flex flex-col gap-3">
-        <h3 className="label-mono">Presupuesto</h3>
+        <h3 className="label-mono">{t('flows.settings.budget')}</h3>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Tokens del flujo" error={err('presupuesto.tokens')}>
+          <Field label={t('flows.settings.budgetTokens')} error={err('presupuesto.tokens')}>
             <TextInput
               type="number"
               min={1000}
               step={50000}
-              placeholder="Sin tope"
+              placeholder={t('flows.fields.noCap')}
               value={budget?.tokens ?? ''}
               onChange={(e) => setField('budget', e.target.value ? { ...(budget ?? {}), tokens: Number(e.target.value) } : undefined)}
             />
           </Field>
-          <Field label="Al 100 %">
+          <Field label={t('flows.settings.atLimit')}>
             <Select
               disabled={!budget?.tokens}
               value={budget?.onExceed ?? 'pause'}
               onChange={(e) => setField('budget', { ...budget, onExceed: e.target.value === 'pause' ? undefined : e.target.value })}
             >
-              <option value="pause" className="bg-panel-solid">Pausar</option>
-              <option value="fallback" className="bg-panel-solid">Usar respaldo</option>
+              <option value="pause" className="bg-panel-solid">{t('flows.settings.pause')}</option>
+              <option value="fallback" className="bg-panel-solid">{t('flows.settings.useFallback')}</option>
             </Select>
           </Field>
         </div>
-        <p className="text-[12px] text-text-muted">Aviso al 80 %. «Usar respaldo» aplica al tope de cada paso; el del flujo siempre pausa.</p>
+        <p className="text-[12px] text-text-muted">{t('flows.settings.budgetHint')}</p>
         {total !== undefined && (
           <div>
             <div className="flex items-baseline justify-between text-[12px]">
-              <span className="text-text-2">Estimado (tarea nivel 3)</span>
+              <span className="text-text-2">{t('flows.settings.estimated')}</span>
               <span className="font-mono text-text">
                 {fmtTokens(total)}
                 {budget?.tokens ? ` / ${fmtTokens(budget.tokens)}` : ''}
               </span>
             </div>
             {pct !== undefined && (
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-raised" role="meter" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Estimado sobre el presupuesto">
+              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-raised" role="meter" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={t('flows.settings.estimatedAria')}>
                 <div className={cx('h-full rounded-full', pct >= 100 ? 'bg-danger' : pct >= 80 ? 'bg-warning' : 'bg-gemini')} style={{ width: `${pct}%` }} />
               </div>
             )}
@@ -205,23 +212,23 @@ export function FlowSettings({ flow, check }: { flow: Record<string, any>; check
 
       <section className="flex flex-col gap-1.5">
         <RuleChipsPicker
-          label="Reglas del flujo"
+          label={t('flows.settings.flowRules')}
           value={Array.isArray(flow.rules) ? flow.rules : EMPTY_SLUGS}
           onChange={(next) => setField('rules', next.length ? next : undefined)}
         />
         {err('reglas') ? (
           <span className="text-[12px] text-danger">{err('reglas')}</span>
         ) : (
-          <p className="text-[12px] text-text-muted">Se añaden a todos los pasos, junto a las reglas automáticas del repo.</p>
+          <p className="text-[12px] text-text-muted">{t('flows.settings.flowRulesHint')}</p>
         )}
       </section>
 
       <section className="flex flex-col">
-        <h3 className="label-mono mb-1">Opciones</h3>
-        <Toggle label="Avisar antes de cambiar de proveedor" checked={options.confirmProviderSwitch} onChange={(v) => setOption('confirmProviderSwitch', v)} />
-        <Toggle label="Guardar decisiones en el Context Hub" checked={options.saveDecisionsToHub} onChange={(v) => setOption('saveDecisionsToHub', v)} />
-        <Toggle label="Trabajar en un worktree aparte" checked={options.worktree} onChange={(v) => setOption('worktree', v)} />
-        <Toggle label="Ejecutar tests del proyecto en cada paso con cambios" checked={!!options.runTests} onChange={(v) => setOption('runTests', v)} />
+        <h3 className="label-mono mb-1">{t('flows.settings.options')}</h3>
+        <Toggle label={t('flows.settings.confirmSwitch')} checked={options.confirmProviderSwitch} onChange={(v) => setOption('confirmProviderSwitch', v)} />
+        <Toggle label={t('flows.settings.saveDecisions')} checked={options.saveDecisionsToHub} onChange={(v) => setOption('saveDecisionsToHub', v)} />
+        <Toggle label={t('flows.settings.worktree')} checked={options.worktree} onChange={(v) => setOption('worktree', v)} />
+        <Toggle label={t('flows.settings.runTests')} checked={!!options.runTests} onChange={(v) => setOption('runTests', v)} />
       </section>
     </div>
   );

@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,7 +42,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter 
     adapters: [opts.claude ?? fakeAdapter('claude', CLAUDE, QUICK), opts.gemini ?? fakeAdapter('gemini', GEMINI, QUICK)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events, repoPath, db };
@@ -66,7 +67,7 @@ steps:
 `;
 
 const wf = (orch: Orchestrator, taskId: string) => orch.snapshot().workflows!.find((w) => w.taskId === taskId)!;
-const notices = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'notice' ? [e.message] : []));
+const notices = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'notice' ? [e.msg.message] : []));
 
 const xp = (orch: Orchestrator) => orch.snapshot().game!.player.xp;
 const rewards = (events: HubEvent[]) => events.flatMap((e) => (e.t === 'game.reward' ? [e] : []));
@@ -126,7 +127,7 @@ describe('Orchestrator (Fase 4) · game', () => {
     await orch.handle({ c: 'cosmetic.equip', id: 'statue', equipped: false });
     expect(orch.snapshot().game!.cosmetics.find((c) => c.id === 'statue')!.equipped).toBe(false);
     await orch.handle({ c: 'cosmetic.equip', id: 'crown', equipped: true });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/Rascacielos/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'game.cosmeticLocked', params: { achievementId: 'skyscraper' } } });
     orch.close();
   });
 
@@ -164,7 +165,7 @@ describe('Orchestrator (Fase 4) · game', () => {
     const { orch, events } = await setup();
     const goal = () => orch.snapshot().game!.goals.find((g) => g.id === 'three_relays')!;
     await orch.handle({ c: 'game.claim', goalId: 'three_relays', week: goal().week });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/todavía no está cumplido/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'game.goalNotDone' } });
     for (const ref of ['h1', 'h2', 'h3']) orch.game.record('relay', ref);
     expect(goal()).toMatchObject({ progress: 3, done: true });
     expect(xp(orch)).toBe(0); // relays themselves pay nothing
@@ -172,7 +173,7 @@ describe('Orchestrator (Fase 4) · game', () => {
     expect(xp(orch)).toBe(200);
     expect(goal().claimedAt).toBeTruthy();
     await orch.handle({ c: 'game.claim', goalId: 'three_relays', week: goal().week });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/ya se reclamó/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'game.goalAlreadyClaimed' } });
     expect(xp(orch)).toBe(200);
     orch.close();
   });
@@ -213,7 +214,7 @@ describe('Orchestrator (Fase 4) · Arena', () => {
 
     // A normal run or merge waits for the pick.
     await orch.handle({ c: 'run.start', taskId: t.id });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/Arena abierta/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { message: expect.stringMatching(/open Arena/), code: expect.stringMatching(/arenaOpen/) } });
 
     await orch.handle({ c: 'arena.diff', arenaId: arena.id, runId: arena.entries[1]!.runId });
     const d = events.findLast((e) => e.t === 'arena.diff') as Extract<HubEvent, { t: 'arena.diff' }>;
@@ -298,7 +299,7 @@ describe('OpenCode models (ADR-0014)', () => {
       isAuthenticated: async () => true,
       listModels: async () => [
         { id: 'minimax-coding-plan/MiniMax-M3', label: 'MiniMax M3 · MiniMax', provider: 'opencode' },
-        { id: 'opencode/deepseek-v4.1-flash-free', label: 'Deepseek V4.1 Flash (gratis) · OpenCode Zen', provider: 'opencode' },
+        { id: 'opencode/deepseek-v4.1-flash-free', label: 'Deepseek V4.1 Flash (free) · OpenCode Zen', provider: 'opencode' },
       ],
       run: async function* () {},
       cancel: async () => {},
@@ -315,7 +316,7 @@ describe('OpenCode models (ADR-0014)', () => {
       adapters: [fakeAdapter('claude', CLAUDE, QUICK), opencode],
     });
     const events: HubEvent[] = [];
-    orch.subscribe((e) => events.push(e));
+    orch.subscribe((e) => events.push(coded(e)));
     await orch.init();
     const ids = () => orch.snapshot().models.map((m) => m.model);
     expect(ids().some((m) => m.includes('/'))).toBe(false);
@@ -370,7 +371,10 @@ describe('Adding a step from the canvas (live)', () => {
     expect(readFileSync(join(repoPath, '.hub', 'flujos', 'uno.yaml'), 'utf8')).not.toMatch(/tester/);
 
     await orch.handle({ c: 'workflow.addStep', workflowRunId: id, step: { role: 'nope', model: 'x' } });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/Paso no válido/) });
+    expect(events.at(-1)).toMatchObject({
+      t: 'error',
+      msg: { message: expect.stringMatching(/^Invalid step: unknown role; use one of: planner/), code: 'flow.invalidStep', params: { issueCode: 'flow.issue.unknownRole', roles: expect.stringMatching(/^planner, /) } },
+    });
     orch.close();
   });
 });
@@ -388,7 +392,11 @@ describe('Waiting for quota and the automatic budget (ADR-0017)', () => {
 
     const auto = orch.createTask('Exportar reportes a CSV');
     await orch.workflows.apply(auto.id, 'uno', { auto: true });
-    expect(wf(orch, auto.id)).toMatchObject({ status: 'paused', note: expect.stringMatching(/^Esperando cuota: Gemini 4 Hydrogen llegó al presupuesto semanal para trabajo automático \(50 %\); sigue sola/) });
+    expect(wf(orch, auto.id)).toMatchObject({
+      status: 'paused',
+      note: expect.stringMatching(/^Waiting for quota: Gemini 4 Hydrogen .+; resumes on its own (at|tomorrow at|in \d+ days at) \d\d:\d\d\.$/),
+      noteMsg: { code: 'flow.waitingQuota', params: { model: 'Gemini 4 Hydrogen', time: expect.stringMatching(/^\d\d:\d\d$/) } },
+    });
 
     const manual = orch.createTask('Crear el módulo de facturas');
     await orch.workflows.apply(manual.id, 'uno');
@@ -417,7 +425,7 @@ describe('Waiting for quota and the automatic budget (ADR-0017)', () => {
     await orch.startWaiting();
     await until(() => orch.snapshot().tasks.find((x) => x.id === t.id)!.status === 'review');
     expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.queuedAt).toBeUndefined();
-    expect(events.some((e) => e.t === 'notice' && /tiene cuota de nuevo/.test(e.message))).toBe(true);
+    expect(events.some((e) => e.t === 'notice' && e.msg?.code === 'task.quotaBack')).toBe(true);
     await orch.idle();
     orch.close();
   });
@@ -436,7 +444,7 @@ describe('Removing a pending step from the canvas (live)', () => {
     await orch.handle({ c: 'workflow.removeStep', workflowRunId: id, index: 1 });
     expect(wf(orch, t.id).steps.map((s) => s.role)).toEqual(['implementer', 'docs']);
     await orch.handle({ c: 'workflow.removeStep', workflowRunId: id, index: 0 });
-    expect(events.at(-1)).toMatchObject({ t: 'error', message: expect.stringMatching(/aún no empezaron/) });
+    expect(events.at(-1)).toMatchObject({ t: 'error', msg: { code: 'flow.onlyPendingSteps' } });
     await orch.idle();
     orch.close();
   });
@@ -462,7 +470,7 @@ describe('Similar previous work (Plan 2, Fase 5.3)', () => {
 
     await orch.handle({ c: 'run.start', taskId: b.id, reuseFrom: a.id });
     await until(() => prompts.length === 2);
-    expect(prompts[1]).toMatch(/^Exportar reportes de compras a CSV\n\n## Trabajo previo parecido\nLa tarea «Exportar reportes de ventas a CSV»/);
+    expect(prompts[1]).toMatch(/^Exportar reportes de compras a CSV\n\n## Similar previous work\nThe task "Exportar reportes de ventas a CSV"/);
     expect(prompts[1]).toMatch(/Separador ;/);
     await orch.idle();
     orch.close();

@@ -1,4 +1,5 @@
 mod core;
+mod i18n;
 
 use core::{CoreManager, CoreStatus};
 use std::path::{Path, PathBuf};
@@ -55,7 +56,7 @@ fn tray_update(app: AppHandle, quotas: Vec<String>, active_tasks: Vec<String>, a
     menu.append(&sep).map_err(|e| e.to_string())?;
   }
   if active_tasks.is_empty() {
-    let none = MenuItem::with_id(&app, "t-none", "Sin tareas en curso", false, None::<&str>).map_err(|e| e.to_string())?;
+    let none = MenuItem::with_id(&app, "t-none", i18n::tr().no_tasks, false, None::<&str>).map_err(|e| e.to_string())?;
     menu.append(&none).map_err(|e| e.to_string())?;
   } else {
     for (i, line) in active_tasks.iter().take(6).enumerate() {
@@ -64,11 +65,11 @@ fn tray_update(app: AppHandle, quotas: Vec<String>, active_tasks: Vec<String>, a
     }
   }
   let sep2 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
-  let open = MenuItem::with_id(&app, "open", "Abrir Nexo", true, None::<&str>).map_err(|e| e.to_string())?;
-  let quick_cap = MenuItem::with_id(&app, "quick-capture", "Captura rápida", true, None::<&str>).map_err(|e| e.to_string())?;
-  let quotas_win = MenuItem::with_id(&app, "quotas", "Cuotas y uso", true, None::<&str>).map_err(|e| e.to_string())?;
-  let pause_all = MenuItem::with_id(&app, "pause-all", "Pausar todo", !active_tasks.is_empty(), None::<&str>).map_err(|e| e.to_string())?;
-  let quit = MenuItem::with_id(&app, "quit", "Salir", true, None::<&str>).map_err(|e| e.to_string())?;
+  let open = MenuItem::with_id(&app, "open", i18n::tr().open, true, None::<&str>).map_err(|e| e.to_string())?;
+  let quick_cap = MenuItem::with_id(&app, "quick-capture", i18n::tr().quick_capture, true, None::<&str>).map_err(|e| e.to_string())?;
+  let quotas_win = MenuItem::with_id(&app, "quotas", i18n::tr().quotas, true, None::<&str>).map_err(|e| e.to_string())?;
+  let pause_all = MenuItem::with_id(&app, "pause-all", i18n::tr().pause_all, !active_tasks.is_empty(), None::<&str>).map_err(|e| e.to_string())?;
+  let quit = MenuItem::with_id(&app, "quit", i18n::tr().quit, true, None::<&str>).map_err(|e| e.to_string())?;
   menu.append_items(&[&sep2, &open, &quick_cap, &quotas_win, &pause_all, &quit]).map_err(|e| e.to_string())?;
   tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
 
@@ -76,12 +77,12 @@ fn tray_update(app: AppHandle, quotas: Vec<String>, active_tasks: Vec<String>, a
     if let Some(icon) = tray_glyph(true) {
       let _ = tray.set_icon(Some(icon));
     }
-    let _ = tray.set_tooltip(Some("Nexo · Cuota por encima del 90 %"));
+    let _ = tray.set_tooltip(Some(i18n::tr().tooltip_alert));
   } else {
     if let Some(icon) = tray_glyph(false) {
       let _ = tray.set_icon_templated(Some(icon));
     }
-    let _ = tray.set_tooltip(Some("Nexo · Cuotas"));
+    let _ = tray.set_tooltip(Some(i18n::tr().tooltip));
   }
   Ok(())
 }
@@ -91,7 +92,7 @@ fn tray_update(app: AppHandle, quotas: Vec<String>, active_tasks: Vec<String>, a
 fn core_token() -> Result<String, String> {
   std::fs::read_to_string(core::hub_home().join("core-token"))
     .map(|t| t.trim().to_string())
-    .map_err(|_| "El núcleo todavía no creó su token.".to_string())
+    .map_err(|_| i18n::tr().no_token.to_string())
 }
 
 #[tauri::command]
@@ -146,17 +147,17 @@ fn find_cli(bin: &str) -> Option<PathBuf> {
 /// of an initialized Hub IA repository (works across all open repos in the Workspace).
 #[tauri::command]
 fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result<(), String> {
-  let target = std::fs::canonicalize(&path).map_err(|_| "Ese worktree ya no existe en disco.".to_string())?;
+  let target = std::fs::canonicalize(&path).map_err(|_| i18n::tr().worktree_missing.to_string())?;
   let worktrees_dir = target
     .parent()
     .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("worktrees"))
-    .ok_or_else(|| "Solo se pueden abrir worktrees dentro de .hub/worktrees.".to_string())?;
+    .ok_or_else(|| i18n::tr().worktree_outside.to_string())?;
   let hub_dir = worktrees_dir
     .parent()
     .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some(".hub"))
-    .ok_or_else(|| "Solo se pueden abrir worktrees dentro de .hub/worktrees.".to_string())?;
+    .ok_or_else(|| i18n::tr().worktree_outside.to_string())?;
   if !target.is_dir() || !hub_dir.join("hub.sqlite").exists() {
-    return Err("Solo se pueden abrir worktrees dentro de .hub/worktrees.".to_string());
+    return Err(i18n::tr().worktree_outside.to_string());
   }
   let target_str = target.to_string_lossy().to_string();
 
@@ -166,7 +167,7 @@ fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result
       Command::new("open")
         .args(["-a", "Terminal", &target_str])
         .spawn()
-        .map_err(|e| format!("No se pudo abrir Terminal: {e}"))?;
+        .map_err(|e| i18n::fill(i18n::tr().open_terminal_failed, &[&e.to_string()]))?;
       return Ok(());
     }
     #[cfg(not(target_os = "macos"))]
@@ -177,7 +178,7 @@ fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result
           return Ok(());
         }
       }
-      return Err("No encontré ninguna terminal instalada.".to_string());
+      return Err(i18n::tr().no_terminal.to_string());
     }
   }
 
@@ -187,7 +188,7 @@ fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result
       Command::new(bin)
         .arg(&target_str)
         .spawn()
-        .map_err(|e| format!("No se pudo abrir «{requested}»: {e}"))?;
+        .map_err(|e| i18n::fill(i18n::tr().open_failed, &[requested, &e.to_string()]))?;
       return Ok(());
     }
     #[cfg(target_os = "macos")]
@@ -196,7 +197,7 @@ fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result
         return Ok(());
       }
     }
-    return Err(format!("No encontré el editor «{requested}». Revisa su comando en Ajustes."));
+    return Err(i18n::fill(i18n::tr().editor_not_found, &[requested]));
   }
 
   for candidate in ["cursor", "code", "zed", "phpstorm", "subl"] {
@@ -204,7 +205,7 @@ fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result
       Command::new(bin)
         .arg(&target_str)
         .spawn()
-        .map_err(|e| format!("No se pudo abrir {candidate}: {e}"))?;
+        .map_err(|e| i18n::fill(i18n::tr().open_failed, &[candidate, &e.to_string()]))?;
       return Ok(());
     }
   }
@@ -213,11 +214,11 @@ fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result
     Command::new("open")
       .arg(&target_str)
       .spawn()
-      .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+      .map_err(|e| i18n::fill(i18n::tr().open_folder_failed, &[&e.to_string()]))?;
     return Ok(());
   }
   #[cfg(not(target_os = "macos"))]
-  Err("No encontré ningún editor instalado (cursor, code, zed). Configura uno en Ajustes.".to_string())
+  Err(i18n::tr().no_editor.to_string())
 }
 
 /// Label of the menu-bar / tray window with the quota view (SPEC Fase 2 #6).
@@ -247,7 +248,7 @@ fn toggle_quotas(app: &AppHandle, anchor: Option<Rect>) -> tauri::Result<()> {
     return window.set_focus();
   }
   let window = WebviewWindowBuilder::new(app, QUOTAS, WebviewUrl::App("index.html?view=cuotas".into()))
-    .title("Nexo · Cuotas")
+    .title(i18n::tr().quotas_title)
     .inner_size(QUOTAS_W, QUOTAS_H)
     .resizable(false)
     .decorations(false)
@@ -285,7 +286,7 @@ fn show_quick_capture(app: &AppHandle, toggle: bool) -> tauri::Result<()> {
     return Ok(());
   }
   let window = WebviewWindowBuilder::new(app, QUICK_CAPTURE, WebviewUrl::App("index.html?view=quick-capture".into()))
-    .title("Nexo · Captura rápida")
+    .title(i18n::tr().quick_capture_title)
     .inner_size(QUICK_W, QUICK_H)
     .resizable(false)
     .decorations(false)
@@ -321,6 +322,12 @@ fn quick_capture_hide(app: AppHandle) -> Result<(), String> {
   Ok(())
 }
 
+/// The desktop owns the language choice; the tray and command errors follow it (Fase 18 §3.4).
+#[tauri::command]
+fn set_locale(locale: String) {
+  i18n::set(i18n::from_tag(Some(&locale)));
+}
+
 #[tauri::command]
 fn focus_main(app: AppHandle) {
   show_main(&app);
@@ -328,7 +335,7 @@ fn focus_main(app: AppHandle) {
 
 #[cfg(desktop)]
 fn apply_global_shortcut(app: &AppHandle, prefs: &ShortcutPrefs, raw: &str) -> Result<(), String> {
-  let mut guard = prefs.current.lock().map_err(|_| "Error interno al actualizar atajo.".to_string())?;
+  let mut guard = prefs.current.lock().map_err(|_| i18n::tr().shortcut_internal.to_string())?;
   let trimmed = raw.trim();
   if guard.as_deref() == Some(trimmed) || (trimmed.is_empty() && guard.is_none()) {
     return Ok(());
@@ -343,11 +350,11 @@ fn apply_global_shortcut(app: &AppHandle, prefs: &ShortcutPrefs, raw: &str) -> R
   }
   let parsed = trimmed
     .parse::<Shortcut>()
-    .map_err(|_| format!("Atajo no válido: «{trimmed}». Usa formato como CommandOrControl+Alt+N o Alt+Shift+N."))?;
+    .map_err(|_| i18n::fill(i18n::tr().shortcut_invalid, &[trimmed]))?;
   app
     .global_shortcut()
     .register(parsed)
-    .map_err(|e| format!("No se pudo registrar el atajo «{trimmed}» (puede estar en uso por otra app): {e}"))?;
+    .map_err(|e| i18n::fill(i18n::tr().shortcut_register_failed, &[trimmed, &e.to_string()]))?;
   *guard = Some(trimmed.to_string());
   Ok(())
 }
@@ -397,9 +404,11 @@ pub fn run() {
       shortcut_set,
       quick_capture_open,
       quick_capture_hide,
-      focus_main
+      focus_main,
+      set_locale
     ])
     .setup(move |app| {
+      i18n::init_from_system();
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()
@@ -437,15 +446,15 @@ pub fn run() {
         });
       }
 
-      let open = MenuItem::with_id(app, "open", "Abrir Nexo", true, None::<&str>)?;
-      let quick_cap = MenuItem::with_id(app, "quick-capture", "Captura rápida", true, None::<&str>)?;
-      let quotas = MenuItem::with_id(app, "quotas", "Cuotas y uso", true, None::<&str>)?;
-      let pause_all = MenuItem::with_id(app, "pause-all", "Pausar todo", false, None::<&str>)?;
-      let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
+      let open = MenuItem::with_id(app, "open", i18n::tr().open, true, None::<&str>)?;
+      let quick_cap = MenuItem::with_id(app, "quick-capture", i18n::tr().quick_capture, true, None::<&str>)?;
+      let quotas = MenuItem::with_id(app, "quotas", i18n::tr().quotas, true, None::<&str>)?;
+      let pause_all = MenuItem::with_id(app, "pause-all", i18n::tr().pause_all, false, None::<&str>)?;
+      let quit = MenuItem::with_id(app, "quit", i18n::tr().quit, true, None::<&str>)?;
       let menu = Menu::with_items(app, &[&open, &quick_cap, &quotas, &pause_all, &quit])?;
 
       let mut tray = TrayIconBuilder::with_id("hub-ia")
-        .tooltip("Nexo · Cuotas")
+        .tooltip(i18n::tr().tooltip)
         .menu(&menu)
         // Left click opens the quota popover; right click shows the menu.
         .show_menu_on_left_click(false)

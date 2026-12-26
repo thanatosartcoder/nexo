@@ -327,3 +327,8 @@ export function parseMarkdown(source?: string): MarkdownBlock[] {
   const lines = source.split(/\r?\n/);
   return parseBlockLines(lines, checklistByLine, 0);
 }
+
+/** Joins handoff sections into Markdown: `Heading: text` for goal and risks, the heading over its bullets for lists. */
+export function memorySectionsMarkdown(sections: readonly { kind: string; text: string }[], heading: (kind: string) => string): string {
+  return sections.map((x) => `${heading(x.kind)}:${x.kind === 'goal' || x.kind === 'risks' ? ' ' : '\n'}${x.text}`).join('\n\n');
+}

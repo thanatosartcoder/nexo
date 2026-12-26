@@ -2,6 +2,8 @@ import { memo, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEven
 import type { Building, CityRoad } from '@hub/shared';
 import { color } from '@hub/ui';
 import { activeProvider } from './constants';
+import { fmt, useT } from '../i18n';
+import { moduleLabel } from './moduleLabel';
 
 export type CityLayer = 'normal' | 'churn' | 'untested' | 'complexity' | 'failures';
 
@@ -40,6 +42,7 @@ export const Minimap = memo(function Minimap({
   onJump: (module: string) => void;
   onPan: (x: number, z: number) => void;
 }) {
+  const t = useT();
   const svgRef = useRef<SVGSVGElement>(null);
   const polyRef = useRef<SVGPolygonElement>(null);
   const dotRef = useRef<SVGCircleElement>(null);
@@ -158,11 +161,11 @@ export const Minimap = memo(function Minimap({
   return (
     <div
       className="glass absolute bottom-20 left-5 z-20 select-none overflow-hidden rounded-[14px] p-2"
-      aria-label="Minimapa de la ciudad"
+      aria-label={t('city.minimapLabel')}
     >
       <div className="mb-1 flex items-center justify-between px-1">
-        <span className="label-mono !text-[9.5px]">Minimapa</span>
-        <span className="font-mono text-[9.5px] text-text-muted">{buildings.length} mód.</span>
+        <span className="label-mono !text-[9.5px]">{t('city.minimap')}</span>
+        <span className="font-mono text-[9.5px] text-text-muted">{t('city.moduleCount', { n: buildings.length })}</span>
       </div>
       <svg
         ref={svgRef}
@@ -205,7 +208,7 @@ export const Minimap = memo(function Minimap({
                 if (!draggedRef.current) onJump(b.module);
               }}
             >
-              <title>{`${b.module}${b.loc ? ` · ${b.loc.toLocaleString('es')} L` : ''}`}</title>
+              <title>{`${moduleLabel(b.module, t)}${b.loc ? ` · ${fmt.number(b.loc)} L` : ''}`}</title>
               <rect
                 x={cx - rw / 2}
                 y={cy - rh / 2}

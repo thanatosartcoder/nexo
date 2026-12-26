@@ -18,9 +18,13 @@ export const XP_RULES = {
 
 export type XpKind = keyof typeof XP_RULES;
 
+/** Every kind that shows up in XP history (`XpEventView.kind`); the desktop labels them with `xp.<kind>`. */
+export const XP_LABEL_KINDS = ['flow_done', 'task_under_budget', 'handoff_ok', 'cross_review', 'goal_claimed'] as const;
+
 /** Facts recorded for achievements and goals that give no XP by themselves. */
 export type FactKind = 'relay' | 'flow_saved' | 'goal_claimed';
 
+/** Spanish fallback labels (Fase 18): the desktop uses `xp.<kind>`. */
 export const XP_LABEL: Record<XpKind | 'goal_claimed', string> = {
   flow_done: 'Flujo terminado',
   task_under_budget: 'Tarea bajo presupuesto',
@@ -42,6 +46,7 @@ export function xpFor(kind: string, ref?: string): number {
 
 export const LEVEL_XP = 500;
 
+/** `name`/`unlocks` are Spanish fallbacks (Fase 18): the desktop uses `ranks.<id>.name` / `ranks.<id>.unlocks`. */
 export const RANKS: { id: RankId; name: string; fromLevel: number; unlocks: string }[] = [
   { id: 'aldea', name: 'Aldea', fromLevel: 1, unlocks: 'Calles y árboles' },
   { id: 'pueblo', name: 'Pueblo', fromLevel: 5, unlocks: 'Faroles en las calles' },
@@ -125,6 +130,7 @@ export interface GameStats {
   maxFloors: number;
 }
 
+/** Spanish fallbacks (Fase 18): the desktop uses `cosmetics.<id>.name` / `.description`. */
 export const COSMETICS: Record<CosmeticId, { name: string; description: string }> = {
   statue: { name: 'Estatua del primer flujo', description: 'Una estatua en la plaza de la ciudad.' },
   park: { name: 'Árboles y parque', description: 'Un parque con árboles junto a la plaza.' },
@@ -136,6 +142,7 @@ export const COSMETICS: Record<CosmeticId, { name: string; description: string }
   crown: { name: 'Corona', description: 'Una corona en la azotea del edificio más alto.' },
 };
 
+/** `name`/`description` are Spanish fallbacks (Fase 18): the desktop uses `achievements.<id>.*`. */
 export const ACHIEVEMENTS: { id: string; name: string; description: string; stat: keyof GameStats; target: number; cosmetic: CosmeticId }[] = [
   { id: 'first_floor', name: 'Primer piso', description: 'Completa 1 flujo.', stat: 'flowsDone', target: 1, cosmetic: 'statue' },
   { id: 'saver', name: 'Ahorrador', description: '10 tareas terminadas bajo el presupuesto estimado.', stat: 'underBudget', target: 10, cosmetic: 'park' },
@@ -186,6 +193,7 @@ export interface WeekStats {
   weekEnding: boolean;
 }
 
+/** `name`/`description` are Spanish fallbacks (Fase 18): the desktop uses `goals.<id>.*`. */
 export const WEEKLY_GOALS: { id: string; name: string; description: string; xp: number; target: number; unit?: '%'; lowerIsBetter?: boolean; stat: keyof Omit<WeekStats, 'weekEnding'> }[] = [
   { id: 'efficient_week', name: 'Semana eficiente', description: 'Usa menos del 70 % de la cuota semanal de Claude. Se puede reclamar el domingo.', xp: 300, target: 70, unit: '%', lowerIsBetter: true, stat: 'claudeWeekPct' },
   { id: 'three_relays', name: 'Tres relevos', description: '3 cambios de proveedor con traspaso completo.', xp: 200, target: 3, stat: 'relays' },

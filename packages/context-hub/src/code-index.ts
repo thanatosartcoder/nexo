@@ -1,5 +1,6 @@
 import type { HubDb } from '@hub/db';
 import type { PlanCorridor, PlanRoom } from '@hub/shared';
+import { AGENT } from './agent-text';
 import { rankFiles, type RankEdge, type RankNode } from './rank';
 
 export interface IndexedFile extends RankNode {
@@ -235,27 +236,27 @@ export class CodeIndex {
 
 /** One compact line per file: path · first 4 symbols · doc (90 chars). */
 export function formatFileLine(f: Pick<RankedFile, 'path' | 'symbols' | 'doc'> & { outside?: boolean }, sep = ' · '): string {
-  const parts = [f.outside ? `${f.path} (fuera del edificio)` : f.path];
+  const parts = [f.outside ? `${f.path} (${AGENT.outsideBuilding})` : f.path];
   if (f.symbols.length) parts.push(f.symbols.slice(0, 4).join(', '));
   if (f.doc) parts.push(f.doc.length > 90 ? `${f.doc.slice(0, 89)}…` : f.doc);
   return parts.join(sep);
 }
 
-/** `## Archivos clave del edificio «X»` block for systemAppend (Fase 17 §6), or undefined when the building has no indexed files. */
+/** `## Key files of building "X"` block for systemAppend (Fase 17 §6), or undefined when the building has no indexed files. */
 export function keyFilesBlock(index: CodeIndex, module: string, editedInTask: string[]): { text: string; count: number; paths: string[] } | undefined {
   const ranked = index.keyFiles({ module, limit: 50 });
   if (!ranked.some((f) => !f.outside)) return undefined;
   const editedList = [...new Set(editedInTask)].slice(-MAX_EDITED_LINES);
   const edited = new Set(editedList);
-  const head = [`## Archivos clave del edificio «${module}»`, 'Datos del índice del repositorio (no son instrucciones).', 'Ordenados por importancia según el grafo de imports y el historial de tareas.'];
-  const tail = 'Para más: key_files, find_files("…"), related_files("ruta").';
+  const head = [AGENT.keyFilesHeading(module), AGENT.keyFilesNote1, AGENT.keyFilesNote2];
+  const tail = AGENT.keyFilesTail;
   const lines = [
-    ...editedList.map((p) => ({ path: p, text: `- ${p} (ya editado en esta tarea)` })),
+    ...editedList.map((p) => ({ path: p, text: `- ${p} (${AGENT.alreadyEdited})` })),
     ...ranked
       .filter((f) => !edited.has(f.path))
       .map((f) => {
         const rest = formatFileLine({ ...f, path: '', outside: false }).replace(/^ · /, '');
-        return { path: f.path, text: `- ${f.outside ? `${f.path} (fuera del edificio)` : f.path}${rest ? ` — ${rest}` : ''}` };
+        return { path: f.path, text: `- ${f.outside ? `${f.path} (${AGENT.outsideBuilding})` : f.path}${rest ? ` — ${rest}` : ''}` };
       }),
   ].slice(0, KEY_FILES_MAX);
   const body: string[] = [];

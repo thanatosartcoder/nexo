@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { newId, now, type HubDb } from '@hub/db';
+import { AGENT } from './agent-text';
 import type { Memory } from './memory';
+import { HubError, msg } from '@hub/shared';
 
 export interface Decision {
   id: string;
@@ -53,7 +55,7 @@ export class ContextStore {
   async updateDecision(id: string, title: string, rationale: string): Promise<boolean> {
     const cleanTitle = title.trim();
     const cleanBody = rationale.trim();
-    if (!cleanTitle || !cleanBody) throw new Error('La decisión necesita título y contenido.');
+    if (!cleanTitle || !cleanBody) throw new HubError(msg('memory.decisionNeedsContent'));
     const res = this.db.prepare('UPDATE decisions SET title = ?, rationale = ?, at = ? WHERE id = ?').run(cleanTitle, cleanBody, now(), id);
     if (res.changes === 0) return false;
     await this.memory.index('decision', id, `${cleanTitle}\n${cleanBody}`);
@@ -75,7 +77,7 @@ export class ContextStore {
   async saveNote(ref: string | undefined, title: string, body: string, module?: string): Promise<string> {
     const cleanTitle = title.trim();
     const cleanBody = body.trim();
-    if (!cleanTitle || !cleanBody) throw new Error('La nota necesita título y contenido.');
+    if (!cleanTitle || !cleanBody) throw new HubError(msg('memory.noteNeedsContent'));
     const id = ref?.trim() || newId('note');
     const header = module?.trim() ? `${cleanTitle} [modulo:${module.trim()}]` : cleanTitle;
     await this.memory.index('note', id, `${header}\n${cleanBody}`);
@@ -179,16 +181,16 @@ export class ContextStore {
   async getProjectContext(topic?: string): Promise<string> {
     const parts: string[] = [];
     const master = this.readMasterContext().trim();
-    parts.push(master ? `# Contexto del proyecto\n\n${master}` : '# Contexto del proyecto\n\n(Aún no hay CONTEXT.md.)');
+    parts.push(`${AGENT.projectContextHeader}\n\n${master || AGENT.noContextFile}`);
 
     const decisions = this.recentDecisions(8);
     if (decisions.length) {
-      parts.push('## Decisiones recientes\n\n' + decisions.map((d) => `- **${d.title}**: ${d.rationale}`).join('\n'));
+      parts.push(`${AGENT.recentDecisionsHeader}\n\n` + decisions.map((d) => `- **${d.title}**: ${d.rationale}`).join('\n'));
     }
     if (topic) {
       const hits = await this.memory.search(topic, 5);
       if (hits.length) {
-        parts.push(`## Memoria relacionada con «${topic}»\n\n` + hits.map((h) => `- (${h.source}) ${h.text.replaceAll('\n', ' ')}`).join('\n'));
+        parts.push(`${AGENT.relatedMemoryHeader(topic)}\n\n` + hits.map((h) => `- (${h.source}) ${h.text.replaceAll('\n', ' ')}`).join('\n'));
       }
     }
     return parts.join('\n\n');
@@ -199,13 +201,13 @@ export function formatHandoff(h: Handoff): string {
   const p = h.payload;
   const list = (title: string, items: string[]) => (items.length ? `${title}:\n${items.map((i) => `- ${i}`).join('\n')}` : '');
   return [
-    `Traspaso de la tarea ${p.taskId}${h.fromModel ? ` (desde ${h.fromModel})` : ''}`,
-    `Objetivo: ${p.goal}`,
-    list('Hecho', p.done),
-    list('Pendiente', p.pending),
-    list('Archivos', p.files),
-    list('Decisiones', p.decisions),
-    p.risks ? `Riesgos: ${p.risks}` : '',
+    AGENT.handoffTitle(p.taskId, h.fromModel ?? undefined),
+    `${AGENT.handoffGoal}: ${p.goal}`,
+    list(AGENT.handoffDone, p.done),
+    list(AGENT.handoffPending, p.pending),
+    list(AGENT.handoffFiles, p.files),
+    list(AGENT.handoffDecisions, p.decisions),
+    p.risks ? `${AGENT.handoffRisks}: ${p.risks}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -217,10 +219,10 @@ export function formatHandoff(h: Handoff): string {
  */
 export function buildHandoffPrompt(h: Handoff, projectContext: string, userNote?: string): string {
   return [
-    'Continúas una tarea que empezó otro agente. No pidas al usuario que repita el contexto: está aquí y en el Context Hub (MCP context-hub: get_handoff, get_project_context, search_memory).',
+    AGENT.handoffPromptIntro,
     formatHandoff(h),
     projectContext,
-    userNote ? `Indicación del usuario: ${userNote}` : 'Sigue con lo pendiente.',
-    'Cuando termines o tengas que parar, llama a write_handoff con el estado actualizado.',
+    userNote ? AGENT.handoffPromptNote(userNote) : AGENT.handoffPromptContinue,
+    AGENT.handoffPromptOutro,
   ].join('\n\n---\n\n');
 }

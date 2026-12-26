@@ -1,5 +1,6 @@
 import {
   ListenerSet,
+  msg,
   type ActiveAgent,
   type Building,
   type HubCommand,
@@ -230,12 +231,15 @@ export class FakeCore implements HubTransport {
     const autoAt = new Date(this.now().getTime() + this.switchCountdownS * 1_000);
     const timer = this.later(this.switchCountdownS * 1_000, () => this.confirmSwitch(task.id));
     this.pending = { taskId: task.id, from: task.model, to, timer };
+    // Coded like the real core, so the notice is painted in the UI language.
+    const reasonMsg = msg('quota.switch.sessionAt', { model: task.model.label, pct });
     this.emit({
       t: 'switch.proposed',
       taskId: task.id,
       from: task.model,
       to,
-      reason: `${task.model.label} al ${pct}% de la sesión`,
+      reason: reasonMsg.message,
+      reasonMsg,
       autoAt: autoAt.toISOString(),
     });
   }

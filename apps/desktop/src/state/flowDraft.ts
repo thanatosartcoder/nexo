@@ -1,7 +1,10 @@
 import { parse, stringify } from 'yaml';
 import type { FlowEntry } from '@hub/shared';
 import { estimateFlow, flowToYaml, validateFlow, type FlowIssue, type FlowRole } from '@hub/workflows';
+import { describeMsg, t } from '../i18n';
 import { useHub, type FlowDraft } from './store';
+
+export { roleGuide, roleName, stepLabel } from './roleLabels';
 
 type Obj = Record<string, any>;
 
@@ -10,6 +13,7 @@ export function draftFromEntry(entry: FlowEntry): FlowDraft {
     origin: entry.source,
     // A template saved under its own name becomes a saved flow; until then it's new.
     previousSlug: entry.source === 'saved' ? entry.slug : undefined,
+    ...(entry.source === 'template' ? { templateSlug: entry.slug } : {}),
     flow: (parse(entry.yaml) as Obj) ?? {},
     dirty: false,
   };
@@ -18,7 +22,7 @@ export function draftFromEntry(entry: FlowEntry): FlowDraft {
 export function newDraft(defaultModel = 'gemini-4-neon'): FlowDraft {
   return {
     origin: 'new',
-    flow: { name: 'Nuevo flujo', trigger: { type: 'manual' }, steps: [{ role: 'implementer', model: defaultModel }] },
+    flow: { name: t('flows.newFlowName'), trigger: { type: 'manual' }, steps: [{ role: 'implementer', model: defaultModel }] },
     dirty: true,
   };
 }
@@ -39,8 +43,10 @@ export function checkDraft(flow: Obj, known: ReadonlySet<string>): DraftCheck {
 
 /** Issues for one field path, e.g. "pasos[2].modelo". */
 export function issueFor(check: DraftCheck, path: string): string | undefined {
-  return [...check.issues, ...check.warnings].find((i) => i.path === path)?.message;
+  const issue = [...check.issues, ...check.warnings].find((i) => i.path === path);
+  return issue ? describeMsg(issue.msg, issue.message) : undefined;
 }
+
 
 /** YAML for saving: normalized when valid, as-is otherwise (the core reports the errors). */
 export function draftYaml(flow: Obj): string {
@@ -82,7 +88,7 @@ export function useDraftActions() {
       update((f) => {
         const list = steps(f);
         const step: Obj = role === 'approval' ? { role } : { role, model };
-        if (role === 'custom') step.instructions = 'Describe qué hace este paso.';
+        if (role === 'custom') step.instructions = t('flows.customInstructions');
         list.splice(at ?? list.length, 0, step);
         f.steps = list;
         return f;

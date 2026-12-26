@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { ImportedTicket, IntegrationSettings } from '@hub/shared';
+import { HubError, msg, type ImportedTicket, type IntegrationSettings } from '@hub/shared';
+import { TASK_TEXT, type TaskLocale } from './task-text';
 
 const run = promisify(execFile);
 
@@ -130,14 +131,22 @@ export interface ImportTicketOptions {
   integrations?: IntegrationSettings;
   ghBin?: string;
   fetchFn?: typeof fetch;
+  /** UI language: the description's source line is task data (Fase 18). */
+  locale?: TaskLocale;
+}
+
+/** Credentials missing for Jira/Linear: the UI offers a button to Settings for these codes. */
+function needsSettings(service: 'jira' | 'linear', key: string, branch: string | undefined): HubError {
+  return new HubError(branch ? msg('ticket.needsSettingsBranch', { service, key, branch }) : msg('ticket.needsSettings', { service, key }));
 }
 
 /** Fetches a Jira, GitHub Issue or Linear ticket and matches an existing base branch when available. */
 export async function importTicket(input: string, opts: ImportTicketOptions): Promise<ImportedTicket> {
   const ref = parseTicketReference(input, opts.integrations);
   if (!ref) {
-    throw new Error('Pega una URL de Jira (…/browse/KEY-123), GitHub Issue (…/issues/42 o #42) o Linear.');
+    throw new HubError(msg('ticket.badReference'));
   }
+  const source = TASK_TEXT[opts.locale ?? 'es'].ticketSource;
   const suggestedBranch = matchBranchForKey(ref.key, opts.branches);
   const fetchFn = opts.fetchFn ?? globalThis.fetch;
 
@@ -161,13 +170,13 @@ export async function importTicket(input: string, opts: ImportTicketOptions): Pr
         key,
         url: data.url ?? ref.url,
         title: `${key}: ${(data.title ?? '').trim()}`.trim(),
-        description: [data.url ? `Origen: ${data.url}` : '', (data.body ?? '').trim()].filter(Boolean).join('\n\n'),
+        description: [data.url ? source(data.url) : '', (data.body ?? '').trim()].filter(Boolean).join('\n\n'),
         suggestedBranch,
         labels,
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`No pude leer el issue ${ref.key} con gh (${msg.split('\n')[0]}). Verifica que gh esté autenticado.`);
+      const detail = (err instanceof Error ? err.message : String(err)).split('\n')[0]!;
+      throw new HubError(msg('ticket.ghFailed', { key: ref.key, detail }));
     }
   }
 
@@ -175,9 +184,7 @@ export async function importTicket(input: string, opts: ImportTicketOptions): Pr
     const cfg = opts.integrations?.jira;
     const host = ref.host || cfg?.baseUrl?.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
     if (!host || !cfg?.email || !cfg?.apiToken) {
-      throw new Error(
-        `Configura tu email y API token de Jira en Ajustes · Integraciones para importar ${ref.key}${suggestedBranch ? ` (rama detectada: ${suggestedBranch})` : ''}.`,
-      );
+      throw needsSettings('jira', ref.key, suggestedBranch);
     }
     const url = `https://${host}/rest/api/3/issue/${encodeURIComponent(ref.key)}?fields=summary,description,labels`;
     const auth = Buffer.from(`${cfg.email}:${cfg.apiToken}`).toString('base64');
@@ -185,7 +192,7 @@ export async function importTicket(input: string, opts: ImportTicketOptions): Pr
       headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' },
     });
     if (!res.ok) {
-      throw new Error(`Jira respondió HTTP ${res.status} al consultar ${ref.key}. Revisa el token y los permisos.`);
+      throw new HubError(msg('ticket.jiraHttp', { status: res.status, key: ref.key }));
     }
     const data = (await res.json()) as {
       key?: string;
@@ -198,7 +205,7 @@ export async function importTicket(input: string, opts: ImportTicketOptions): Pr
       key: data.key ?? ref.key,
       url: issueUrl,
       title: `${data.key ?? ref.key}: ${(data.fields?.summary ?? '').trim()}`.trim(),
-      description: [`Origen: ${issueUrl}`, body].filter(Boolean).join('\n\n'),
+      description: [source(issueUrl), body].filter(Boolean).join('\n\n'),
       suggestedBranch,
       labels: data.fields?.labels ?? [],
     };
@@ -207,9 +214,7 @@ export async function importTicket(input: string, opts: ImportTicketOptions): Pr
   // Linear
   const apiKey = opts.integrations?.linear?.apiKey;
   if (!apiKey) {
-    throw new Error(
-      `Configura tu API key de Linear en Ajustes · Integraciones para importar ${ref.key}${suggestedBranch ? ` (rama detectada: ${suggestedBranch})` : ''}.`,
-    );
+    throw needsSettings('linear', ref.key, suggestedBranch);
   }
   const res = await fetchFn('https://api.linear.app/graphql', {
     method: 'POST',
@@ -219,19 +224,19 @@ export async function importTicket(input: string, opts: ImportTicketOptions): Pr
       variables: { id: ref.key },
     }),
   });
-  if (!res.ok) throw new Error(`Linear respondió HTTP ${res.status} al consultar ${ref.key}.`);
+  if (!res.ok) throw new HubError(msg('ticket.linearHttp', { status: res.status, key: ref.key }));
   const json = (await res.json()) as {
     data?: { issue?: { identifier?: string; title?: string; description?: string; url?: string; labels?: { nodes?: { name?: string }[] } } };
   };
   const issue = json.data?.issue;
-  if (!issue) throw new Error(`No encontré el ticket ${ref.key} en Linear.`);
+  if (!issue) throw new HubError(msg('ticket.linearNotFound', { key: ref.key }));
   const issueUrl = issue.url ?? ref.url;
   return {
     source: 'linear',
     key: issue.identifier ?? ref.key,
     url: issueUrl,
     title: `${issue.identifier ?? ref.key}: ${(issue.title ?? '').trim()}`.trim(),
-    description: [issueUrl ? `Origen: ${issueUrl}` : '', (issue.description ?? '').trim()].filter(Boolean).join('\n\n'),
+    description: [issueUrl ? source(issueUrl) : '', (issue.description ?? '').trim()].filter(Boolean).join('\n\n'),
     suggestedBranch,
     labels: (issue.labels?.nodes ?? []).map((l) => l.name).filter((x): x is string => Boolean(x)),
   };

@@ -1,3 +1,4 @@
+import { coded } from './test-coded-events';
 import { describe, expect, it } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb, openGlobalDb } from '@hub/db';
@@ -12,7 +13,7 @@ describe('prompt template helpers (@hub/shared)', () => {
   it('slugifies Spanish titles into clean lowercase slugs', () => {
     expect(slugifyLibraryName('Revisión de PR (Backend / PHP)')).toBe('revision-de-pr-backend-php');
     expect(slugifyLibraryName('   !!!   ')).toBe('item');
-    expect(slugifyLibraryName('   !!!   ', 'regla')).toBe('regla');
+    expect(slugifyLibraryName('   !!!   ', 'rule')).toBe('rule');
     expect(isValidLibrarySlug('estilo-php-12')).toBe(true);
     expect(isValidLibrarySlug('Estilo PHP')).toBe(false);
     expect(isValidLibrarySlug('-bad')).toBe(false);
@@ -93,16 +94,16 @@ describe('PromptLibrary service', () => {
     try {
       const lib = new PromptLibrary(gdb);
       const r = lib.saveRule(rule({ slug: 'vieja', body: 'x' }));
-      expect(() => lib.saveRule(rule({ slug: 'vieja', body: 'y' }))).toThrow(/Ya existe una regla con el slug «vieja»/);
+      expect(() => lib.saveRule(rule({ slug: 'vieja', body: 'y' }))).toThrow(/A rule with slug “vieja” already exists/);
       // Same slug in another scope is an override, not a duplicate.
       expect(() => lib.saveRule(rule({ slug: 'vieja', body: 'y', scope: 'profile', scopeId: 'p' }))).not.toThrow();
       lib.savePrompt({ slug: 'p', title: 'P', body: 'b', scope: 'global', scopeId: '', ruleSlugs: ['vieja'], tags: [] });
       lib.saveRule({ ...rule({ slug: 'nueva', body: 'x' }), id: r.id });
       // The profile override still answers to «vieja»: the link stays.
       expect(lib.listPrompts()[0]!.ruleSlugs).toEqual(['vieja']);
-      expect(() => lib.savePrompt({ slug: 'p', title: 'P2', body: 'b', scope: 'global', scopeId: '', ruleSlugs: [], tags: [] })).toThrow(/un prompt/);
-      expect(() => lib.saveRule(rule({ slug: 'z', body: '  ' }))).toThrow(/contenido/);
-      expect(() => lib.saveRule(rule({ slug: 'z', body: 'x', scope: 'repo', scopeId: '' }))).toThrow(/repositorio/);
+      expect(() => lib.savePrompt({ slug: 'p', title: 'P2', body: 'b', scope: 'global', scopeId: '', ruleSlugs: [], tags: [] })).toThrow(/A prompt with slug/);
+      expect(() => lib.saveRule(rule({ slug: 'z', body: '  ' }))).toThrow(/needs content/);
+      expect(() => lib.saveRule(rule({ slug: 'z', body: 'x', scope: 'repo', scopeId: '' }))).toThrow(/scope repository/);
     } finally {
       gdb.close();
     }
@@ -125,7 +126,7 @@ describe('PromptLibrary service', () => {
       expect(res.rules.map((r) => r.slug)).toEqual(['grande-1']);
       expect(res.missingSlugs).toEqual(['inexistente']);
       expect(res.truncated).toBe(true);
-      expect(res.formattedBlock.startsWith('## Reglas activas')).toBe(true);
+      expect(res.formattedBlock.startsWith('## Active rules')).toBe(true);
       expect(res.formattedBlock.length).toBeLessThanOrEqual(12_000);
 
       const tester = lib.resolveEffectiveRules({ repoPath: '/tmp/r', profileIds: [], role: 'tester' });
@@ -187,7 +188,7 @@ async function setupOrch(captured: RunInput[]) {
     adapters: [capturing('claude', captured), capturing('gemini', captured)],
   });
   const events: HubEvent[] = [];
-  orch.subscribe((e) => events.push(e));
+  orch.subscribe((e) => events.push(coded(e)));
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
   return { orch, events, gdb, repoPath };
@@ -243,7 +244,9 @@ steps:
       expect(run.prompt).toContain(`Analiza APP-204 en el repo `);
       expect(run.prompt).toContain(`(rama hub/${task.id})`);
       expect(run.prompt).toContain('Enfócate en riesgos.');
-      expect(run.systemAppend).toContain('## Reglas activas');
+      expect(run.prompt).toMatch(/^Step 1\/1 of flow "/);
+      expect(run.systemAppend).toContain('Flow "');
+      expect(run.systemAppend).toContain('## Active rules');
       expect(run.systemAppend).toContain('Siempre valida entradas.');
       expect(run.systemAppend).toContain('Responde con checklist.');
       expect(run.systemAppend).toContain('No modifiques migraciones existentes.');
@@ -263,13 +266,13 @@ steps:
       const task = orch.createTask('Tarea simple', undefined, 'gemini-4-neon');
       await orch.handle({ c: 'run.start', taskId: task.id, model: 'gemini-4-neon' });
       await orch.idle();
-      expect(captured[0]!.systemAppend).not.toContain('## Reglas activas');
+      expect(captured[0]!.systemAppend).not.toContain('## Active rules');
 
       await orch.handle({ c: 'task.update', taskId: task.id, ruleSlugs: ['no-existe'] });
       expect(orch.snapshot().tasks[0]!.ruleSlugs).toEqual(['no-existe']);
       await orch.handle({ c: 'run.start', taskId: task.id, model: 'gemini-4-neon' });
       await orch.idle();
-      expect(events).toContainEqual(expect.objectContaining({ t: 'notice', tone: 'warn', message: expect.stringContaining('«no-existe»') }));
+      expect(events).toContainEqual(expect.objectContaining({ t: 'notice', tone: 'warn', msg: expect.objectContaining({ message: expect.stringContaining('no-existe') }) }));
 
       await orch.handle({ c: 'task.update', taskId: task.id, ruleSlugs: null });
       expect(orch.snapshot().tasks[0]!.ruleSlugs).toBeUndefined();
@@ -326,7 +329,7 @@ describe('Workspace library commands', () => {
       commitPollMs: 0,
     });
     const events: HubEvent[] = [];
-    ws.subscribe((e) => events.push(e));
+    ws.subscribe((e) => events.push(coded(e)));
     await ws.init();
     try {
       await ws.handle({ c: 'workspace.addRepo', path: repoB });

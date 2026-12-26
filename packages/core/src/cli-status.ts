@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { CliToolStatus, ProviderAdapter } from '@hub/shared';
+import { msg, type CliToolStatus, type ProviderAdapter } from '@hub/shared';
 
 const run = promisify(execFile);
 
@@ -33,6 +33,7 @@ const ADAPTER_META: Record<string, { label: string; bin: string }> = {
 /**
  * Probes installed CLI tools and login state (SPEC §12.1 #7).
  * Never touches OAuth credentials — only calls official binaries (`--version`, `gh auth status`).
+ * `noteMsg` is the coded note (Fase 18); `note` stays as a Spanish fallback for older desktops.
  */
 export async function probeCliTools(
   adapters: readonly ProviderAdapter[],
@@ -44,7 +45,7 @@ export async function probeCliTools(
     const meta = ADAPTER_META[a.id] ?? { label: a.id, bin: a.id };
     const isInst = installed.has(a) || (await a.isInstalled().catch(() => false));
     if (!isInst) {
-      return { id: a.id, label: meta.label, bin: meta.bin, installed: false, authenticated: false, note: 'No instalado en PATH' };
+      return { id: a.id, label: meta.label, bin: meta.bin, installed: false, authenticated: false, noteMsg: msg('cli.notInstalled'), note: 'No instalado en PATH' };
     }
     const [verRes, auth] = await Promise.all([
       probeBin(meta.bin, ['--version']),
@@ -58,6 +59,7 @@ export async function probeCliTools(
       installed: true,
       version: verRes.ok ? firstVersionLine(verRes.out) : undefined,
       authenticated: auth,
+      noteMsg: auth ? msg('cli.modelsAvailable', { count }) : msg('cli.loginPending'),
       note: auth ? `${count} modelo${count === 1 ? '' : 's'} disponible${count === 1 ? '' : 's'}` : 'Sesión pendiente',
     };
   });
@@ -65,7 +67,7 @@ export async function probeCliTools(
   const ghCheck = (async (): Promise<CliToolStatus> => {
     const ver = await probeBin(ghBin, ['--version']);
     if (!ver.ok) {
-      return { id: 'gh', label: 'GitHub CLI', bin: ghBin, installed: false, authenticated: false, note: 'Opcional (PRs y CI)' };
+      return { id: 'gh', label: 'GitHub CLI', bin: ghBin, installed: false, authenticated: false, noteMsg: msg('cli.ghOptional'), note: 'Opcional (PRs y CI)' };
     }
     const auth = await probeBin(ghBin, ['auth', 'status'], 4_000);
     return {
@@ -75,6 +77,7 @@ export async function probeCliTools(
       installed: true,
       version: firstVersionLine(ver.out),
       authenticated: auth.ok,
+      noteMsg: msg(auth.ok ? 'cli.sessionActive' : 'cli.runGhLogin'),
       note: auth.ok ? 'Sesión activa' : 'Ejecuta gh auth login',
     };
   })();
@@ -87,6 +90,7 @@ export async function probeCliTools(
       bin: 'tokei',
       installed: ver.ok,
       version: ver.ok ? firstVersionLine(ver.out) : undefined,
+      noteMsg: msg(ver.ok ? 'cli.tokeiActive' : 'cli.tokeiOptional'),
       note: ver.ok ? 'Conteo rápido activo' : 'Opcional (usa contador propio)',
     };
   })();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACHIEVEMENTS, LEVEL_XP, XP_RULES, achievementsFor, consecutiveDays, cosmeticsFor, goalsFor, isoWeek, newlyUnlocked, playerFor, rankFor, streak, xpFor,
+  ACHIEVEMENTS, COSMETICS, LEVEL_XP, RANKS, WEEKLY_GOALS, XP_LABEL, XP_LABEL_KINDS, XP_RULES, achievementsFor, consecutiveDays, cosmeticsFor, goalsFor, isoWeek, newlyUnlocked, playerFor, rankFor, streak, xpFor,
   type GameStats,
 } from './index';
 
@@ -77,5 +77,23 @@ describe('weekly goals', () => {
     expect(sunday.find((g) => g.id === 'three_relays')!.claimedAt).toBe('x');
     const capped = goalsFor('2026-W51', { claudeWeekPct: 100, relays: 0, geminiReviewsOfClaude: 0, weekEnding: true }, new Map());
     expect(capped.find((g) => g.id === 'efficient_week')!.done).toBe(false);
+  });
+});
+
+describe('stable ids for the desktop dictionaries (Fase 18 §4.2)', () => {
+  it('achievements, ranks, cosmetics, goals and XP kinds are identified by id', () => {
+    expect(ACHIEVEMENTS.map((a) => a.id)).toEqual(['first_floor', 'saver', 'perfect_relay', 'fresh_eyes', 'zero_red', 'never_zero', 'architect', 'skyscraper']);
+    expect(RANKS.map((r) => r.id)).toEqual(['aldea', 'pueblo', 'ciudad', 'metropolis']);
+    expect(Object.keys(COSMETICS)).toEqual(['statue', 'park', 'drone', 'watchtower', 'golden_helmet', 'night_mode', 'exclusive_template', 'crown']);
+    expect(WEEKLY_GOALS.map((g) => g.id)).toEqual(['efficient_week', 'three_relays', 'cross_review']);
+    expect([...XP_LABEL_KINDS].sort()).toEqual(Object.keys(XP_LABEL).sort());
+    expect(XP_LABEL_KINDS.filter((k) => k !== 'goal_claimed').sort()).toEqual(Object.keys(XP_RULES).sort());
+  });
+
+  it('views carry the ids the desktop looks up', () => {
+    expect(playerFor(LEVEL_XP * 5, 0).rank).toBe('pueblo');
+    const unlocked = new Map([['first_floor', 'x']]);
+    expect(achievementsFor(zero, unlocked).every((a) => ACHIEVEMENTS.some((d) => d.id === a.id))).toBe(true);
+    expect(cosmeticsFor(unlocked, new Set()).find((c) => c.id === 'statue')).toMatchObject({ achievementId: 'first_floor', unlocked: true });
   });
 });

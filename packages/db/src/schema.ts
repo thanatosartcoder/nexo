@@ -210,6 +210,8 @@ export const MIGRATIONS: string[] = [
   `,
   // 16 — Fase 17b: key-file paths injected into each run (building plan overlay).
   `ALTER TABLE run_metrics ADD COLUMN graph_paths TEXT;`,
+  // 17 · Fase 18: flow notes as a coded message (JSON Msg); `note` keeps the English text for older readers.
+  `ALTER TABLE workflow_runs ADD COLUMN note_msg TEXT;`,
 ];
 
 /** Created separately: vec0 needs the sqlite-vec extension loaded. */
