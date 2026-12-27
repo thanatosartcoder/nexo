@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, type ComponentRef, type RefObject } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, type ComponentRef, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid, MapControls, OrthographicCamera } from '@react-three/drei';
 import { EffectComposer, N8AO } from '@react-three/postprocessing';
@@ -15,6 +15,9 @@ import { BuildingMesh } from './BuildingMesh';
 import { useT } from '../i18n';
 import { hash } from './constants';
 import type { CameraViewport, CityLayer } from './Minimap';
+
+// City ships in the index chunk (MapScreen is eager), so Lumi3D, lumiSpot and the mascot switch load on demand.
+const Lumi3D = lazy(() => import('./Lumi3D'));
 
 const _origin = new Vector3();
 const _dir = new Vector3();
@@ -396,6 +399,9 @@ export function City({
         <Roads roads={roads} lamps={rank !== undefined && rank !== 'aldea'} impactModules={impactModules} />
         <Trees buildings={buildings} />
         <CityExtras buildings={buildings} roads={roads} equipped={equipped} rank={rank} lowGpu={lowGpu} />
+        <Suspense fallback={null}>
+          <Lumi3D buildings={buildings} roads={roads} lowGpu={lowGpu} animate={frameloop === 'always'} />
+        </Suspense>
         {buildings.map((x, i) => (
           <BuildingMesh
             key={`${scopeKey}:${x.module}`}
