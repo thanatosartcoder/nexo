@@ -1,4 +1,4 @@
-import { HubError, msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RouteStep, type UsageEvent } from '@hub/shared';
+import { HubError, msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RoutePreview, type RouteStep, type SettingsPatch, type UsageEvent } from '@hub/shared';
 import {
   CLASSIFY_SCHEMA,
   DEFAULT_CRITICAL_MODULES,
@@ -75,8 +75,10 @@ export class Routing {
     return base;
   }
 
-  updateSettings(patch: Partial<HubSettings>): HubSettings {
-    const { testCommand, ...globalPatch } = patch;
+  updateSettings(patch: SettingsPatch): HubSettings {
+    const { testCommand, table: sentTable, ...rest } = patch;
+    // `table: null` restores the built-in table.
+    const globalPatch: Partial<HubSettings> = { ...rest, ...(sentTable === null ? { table: DEFAULT_TABLE } : sentTable ? { table: sentTable } : {}) };
     // Validate before touching anything, so a bad table saves nothing.
     if (globalPatch.table) {
       // normalizeTable repairs bad chains silently, so the patch is validated as sent and stored normalized.
@@ -252,7 +254,7 @@ export class Routing {
   }
 
   /** What each row of the table would pick right now (`key` = 'default' or the row's levels). */
-  routePreview(): { key: string; steps: RouteStep[]; chosen?: string }[] {
+  routePreview(): RoutePreview[] {
     const s = this.settings();
     const one = (key: string, chain: string[]) => {
       const r = pick({ chain, states: new Map(chain.map((id) => [id, this.stepState(id)])), switchAtPct: s.switchAtPct });

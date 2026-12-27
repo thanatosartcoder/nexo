@@ -79,14 +79,16 @@ export const en: EnMessages = {
     routing: {
       title: 'Model routing',
       hint: 'The router picks between the row for the task level and the default model, depending on the quota left. Picking a model by hand on a task always wins.',
-      level: 'Level',
-      taskType: 'Task type',
       default: 'Default',
-      defaultTask: 'Any task without a manual assignment',
-      defaultClaudeAria: 'Default Claude fallback',
-      defaultModelAria: 'Default model',
-      claudeAria: 'Claude for level {levels}',
-      geminiAria: 'Gemini for level {levels}',
+      nowUses: 'Would use now: {model}',
+      noneAvailable: 'No model available right now',
+      addStep: 'Add model',
+      moveEarlier: 'Move earlier',
+      moveLater: 'Move later',
+      remove: 'Remove',
+      restoreDefaults: 'Restore defaults',
+      unavailable: 'unavailable',
+      chainAria: 'Chain for {row}',
       notInstalled: '{model} (not installed)',
       row: {
         l1_2: 'Renames, simple tests, docs',
@@ -623,6 +625,10 @@ export const en: EnMessages = {
     },
   },
   tasks: {
+    route: {
+      chosenStep: 'Step {n}: {model}',
+      skipped: '{model}: {reason}',
+    },
     board: {
       todo: 'To do',
       done: 'Done',

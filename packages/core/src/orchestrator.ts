@@ -467,7 +467,9 @@ export class Orchestrator {
 
   async checkQuotaResets(): Promise<void> {
     const at = Date.now();
-    for (const window of this.repo.expiredQuotas(this.lastQuotaCheck, at)) this.emit({ t: 'quota.updated', window });
+    const expired = this.repo.expiredQuotas(this.lastQuotaCheck, at);
+    for (const window of expired) this.emit({ t: 'quota.updated', window });
+    if (expired.length) this.emitRoutePreview();
     this.lastQuotaCheck = at;
     // Local quota sources (the Claude status line file) are free to read.
     for (const a of this.installed) {
@@ -1045,6 +1047,12 @@ export class Orchestrator {
   private emitSettings(): void {
     this.emit({ t: 'settings.updated', settings: this.routing.settings(), prices: this.repo.prices(), models: this.offeredModels() });
     this.emit({ t: 'forecast.updated', forecasts: this.routing.forecasts() });
+    this.emitRoutePreview();
+  }
+
+  /** Small dedicated event: quota changes re-emit only this, not the whole settings. */
+  private emitRoutePreview(): void {
+    this.emit({ t: 'routing.preview', preview: this.routing.routePreview() });
   }
 
   /**
@@ -1595,6 +1603,7 @@ export class Orchestrator {
     if (ev.overage) this.warnOverage(provider, ev.resetsAt);
     this.emit({ t: 'quota.updated', window });
     this.emit({ t: 'forecast.updated', forecasts: this.routing.forecasts() });
+    this.emitRoutePreview();
     if (ev.window === '5h' && ev.usedPct >= this.routing.settings().switchAtPct) {
       for (const a of this.active.values()) {
         if (a.run.model.provider !== provider || this.declined.has(a.run.id)) continue;

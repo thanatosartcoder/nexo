@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Check, Compass, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, Trash2, Volume2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Compass, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, Trash2, Volume2, X } from 'lucide-react';
 import type { AssignmentTable, ModelPrice, ModelRef, NotificationPrefs, Provider, WorkspaceProfile } from '@hub/shared';
 import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
 import { routingRowLabel } from '../state/routingRows';
+import { addStep, canAdd, moveStep, removeStep, stepStatus } from '../state/priorityChain';
+import { providerLabel } from '../components/providerMeta';
 import { themeText } from '../state/themeLabel';
 import { askNotificationPermission, notificationPermission } from '../state/notifications';
 import { playSound } from '../state/sounds';
@@ -54,6 +56,129 @@ function ModelSelect({
   );
 }
 
+
+type ChainRow = { key: string; title: string; chain: string[] };
+
+/** Editor of the priority chains: the default one and one per level band. Every change sends the whole table. */
+function PriorityChains({ table, models }: { table: AssignmentTable; models: ModelRef[] }) {
+  const t = useT();
+  const send = useHub((s) => s.send);
+  const preview = useHub((s) => s.routePreview);
+  const byId = useMemo(() => new Map(models.map((m) => [m.model, m])), [models]);
+  const rows = useMemo<ChainRow[]>(
+    () => [
+      { key: 'default', title: t('settings.routing.default'), chain: table.defaultChain },
+      ...table.rows.map((r) => ({ key: r.levels.join(','), title: `${r.levels.join('–')} · ${routingRowLabel(r, t)}`, chain: r.chain })),
+    ],
+    [table, t],
+  );
+  const setChain = (key: string, chain: string[]) =>
+    send({
+      c: 'settings.update',
+      patch: {
+        table: key === 'default' ? { ...table, defaultChain: chain } : { ...table, rows: table.rows.map((r) => (r.levels.join(',') === key ? { ...r, chain } : r)) },
+      },
+    });
+  const nameOf = (id: string) => byId.get(id)?.label ?? id;
+
+  return (
+    <div className="space-y-4">
+      {rows.map((row) => {
+        const pv = preview.find((p) => p.key === row.key);
+        const skipped = pv?.steps.filter((st) => st.skipped) ?? [];
+        const addable = models.filter((m) => !row.chain.includes(m.model));
+        return (
+          <div key={row.key} role="group" aria-label={t('settings.routing.chainAria', { row: row.title })} className="rounded-xl border border-line p-3">
+            <p className="text-sm text-text">{row.title}</p>
+            <ul className="mt-2 flex flex-wrap items-center gap-2">
+              {row.chain.map((id, i) => {
+                const ref = byId.get(id);
+                const step = pv?.steps.find((st) => st.model === id);
+                const status = stepStatus(step, pv?.chosen, id);
+                return (
+                  <li key={id} className="flex items-center gap-1.5 rounded-full border border-line px-2 py-1 text-xs text-text-2">
+                    <span className="font-mono text-text-muted">{i + 1}</span>
+                    {ref && <ProviderIcon provider={ref.provider} size={14} />}
+                    <span className={status === 'chosen' ? 'text-text' : undefined}>{nameOf(id)}</span>
+                    {!ref && <span className="text-warning">{t('settings.routing.unavailable')}</span>}
+                    {status === 'chosen' && <Check size={12} className="text-gemini" />}
+                    {status === 'skipped' && <span className="text-text-muted">{describeMsg(step?.skipped, '')}</span>}
+                    <button
+                      type="button"
+                      aria-label={t('settings.routing.moveEarlier')}
+                      disabled={i === 0}
+                      onClick={() => setChain(row.key, moveStep(row.chain, i, -1))}
+                      className="grid h-8 w-8 place-items-center rounded-full border border-line text-text-muted hover:bg-glass-hover hover:text-text"
+                    >
+                      <ChevronLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('settings.routing.moveLater')}
+                      disabled={i === row.chain.length - 1}
+                      onClick={() => setChain(row.key, moveStep(row.chain, i, 1))}
+                      className="grid h-8 w-8 place-items-center rounded-full border border-line text-text-muted hover:bg-glass-hover hover:text-text"
+                    >
+                      <ChevronRight size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('settings.routing.remove')}
+                      disabled={row.chain.length <= 1}
+                      onClick={() => setChain(row.key, removeStep(row.chain, i))}
+                      className="grid h-8 w-8 place-items-center rounded-full border border-line text-text-muted hover:border-danger/50 hover:text-danger"
+                    >
+                      <X size={13} />
+                    </button>
+                  </li>
+                );
+              })}
+              <li>
+                <select
+                  aria-label={t('settings.routing.addStep')}
+                  value=""
+                  disabled={!canAdd(row.chain)}
+                  onChange={(e) => e.target.value && setChain(row.key, addStep(row.chain, e.target.value))}
+                  className="h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm text-text focus:border-line-strong focus:outline-none"
+                >
+                  <option value="">{`+ ${t('settings.routing.addStep')}`}</option>
+                  {(['gemini', 'claude', 'local'] as const).map((p) => {
+                    const group = addable.filter((m) => m.provider === p);
+                    return group.length ? (
+                      <optgroup key={p} label={providerLabel(p, t)}>
+                        {group.map((m) => (
+                          <option key={m.model} value={m.model}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null;
+                  })}
+                  {addable
+                    .filter((m) => m.provider !== 'gemini' && m.provider !== 'claude' && m.provider !== 'local')
+                    .map((m) => (
+                      <option key={m.model} value={m.model}>
+                        {m.label}
+                      </option>
+                    ))}
+                </select>
+              </li>
+            </ul>
+            {pv && (
+              <p className="mt-2 text-sm text-text-2">
+                {pv.chosen ? t('settings.routing.nowUses', { model: nameOf(pv.chosen) }) : t('settings.routing.noneAvailable')}
+                {skipped.map((st) => ` · ${t('tasks.route.skipped', { model: nameOf(st.model), reason: describeMsg(st.skipped, '') })}`).join('')}
+              </p>
+            )}
+          </div>
+        );
+      })}
+      <Pill className="h-9 text-xs" onClick={() => send({ c: 'settings.update', patch: { table: null } })}>
+        {t('settings.routing.restoreDefaults')}
+      </Pill>
+    </div>
+  );
+}
 
 function PriceRow({ model, price }: { model: ModelRef; price?: ModelPrice }) {
   const t = useT();
@@ -236,17 +361,6 @@ export function SettingsScreen() {
     );
   }
 
-  const byProvider = (p: Provider) => models.filter((m) => m.provider === p);
-  const setTable = (table: AssignmentTable) => send({ c: 'settings.update', patch: { table } });
-  // Provisional two-column editing over the chains (Task 11 replaces it): chain[0] = gemini column, chain[1] = claude column.
-  const withSlot = (chain: string[], slot: 0 | 1, model: string): string[] => {
-    const next = [...chain];
-    next[slot] = model;
-    return [...new Set(next.filter(Boolean))];
-  };
-  const setRow = (i: number, slot: 0 | 1, model: string) =>
-    setTable({ ...settings.table, rows: settings.table.rows.map((r, j) => (j === i ? { ...r, chain: withSlot(r.chain, slot, model) } : r)) });
-
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl space-y-4 pb-8">
@@ -397,52 +511,7 @@ export function SettingsScreen() {
           title={t('settings.routing.title')}
           hint={t('settings.routing.hint')}
         >
-          <table className="w-full text-left">
-            <thead>
-              <tr className="label-mono">
-                <th className="pb-2 pr-4 font-normal">{t('settings.routing.level')}</th>
-                <th className="pb-2 pr-4 font-normal">{t('settings.routing.taskType')}</th>
-                {/* i18n-ignore: product name */}
-                <th className="pb-2 pr-4 font-normal">Claude</th>
-                {/* i18n-ignore: product name */}
-                <th className="pb-2 font-normal">Gemini</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="border-t border-line">
-                <td className="py-2 pr-4 font-mono text-sm text-text">{t('settings.routing.default')}</td>
-                <td className="py-2 pr-4 text-sm text-text-2">{t('settings.routing.defaultTask')}</td>
-                <td className="py-2 pr-4">
-                  <ModelSelect
-                    label={t('settings.routing.defaultClaudeAria')}
-                    value={settings.table.defaultChain[1] ?? ''}
-                    models={byProvider('claude')}
-                    onChange={(m) => setTable({ ...settings.table, defaultChain: withSlot(settings.table.defaultChain, 1, m) })}
-                  />
-                </td>
-                <td className="py-2">
-                  <ModelSelect
-                    label={t('settings.routing.defaultModelAria')}
-                    value={settings.table.defaultChain[0] ?? ''}
-                    models={models}
-                    onChange={(m) => setTable({ ...settings.table, defaultChain: withSlot(settings.table.defaultChain, 0, m) })}
-                  />
-                </td>
-              </tr>
-              {settings.table.rows.map((r, i) => (
-                <tr key={r.label} className="border-t border-line">
-                  <td className="py-2 pr-4 font-mono text-sm text-text">{r.levels.join('–')}</td>
-                  <td className="py-2 pr-4 text-sm text-text-2">{routingRowLabel(r, t)}</td>
-                  <td className="py-2 pr-4">
-                    <ModelSelect label={t('settings.routing.claudeAria', { levels: r.levels.join('–') })} value={r.chain[1] ?? ''} models={byProvider('claude')} onChange={(m) => setRow(i, 1, m)} />
-                  </td>
-                  <td className="py-2">
-                    <ModelSelect label={t('settings.routing.geminiAria', { levels: r.levels.join('–') })} value={r.chain[0] ?? ''} models={byProvider('gemini')} onChange={(m) => setRow(i, 0, m)} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <PriorityChains table={settings.table} models={models} />
         </Section>
 
         <Section title={t('settings.switching.title')} hint={t('settings.switching.hint')}>

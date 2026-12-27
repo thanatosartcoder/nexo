@@ -13,6 +13,7 @@ import { Terminal } from './Terminal';
 import { WorktreeTerminal } from './WorktreeTerminal';
 import { quotaBlock, whenShort } from '../state/quotaBlock';
 import { stepLabel } from '../state/flowDraft';
+import { routeLine } from '../state/priorityChain';
 import { describeMsg, useT } from '../i18n';
 
 type Translate = ReturnType<typeof useT>;
@@ -444,6 +445,7 @@ export function TaskDrawer() {
   }, [openTask, editingDetails]);
 
   if (!openTaskId || !task) return null;
+  const route = routeLine(task);
 
   const totalTokens = runs.reduce((s, r) => s + r.tokens, 0);
   const totalCost = runs.reduce((s, r) => s + r.costUsd, 0);
@@ -883,6 +885,12 @@ export function TaskDrawer() {
               <Play size={14} /> {latest ? t('tasks.drawer.resume') : t('tasks.drawer.start')}
             </Pill>
           </div>
+        )}
+        {!running && route && (
+          <p className="text-xs text-text-2">
+            {route.model !== undefined && t('tasks.route.chosenStep', { n: route.n ?? 1, model: task.model.label })}
+            {route.skipped.map((st) => ` ${t('tasks.route.skipped', { model: models.find((m) => m.model === st.model)?.label ?? st.model, reason: describeMsg(st.skipped, '') })}`).join('')}
+          </p>
         )}
         {!latest && task.status === 'todo' && <SimilarWorkBox taskId={task.id} live={live} />}
         {!running && task.status !== 'done' && <QueueRow taskId={task.id} queued={!!task.queuedAt} block={quotaBlock(quotas, settings, task.model.provider)} label={task.model.label} live={live} />}

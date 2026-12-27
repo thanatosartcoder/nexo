@@ -79,14 +79,16 @@ export const es = {
     routing: {
       title: 'Tabla de asignación',
       hint: 'El router elige entre la fila del nivel de la tarea y el modelo por defecto, según la cuota que queda. Elegir un modelo a mano en una tarea siempre tiene prioridad.',
-      level: 'Nivel',
-      taskType: 'Tipo de tarea',
       default: 'Defecto',
-      defaultTask: 'Toda tarea sin asignación manual',
-      defaultClaudeAria: 'Respaldo de Claude por defecto',
-      defaultModelAria: 'Modelo por defecto',
-      claudeAria: 'Claude para nivel {levels}',
-      geminiAria: 'Gemini para nivel {levels}',
+      nowUses: 'Ahora usaría: {model}',
+      noneAvailable: 'Ningún modelo disponible ahora',
+      addStep: 'Añadir modelo',
+      moveEarlier: 'Mover antes',
+      moveLater: 'Mover después',
+      remove: 'Quitar',
+      restoreDefaults: 'Restaurar valores de serie',
+      unavailable: 'no disponible',
+      chainAria: 'Cadena de {row}',
       notInstalled: '{model} (no instalado)',
       row: {
         l1_2: 'Renombrar, tests simples, docs',
@@ -624,6 +626,10 @@ export const es = {
     },
   },
   tasks: {
+    route: {
+      chosenStep: 'Escalón {n}: {model}',
+      skipped: '{model}: {reason}',
+    },
     board: {
       todo: 'Por hacer',
       done: 'Hecho',
