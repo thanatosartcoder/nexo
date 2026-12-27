@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { Building, CityRoad } from '@hub/shared';
-import { color } from '@hub/ui';
+import { color, providerColor } from '@hub/ui';
 import { activeProvider } from './constants';
 import { fmt, useT } from '../i18n';
 import { moduleLabel } from './moduleLabel';
@@ -148,7 +148,8 @@ export const Minimap = memo(function Minimap({
     const prov = activeProvider(b);
     if (prov === 'gemini') return color.gemini;
     if (prov === 'claude') return color.claude;
-    if (prov === 'opencode' || prov === 'local') return color.blueprint;
+    if (prov === 'opencode') return color.blueprint;
+    if (prov === 'local') return providerColor.local;
     if (layer !== 'normal') {
       const v = layerValues.get(b.module) ?? -1;
       if (v < 0) return 'rgb(255 236 214 / 0.22)';

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Lightbulb, RefreshCw } from 'lucide-react';
 import type { DailyUsagePoint, ReportTip, RoleStat } from '@hub/shared';
-import { color } from '@hub/ui';
+import { color, providerColor } from '@hub/ui';
 import { useHub } from '../state/store';
 import { fmt, t as tNow, useT, type MessageKey } from '../i18n';
 import { Glass, Pill, ProviderBadge, cx } from './primitives';
@@ -64,6 +64,7 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
   const totals = useMemo(() => daily.map((d) => d.claude + d.gemini + d.opencode + d.local), [daily]);
   const max = Math.max(1, ...totals);
   const hasAny = totals.some((n) => n > 0);
+  const hasLocal = daily.some((d) => d.local > 0);
   const active = hovered !== undefined ? daily[hovered] : undefined;
 
   const W = 620;
@@ -95,6 +96,11 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
               <span className="inline-flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full" style={{ background: color.blueprint }} /> OpenCode
               </span>
+              {hasLocal && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full" style={{ background: providerColor.local }} /> {providerLabel('local', t)}
+                </span>
+              )}
             </>
           )}
         </div>
@@ -121,7 +127,8 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
             const x = cx - barW / 2;
             const hG = (d.gemini / max) * plotH;
             const hC = (d.claude / max) * plotH;
-            const hO = ((d.opencode + d.local) / max) * plotH;
+            const hO = (d.opencode / max) * plotH;
+            const hL = (d.local / max) * plotH;
             let y = padTop + plotH;
             const showLabel = daily.length <= 7 || i === 0 || i === daily.length - 1 || i % 5 === 0;
             const label = d.date.slice(5);
@@ -167,6 +174,17 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
                         height={Math.max(1.5, hO)}
                         rx={2}
                         fill={color.blueprint}
+                        opacity={hovered === undefined || hovered === i ? 0.95 : 0.45}
+                      />
+                    )}
+                    {hL > 0 && (
+                      <rect
+                        x={x}
+                        y={(y -= hL)}
+                        width={barW}
+                        height={Math.max(1.5, hL)}
+                        rx={2}
+                        fill={providerColor.local}
                         opacity={hovered === undefined || hovered === i ? 0.95 : 0.45}
                       />
                     )}

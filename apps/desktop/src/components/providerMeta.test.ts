@@ -13,11 +13,12 @@ describe('providerLabel', () => {
 });
 
 describe('providerColor.local', () => {
-  it('reuses an existing palette token that is not Claude or Gemini', () => {
+  it('reuses an existing palette token that no other provider uses', () => {
     const tokens = Object.values(color) as string[];
     expect(tokens).toContain(providerColor.local);
     expect(providerColor.local).not.toBe(providerColor.claude);
     expect(providerColor.local).not.toBe(providerColor.gemini);
+    expect(providerColor.local).not.toBe(providerColor.opencode);
   });
 });
 

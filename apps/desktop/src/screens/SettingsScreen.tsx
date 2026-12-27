@@ -341,7 +341,7 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
           <Select
             aria-label={t('settings.local.internalAria')}
             value={settings.internalModel ?? ''}
-            onChange={(e) => send({ c: 'settings.update', patch: { internalModel: e.target.value || undefined } })}
+            onChange={(e) => send({ c: 'settings.update', patch: { internalModel: e.target.value } })}
           >
             {options.map((o) => (
               <option key={o.value} value={o.value} className="bg-panel-solid">
