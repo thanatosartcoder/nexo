@@ -196,13 +196,19 @@ export class Workspace implements CoreTarget {
     }
 
     // Inactive repo: forward only global events so active UI repo state is never polluted.
-    if (e.t === 'quota.updated' || e.t === 'forecast.updated' || e.t === 'settings.updated') {
+    if (e.t === 'quota.updated' || e.t === 'forecast.updated' || e.t === 'settings.updated' || e.t === 'routing.preview') {
       this.emit(e);
     } else if (e.t === 'notice') {
       this.emit({ ...e, repo: name });
     } else if (e.t === 'workflow.finished') {
       this.emit(noticeEvent('info', msg('workspace.flowFinished', { repo: name, flow: e.slug })));
     }
+  }
+
+  /** A new snapshot carries no route preview, so the active repo's one follows it. */
+  private emitSnapshot(): void {
+    this.emit({ t: 'snapshot', snapshot: this.snapshot() });
+    this.emit({ t: 'routing.preview', preview: this.active().orchestrator.routing.routePreview() });
   }
 
   private emit(e: HubEvent): void {
@@ -367,7 +373,7 @@ export class Workspace implements CoreTarget {
       this.entries.get(this.activePath)?.orchestrator.stopPrWatch();
     }
     this.setActiveRow(resolved);
-    this.emit({ t: 'snapshot', snapshot: this.snapshot() });
+    this.emitSnapshot();
     if (!already) {
       this.emit(noticeEvent('info', msg('workspace.repoAdded', { repo: entry.name })));
     }
@@ -379,7 +385,7 @@ export class Workspace implements CoreTarget {
     if (resolved === this.activePath) return;
     this.entries.get(this.activePath)?.orchestrator.stopPrWatch();
     this.setActiveRow(resolved);
-    this.emit({ t: 'snapshot', snapshot: this.snapshot() });
+    this.emitSnapshot();
   }
 
   removeRepo(repoPath: string): void {
@@ -401,7 +407,7 @@ export class Workspace implements CoreTarget {
       const next = [...this.entries.keys()][0]!;
       this.setActiveRow(next);
     }
-    this.emit({ t: 'snapshot', snapshot: this.snapshot() });
+    this.emitSnapshot();
     this.emit(noticeEvent('info', msg('workspace.repoRemoved', { repo: entry.name })));
   }
 
@@ -409,7 +415,7 @@ export class Workspace implements CoreTarget {
     try {
       switch (cmd.c) {
         case 'hello':
-          this.emit({ t: 'snapshot', snapshot: this.snapshot() });
+          this.emitSnapshot();
           return;
         case 'workspace.addRepo':
           await this.addRepo(cmd.path);

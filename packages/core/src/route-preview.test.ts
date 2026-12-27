@@ -46,6 +46,29 @@ describe('route preview and table restore', () => {
     expect(orch.routing.settings().table).toEqual(t);
   });
 
+  it('sends the preview after refreshCatalog()', async () => {
+    const { orch, events } = await setup();
+    events.length = 0;
+    await orch.refreshCatalog();
+    expect(events.some((e) => e.t === 'routing.preview')).toBe(true);
+  });
+
+  it('sends the preview when a quota change alters the choice, and not for an identical update', async () => {
+    const { orch, events } = await setup();
+    const hint = (usedPct: number) => ({ type: 'quota_hint' as const, window: '5h' as const, usedPct, resetsAt: '2099-01-01T00:00:00Z', scope: 'account' as const });
+    const record = (usedPct: number) => (orch as unknown as { recordQuota(p: string, ev: ReturnType<typeof hint>): void }).recordQuota('claude', hint(usedPct));
+    const previews = () => events.filter((e) => e.t === 'routing.preview') as Extract<HubEvent, { t: 'routing.preview' }>[];
+    record(10);
+    events.length = 0;
+    record(10);
+    record(10);
+    expect(previews().length).toBe(0);
+    record(99);
+    expect(previews().length).toBe(1);
+    record(99);
+    expect(previews().length).toBe(1);
+  });
+
   it('rejects an invalid table without saving it', () => {
     const t = orch0().routing.settings().table;
     expect(() => orch0().routing.updateSettings({ table: { ...t, defaultChain: [] } })).toThrow(HubError);

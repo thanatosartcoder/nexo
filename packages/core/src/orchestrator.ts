@@ -1047,12 +1047,21 @@ export class Orchestrator {
   private emitSettings(): void {
     this.emit({ t: 'settings.updated', settings: this.routing.settings(), prices: this.repo.prices(), models: this.offeredModels() });
     this.emit({ t: 'forecast.updated', forecasts: this.routing.forecasts() });
-    this.emitRoutePreview();
+    this.emitRoutePreview(true);
   }
 
-  /** Small dedicated event: quota changes re-emit only this, not the whole settings. */
-  private emitRoutePreview(): void {
-    this.emit({ t: 'routing.preview', preview: this.routing.routePreview() });
+  private lastPreviewJson = '';
+
+  /**
+   * Small dedicated event: quota changes re-emit only this, not the whole settings. Quota paths dedupe against the
+   * last emission (a quota_hint that changes no choice sends nothing); settings and catalog changes force it.
+   */
+  private emitRoutePreview(force = false): void {
+    const preview = this.routing.routePreview();
+    const json = JSON.stringify(preview);
+    if (!force && json === this.lastPreviewJson) return;
+    this.lastPreviewJson = json;
+    this.emit({ t: 'routing.preview', preview });
   }
 
   /**

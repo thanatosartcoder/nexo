@@ -133,7 +133,7 @@ function PriorityChains({ table, models }: { table: AssignmentTable; models: Mod
                   </li>
                 );
               })}
-              <li>
+              <li className="w-48">
                 <select
                   aria-label={t('settings.routing.addStep')}
                   value=""
