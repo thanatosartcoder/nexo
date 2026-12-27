@@ -30,7 +30,7 @@ const PrsScreen = lazy(() => import('./screens/PrsScreen').then((m) => ({ defaul
 const AchievementsScreen = lazy(() => import('./screens/AchievementsScreen').then((m) => ({ default: m.AchievementsScreen })));
 const ContextScreen = lazy(() => import('./screens/ContextScreen').then((m) => ({ default: m.ContextScreen })));
 const QuotasScreen = lazy(() => import('./screens/QuotasScreen').then((m) => ({ default: m.QuotasScreen })));
-const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
+const SettingsScreen = lazy(() => import('./screens/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 
 class ScreenErrorBoundary extends Component<{ resetKey: string; onExit?: () => void; children: ReactNode }, { error?: Error }> {
   override state: { error?: Error } = {};

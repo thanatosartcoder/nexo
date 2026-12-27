@@ -13,6 +13,7 @@ import { uiText, type UiText } from './uiText';
 import { applyTheme, loadSavedTheme } from './theme';
 import { isThemeId } from '@hub/ui';
 import { machineFromEvent } from './machineVisual';
+import { readSettingsSection, writeSettingsSection, type SettingsSection } from '../screens/settings/sections';
 import type {
   MachineInfo,
   ArenaView,
@@ -268,6 +269,8 @@ interface HubState {
   send: (cmd: HubCommand) => void;
 
   setSection: (s: Section) => void;
+  settingsSection: SettingsSection;
+  openSettings: (section?: SettingsSection) => void;
   selectModule: (m?: string) => void;
   enterCity: (scope: string[]) => void;
   openTask: (id?: string) => void;
@@ -414,6 +417,7 @@ export const useHub = create<HubState>((set, get) => ({
   },
   player: { xp: 0, level: 1, streakDays: 0 },
   section: 'map',
+  settingsSection: readSettingsSection(),
   mapView: 'city',
   planHistory: [],
   planStyle: loadPlanStyle(),
@@ -461,6 +465,11 @@ export const useHub = create<HubState>((set, get) => ({
   send: () => {},
 
   setSection: (section) => set({ section }),
+  openSettings: (section) => {
+    const next = section ?? get().settingsSection;
+    writeSettingsSection(next);
+    set({ section: 'settings', settingsSection: next });
+  },
   selectModule: (selectedModule) => set({ selectedModule }),
   enterCity: (scope) => {
     set({ selectedModule: undefined });

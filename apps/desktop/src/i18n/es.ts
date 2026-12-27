@@ -31,6 +31,16 @@ export const es = {
   },
   settings: {
     title: 'Ajustes',
+    sections: {
+      general: 'General',
+      routing: 'Modelos y enrutado',
+      local: 'IA local',
+      providers: 'Proveedores',
+      code: 'Código y git',
+      workspaces: 'Workspaces',
+      integrations: 'Integraciones',
+      navAria: 'Secciones de ajustes',
+    },
     unavailable: 'Los ajustes están disponibles con el orquestador real (`pnpm core`).',
     language: {
       hint: 'Se aplica al momento en toda la app y en la bandeja.',

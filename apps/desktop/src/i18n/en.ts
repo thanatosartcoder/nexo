@@ -31,6 +31,16 @@ export const en: EnMessages = {
   },
   settings: {
     title: 'Settings',
+    sections: {
+      general: 'General',
+      routing: 'Models & routing',
+      local: 'Local AI',
+      providers: 'Providers',
+      code: 'Code & git',
+      workspaces: 'Workspaces',
+      integrations: 'Integrations',
+      navAria: 'Settings sections',
+    },
     unavailable: 'Settings are available with the real orchestrator (`pnpm core`).',
     language: {
       hint: 'Applies right away across the app and the tray.',

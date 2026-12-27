@@ -34,7 +34,7 @@ export function TasksScreen() {
   const filters = useFilters();
   const send = useHub((s) => s.send);
   const mode = useHub((s) => s.mode);
-  const setSection = useHub((s) => s.setSection);
+  const openSettings = useHub((s) => s.openSettings);
   const ticketImport = useHub((s) => s.ticketImport);
   const importTicket = useHub((s) => s.importTicket);
   const clearTicketImport = useHub((s) => s.clearTicketImport);
@@ -251,7 +251,7 @@ export function TasksScreen() {
                       type="button"
                       onClick={() => {
                         setCreating(false);
-                        setSection('settings');
+                        openSettings('integrations');
                       }}
                       className="shrink-0 font-medium text-cta underline"
                     >

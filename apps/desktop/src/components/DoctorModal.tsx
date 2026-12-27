@@ -80,6 +80,7 @@ export function DoctorModal() {
   const flows = useHub((s) => s.flows);
   const quickShortcut = useHub((s) => s.settings?.quickCaptureShortcut);
   const setSection = useHub((s) => s.setSection);
+  const openSettings = useHub((s) => s.openSettings);
 
   const [activeTab, setActiveTab] = useState<'doctor' | 'onboarding'>(tab);
   const [fixing, setFixing] = useState<string | undefined>();
@@ -355,7 +356,7 @@ export function DoctorModal() {
                     void invoke('quick_capture_open').catch(() => undefined);
                   } else {
                     closeDoctor();
-                    setSection('settings');
+                    openSettings('general');
                   }
                 }}
               />

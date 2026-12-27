@@ -184,7 +184,7 @@ function NewTaskInput() {
   const t = useT();
   const send = useHub((s) => s.send);
   const mode = useHub((s) => s.mode);
-  const setSection = useHub((s) => s.setSection);
+  const openSettings = useHub((s) => s.openSettings);
   const models = useHub((s) => s.models);
   const branches = useHub((s) => s.branches);
   const currentBranch = useHub((s) => s.currentBranch);
@@ -374,7 +374,7 @@ function NewTaskInput() {
                   type="button"
                   onClick={() => {
                     setExpanded(false);
-                    setSection('settings');
+                    openSettings('integrations');
                   }}
                   className="shrink-0 font-medium text-cta underline"
                 >
@@ -542,7 +542,7 @@ function RepoSwitcher() {
   const repoLanguages = useHub((s) => s.repoLanguages);
   const mode = useHub((s) => s.mode);
   const send = useHub((s) => s.send);
-  const setSection = useHub((s) => s.setSection);
+  const openSettings = useHub((s) => s.openSettings);
   const [open, setOpen] = useState(false);
   const [addingPath, setAddingPath] = useState(false);
   const [manualPath, setManualPath] = useState('');
@@ -661,7 +661,7 @@ function RepoSwitcher() {
                 type="button"
                 onClick={() => {
                   setOpen(false);
-                  setSection('settings');
+                  openSettings('workspaces');
                 }}
                 className="font-mono text-[10px] text-text-muted hover:text-text"
               >
@@ -827,7 +827,7 @@ function RepoSwitcher() {
                       type="button"
                       onClick={() => {
                         setOpen(false);
-                        setSection('settings');
+                        openSettings('workspaces');
                       }}
                       className="text-[11px] text-text-muted hover:text-text"
                     >
