@@ -35,6 +35,21 @@ describe('<Welcome>', () => {
     expect(out).not.toContain('Atrás');
   });
 
+  it('step 1 carries the opening: a knot drawn with pathLength 100 and the intro class', () => {
+    const out = renderToString(<Welcome />);
+    expect(out).toContain('pathLength="100"');
+    expect(out).toContain('nx-wl-intro');
+    expect(out).toContain('@keyframes nx-wl-draw');
+    // The greeting is in the DOM under the opening, so skipping only has to stop the animations.
+    expect(out).toContain('Hola, soy Lumi.');
+  });
+
+  it('the footer has the travelling spark, on the first segment at step 1', () => {
+    const out = renderToString(<Welcome />);
+    expect(out).toContain('nx-wl-spark');
+    expect(out).toContain('translateX(4px)');
+  });
+
   it('paints the active theme gradient and follows the theme in the store', () => {
     expect(renderToString(<Welcome />)).toContain('#3A2B20');
     setState({ theme: 'ocean' });

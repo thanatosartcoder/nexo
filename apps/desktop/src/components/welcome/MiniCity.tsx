@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useT } from '../../i18n';
 import { inTauri } from '../../state/core';
 import { useHub } from '../../state/store';
-import { COUNT_MS, cityBars, countAt, reducedMotion } from './sceneTiming';
+import { COUNT_MS, cityBars, countAt, reducedMotion, sceneLead } from './sceneTiming';
 
 /** Counters that climb to their targets on requestAnimationFrame for COUNT_MS, then stop (at once with reduced motion). */
 function useCountUp(targets: readonly number[]): number[] {
@@ -17,14 +17,21 @@ function useCountUp(targets: readonly number[]): number[] {
     }
     let raf = 0;
     let t0: number | undefined;
+    let wait: ReturnType<typeof setTimeout> | undefined;
     const tick = (now: number) => {
       t0 ??= now;
       const elapsed = now - t0;
       setVals(goal.map((n) => countAt(n, elapsed)));
       if (elapsed < COUNT_MS) raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    // One-shot wait for the progress spark to arrive, cleared on unmount.
+    wait = setTimeout(() => {
+      raf = requestAnimationFrame(tick);
+    }, sceneLead(false));
+    return () => {
+      if (wait) clearTimeout(wait);
+      cancelAnimationFrame(raf);
+    };
   }, [key, reduced]);
   return vals;
 }
@@ -44,6 +51,7 @@ export function MiniCity({ onPick }: { onPick?: () => void }) {
   const top = useMemo(() => (languages.length ? languages.reduce((m, x) => (x.pct > m.pct ? x : m)) : undefined), [languages]);
   const targets = useMemo(() => [buildings.length, Math.round(top?.pct ?? 0)], [buildings.length, top]);
   const [modules, pct] = useCountUp(targets);
+  const [reduced] = useState(reducedMotion);
   const canPick = inTauri() && mode === 'live';
 
   if (!repo) {
@@ -73,7 +81,7 @@ export function MiniCity({ onPick }: { onPick?: () => void }) {
             key={b.module}
             data-building={b.module}
             className="nx-wl-iso"
-            style={{ left: 17 + k * step, width: step - 8, height: Math.round(24 + b.h * (CITY_H - 24)), animationDelay: `${b.delay}ms` }}
+            style={{ left: 17 + k * step, width: step - 8, height: Math.round(24 + b.h * (CITY_H - 24)), animationDelay: `${b.delay + sceneLead(reduced)}ms` }}
           />
         ))}
       </div>

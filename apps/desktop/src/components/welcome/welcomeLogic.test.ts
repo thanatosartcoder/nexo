@@ -141,3 +141,18 @@ describe('shouldFly', () => {
     expect(shouldFly({ step: 5, cityVisible: false, mascotOn: false })).toBe(false);
   });
 });
+
+describe('createFinisher celebrate', () => {
+  const run = (o?: { fly?: boolean }, over: Record<string, unknown> = {}) => {
+    const celebrate = vi.fn();
+    const f = createFinisher({ storage: () => undefined, reducedMotion: () => false, fly: () => true, close: vi.fn(), celebrate, setTimeout: () => 1, clearTimeout: vi.fn(), ...over } as never);
+    f.finish(o);
+    return celebrate;
+  };
+  it('tells whether Lumi flew, once', () => {
+    expect(run()).toHaveBeenCalledWith(true);
+    expect(run({ fly: false })).toHaveBeenCalledWith(false);
+    expect(run(undefined, { reducedMotion: () => true })).toHaveBeenCalledWith(false);
+    expect(run(undefined, { fly: () => false })).toHaveBeenCalledWith(false);
+  });
+});
