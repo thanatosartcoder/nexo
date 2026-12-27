@@ -327,7 +327,7 @@ export function City({
     celebrations.length > 0 ||
     (!lowGpu && (equipped.has('drone') || equipped.has('watchtower') || rank === 'ciudad' || rank === 'metropolis'));
   // First visit: buildings rise smallest first. Off with low GPU or reduced motion (they just appear).
-  const exploringAt = useHub((s) => s.exploring?.startedAt);
+  const exploringAt = useHub((s) => (s.exploring && s.exploring.repo === s.repoPath ? s.exploring.startedAt : undefined));
   const revealDelays = useMemo(() => {
     if (exploringAt === undefined || lowGpu || prefersReducedMotion()) return undefined;
     const order = [...buildings].sort((a, b) => buildingSize(a) - buildingSize(b));

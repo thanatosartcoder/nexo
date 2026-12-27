@@ -505,7 +505,7 @@ export const useHub = create<HubState>((set, get) => ({
   toasts: [],
   send: () => {},
 
-  setSection: (section) => set(get().exploring ? { section, exploring: undefined } : { section }),
+  setSection: (section) => set(get().exploring && section !== 'map' ? { section, exploring: undefined } : { section }),
   dismissStarter: () => set({ starterFor: undefined }),
   openSettings: (section) => {
     const next = section ?? get().settingsSection;
@@ -735,17 +735,27 @@ export const useHub = create<HubState>((set, get) => ({
         });
         if (s.mode === 'live' && s.repoPath) {
           const repo = s.repoPath;
-          const pending = get().pendingExplore;
+          const norm = (p: string | undefined) => p?.replace(/[\\/]+$/, '');
+          const pending = norm(get().pendingExplore);
           // First run: every repo already on disk counts as seen, except the one the welcome just added.
-          seedSeenRepos((s.repos ?? []).map((r) => r.path).filter((p) => p !== pending));
-          if (pending === repo) set({ pendingExplore: undefined });
+          seedSeenRepos((s.repos ?? []).map((r) => r.path).filter((p) => norm(p) !== pending));
+          // Consumed by the first live snapshot after the welcome's add, matching or not, so a failed add never leaves it stuck.
+          if (pending !== undefined) set({ pendingExplore: undefined });
+          // Exploration belongs to one repo: moving to another one stops it.
+          if (switchedRepo && get().exploring && get().exploring?.repo !== repo) {
+            clearTimeout(exploreTimer);
+            set({ exploring: undefined });
+          }
           if (!readSeenRepos()?.includes(repo) && s.buildings.length > 0) {
             markRepoSeen(repo);
             // The snapshot carries the setting: the pre-switch `mascotOn` still reflects the previous state.
             if (s.settings?.mascot !== false) {
-              clearTimeout(exploreTimer);
-              set({ exploring: { repo, startedAt: Date.now() } });
-              exploreTimer = setTimeout(() => set({ exploring: undefined }), REVEAL_MS + 800);
+              // The reveal only runs while the city is on screen; the bubbles and the card show anyway.
+              if (get().section === 'map') {
+                clearTimeout(exploreTimer);
+                set({ exploring: { repo, startedAt: Date.now() } });
+                exploreTimer = setTimeout(() => set({ exploring: undefined }), REVEAL_MS + 800);
+              }
               const texts = exploreBubbles({ projectName: s.projectName, buildings: s.buildings, repoLanguages: s.repoLanguages, detectedTestCommand: s.detectedTestCommand });
               let q = get().lumiBubbles;
               texts.forEach((text, i) => {

@@ -1,7 +1,8 @@
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
+import { starterActions } from './starterActions';
 
-const focusNewTask = () => setTimeout(() => document.getElementById('new-task')?.focus(), 20);
+const focusNewTask = (): void => void setTimeout(() => document.getElementById('new-task')?.focus(), 20);
 
 /** First-visit suggestions: three existing actions, one click each. Lazy: it only shows once per repo. */
 export default function StarterCard() {
@@ -20,21 +21,18 @@ export default function StarterCard() {
   // Sits beside Lumi's corner, one Lumi-height further in.
   const place = { position: 'fixed', zIndex: 45, [bottom ? 'bottom' : 'top']: 96, [right ? 'right' : 'left']: 20, width: 320 } as const;
 
-  const run = (go: () => void) => () => {
-    dismiss();
-    go();
-  };
+  const act = starterActions({
+    send,
+    focusNewTask,
+    dismiss,
+    isGenerating: () => useHub.getState().generating,
+    setGenerating: (generating) => useHub.setState({ generating }),
+    setSection,
+  });
   const actions = [
-    { key: 'task', go: () => focusNewTask() },
-    {
-      key: 'flow',
-      go: () => {
-        useHub.setState({ generating: true });
-        send({ c: 'flow.generateFromRepo' });
-        setSection('workflows');
-      },
-    },
-    { key: 'ticket', go: () => focusNewTask() },
+    { key: 'task', go: act.firstTask },
+    { key: 'flow', go: act.flow },
+    { key: 'ticket', go: act.ticket },
   ] as const;
   const labels = {
     task: [t('starter.task'), t('starter.taskHint')],
@@ -51,7 +49,7 @@ export default function StarterCard() {
         </button>
       </div>
       {actions.map((a) => (
-        <button key={a.key} type="button" onClick={run(a.go)} className="flex w-full flex-col items-start gap-0.5 rounded-[var(--radius-card)] p-2 text-left hover:bg-glass-hover">
+        <button key={a.key} type="button" onClick={a.go} className="flex w-full flex-col items-start gap-0.5 rounded-[var(--radius-card)] p-2 text-left hover:bg-glass-hover">
           <span className="text-[13px] text-text">{labels[a.key][0]}</span>
           <span className="text-[11px] text-text-2">{labels[a.key][1]}</span>
         </button>

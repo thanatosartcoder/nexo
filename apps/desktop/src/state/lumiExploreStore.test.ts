@@ -34,7 +34,7 @@ describe('Lumi first-visit exploration', () => {
     vi.useFakeTimers();
     store = mem();
     vi.stubGlobal('localStorage', store);
-    useHub.setState({ lumiBubbles: { queue: [] }, exploring: undefined, starterFor: undefined, pendingExplore: undefined, welcomeOpen: false, repoPath: undefined, tasks: [] });
+    useHub.setState({ lumiBubbles: { queue: [] }, exploring: undefined, starterFor: undefined, pendingExplore: undefined, welcomeOpen: false, section: 'map', repoPath: undefined, tasks: [] });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -103,5 +103,37 @@ describe('Lumi first-visit exploration', () => {
     useHub.getState().apply(snap('/new', { buildings: [] }));
     expect(useHub.getState().exploring).toBeUndefined();
     expect(useHub.getState().starterFor).toBeUndefined();
+  });
+  it('stops exploring when the repo changes, and keeps it for the explored repo', () => {
+    seed(['/seen']);
+    useHub.getState().apply(snap('/new'));
+    expect(useHub.getState().exploring?.repo).toBe('/new');
+    useHub.getState().apply(snap('/seen'));
+    expect(useHub.getState().exploring).toBeUndefined();
+  });
+  it('setSection keeps exploring on the map and clears it elsewhere', () => {
+    useHub.setState({ exploring: { repo: '/r', startedAt: 1 } });
+    useHub.getState().setSection('map');
+    expect(useHub.getState().exploring).toBeDefined();
+    useHub.getState().setSection('tasks');
+    expect(useHub.getState().exploring).toBeUndefined();
+  });
+  it('does not reveal off the map, but still narrates and offers the card', () => {
+    seed([]);
+    useHub.setState({ section: 'tasks' });
+    useHub.getState().apply(snap('/new'));
+    expect(useHub.getState().exploring).toBeUndefined();
+    expect(useHub.getState().lumiBubbles.queue.length).toBeGreaterThan(0);
+    expect(useHub.getState().starterFor).toBe('/new');
+  });
+  it('consumes pendingExplore on the first snapshot even when it never matches; trailing slash matches', () => {
+    seed(['/x']);
+    useHub.setState({ pendingExplore: '/other-missing' });
+    useHub.getState().apply(snap('/x'));
+    expect(useHub.getState().pendingExplore).toBeUndefined();
+    seed([]);
+    useHub.setState({ pendingExplore: '/slash/' });
+    useHub.getState().apply(snap('/slash'));
+    expect(useHub.getState().exploring?.repo).toBe('/slash');
   });
 });
