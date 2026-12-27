@@ -547,7 +547,6 @@ export class CoreRepo {
   }
 }
 
-/** tasks.rule_slugs: JSON array, or NULL when empty (Plan 5, Fase 16). */
 /** Defensive read of the `route_steps` column: bad JSON or a non-array gives undefined; elements without a string `model` are dropped. */
 export function parseRouteSteps(raw: string | null | undefined): RouteStep[] | undefined {
   if (!raw) return undefined;
@@ -561,6 +560,7 @@ export function parseRouteSteps(raw: string | null | undefined): RouteStep[] | u
   }
 }
 
+/** tasks.rule_slugs: JSON array, or NULL when empty (Plan 5, Fase 16). */
 function ruleSlugsJson(slugs: string[] | null | undefined): string | null {
   const clean = [...new Set((slugs ?? []).map((s) => s.trim()).filter(Boolean))];
   return clean.length ? JSON.stringify(clean) : null;

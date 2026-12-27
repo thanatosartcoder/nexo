@@ -184,6 +184,19 @@ describe('Orchestrator (Fase 19) · route steps and chain switching', () => {
     expect(parseRouteSteps('[{"model":"a"},{"nope":1},3,{"model":"b","skipped":{"code":"router.skip.weekly","message":"m"}}]')?.map((x) => x.model)).toEqual(['a', 'b']);
   });
 
+  it('switches to the step after the current one, not the first available step', async () => {
+    const { orch, events } = await setup({ claude: fakeAdapter('claude', CLAUDE, HANG) });
+    withChain(orch);
+    const t = orch.createTask('Actualizar el README', undefined, 'claude-haiku-5-5');
+    await orch.startRun(t.id);
+    await orch.handle({ c: 'dev.simulateQuota', provider: 'claude', pct: 96 });
+    // Without `after`, the router would pick gemini-4-hydrogen (step 1).
+    expect(events.find((e) => e.t === 'switch.proposed')).toMatchObject({ taskId: t.id, from: { model: 'claude-haiku-5-5' }, to: { model: 'gemini-4-neon' } });
+    await orch.handle({ c: 'switch.cancel', taskId: t.id });
+    await orch.handle({ c: 'run.cancel', runId: orch.snapshot().runs[0]!.id });
+    orch.close();
+  });
+
   it('route({ after }) returns the steps after that model, or the whole chain if it is not in it', async () => {
     const { orch } = await setup();
     withChain(orch);
