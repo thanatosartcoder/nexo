@@ -12,7 +12,7 @@ export interface StepState {
   projection?: Projection;
   /** Local server is down. */
   offline?: boolean;
-  /** Provider adapter missing. */
+  /** The provider's adapter exists but is not installed (or signed out); `model` may be undefined. */
   notInstalled?: boolean;
 }
 
@@ -27,9 +27,22 @@ export interface PickInput {
   switchAtPct: number;
 }
 
+/**
+ * Provider a model id belongs to, from its shape alone (for ids missing from the catalog):
+ * `local/…` is local, `claude…` Claude, `gemini…` Gemini, any other `vendor/model` OpenCode.
+ */
+export function providerOf(id: string): Provider | undefined {
+  if (id.startsWith('local/')) return 'local';
+  if (id.startsWith('claude')) return 'claude';
+  if (id.startsWith('gemini')) return 'gemini';
+  if (id.includes('/')) return 'opencode';
+  return undefined;
+}
+
 function skipFor(s: StepState | undefined, input: PickInput): Msg | undefined {
+  // A step can be not installed without a catalog entry: a missing CLI lists no models.
+  if (s?.notInstalled) return msg('router.skip.notInstalled');
   if (!s?.model) return msg('router.skip.unknownModel');
-  if (s.notInstalled) return msg('router.skip.notInstalled');
   if (s.offline) return msg('router.skip.offline');
   if (input.exclude?.includes(s.model.provider)) return msg('router.skip.excluded');
   if ((s.used5h ?? 0) >= input.switchAtPct) return msg('router.skip.session', { pct: Math.round(s.used5h!) });

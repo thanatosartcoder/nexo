@@ -195,8 +195,9 @@ export class Workspace implements CoreTarget {
       return;
     }
 
-    // Inactive repo: forward only global events so active UI repo state is never polluted.
-    if (e.t === 'quota.updated' || e.t === 'forecast.updated' || e.t === 'settings.updated' || e.t === 'routing.preview') {
+    // Inactive repo: forward only global events so active UI repo state is never polluted. The route preview is
+    // left out: it belongs to the active repo, which re-emits it after settings, quota and catalog changes.
+    if (e.t === 'quota.updated' || e.t === 'forecast.updated' || e.t === 'settings.updated') {
       this.emit(e);
     } else if (e.t === 'notice') {
       this.emit({ ...e, repo: name });
@@ -444,6 +445,12 @@ export class Workspace implements CoreTarget {
           await this.active().orchestrator.handle(cmd);
           return;
         }
+        case 'settings.update':
+        case 'models.refresh':
+          await this.active().orchestrator.handle(cmd);
+          // The adapters are shared: when the active repo reloads its catalog, the others must follow.
+          if (cmd.c === 'models.refresh' || cmd.patch.local !== undefined) await this.reloadInactiveCatalogs();
+          return;
         case 'report.get': {
           const active = this.active();
           const sources = [...this.entries.values()].map((e) => ({ name: e.name, db: e.db }));
@@ -464,6 +471,14 @@ export class Workspace implements CoreTarget {
       }
     } catch (err) {
       this.emit(errorEvent(err));
+    }
+  }
+
+  /** Reloads the catalog of every open repo but the active one, silently (only the active repo talks to the UI). */
+  private async reloadInactiveCatalogs(): Promise<void> {
+    for (const [p, entry] of this.entries) {
+      if (p === this.activePath) continue;
+      await entry.orchestrator.reloadCatalog().catch((err) => console.warn(`[workspace] catalog of ${entry.name}: ${err instanceof Error ? err.message : String(err)}`));
     }
   }
 

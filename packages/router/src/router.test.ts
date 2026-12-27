@@ -10,6 +10,7 @@ import {
   parseClassification,
   project,
   pick,
+  providerOf,
   shortReason,
   type StepState,
 } from './index';
@@ -147,6 +148,7 @@ describe('pick', () => {
     ['unknownModel', {}],
     ['offline', { model: ref('local/qwen'), offline: true }],
     ['notInstalled', { model: ref('gemini-4-hydrogen'), notInstalled: true }],
+    ['notInstalled', { notInstalled: true }],
     ['noRoom', { model: ref('gemini-4-hydrogen'), projection: { ratePerHour: 0, taskFits: false } }],
   ] as const)('skips %s', (reason, st) => {
     const r = pick({ chain: ['x'], switchAtPct: 95, states: states({ x: st as StepState }) });
@@ -160,6 +162,21 @@ describe('pick', () => {
   });
   it('returns no model when every step is unavailable', () => {
     expect(pick({ chain, switchAtPct: 95, states: states({}) }).chosen).toBeUndefined();
+  });
+  it('never honours a manual step that is not installed', () => {
+    const st = states({ 'claude-opus-5-5': { notInstalled: true }, 'gemini-4-hydrogen': { model: ref('gemini-4-hydrogen') } });
+    const r = pick({ chain: ['gemini-4-hydrogen'], switchAtPct: 95, states: st, manual: 'claude-opus-5-5' });
+    expect(r.chosen?.model).toBe('gemini-4-hydrogen');
+  });
+});
+
+describe('providerOf', () => {
+  it('infers the provider from the id shape', () => {
+    expect(providerOf('local/llama3.2')).toBe('local');
+    expect(providerOf('claude-opus-5-5')).toBe('claude');
+    expect(providerOf('gemini-4-neon')).toBe('gemini');
+    expect(providerOf('openrouter/qwen3')).toBe('opencode');
+    expect(providerOf('mystery')).toBeUndefined();
   });
 });
 

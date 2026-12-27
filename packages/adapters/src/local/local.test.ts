@@ -160,9 +160,32 @@ describe('LocalAdapter', () => {
   });
   it('reports the fresh list through onModels', async () => {
     const seen: unknown[] = [];
-    const a = new LocalAdapter({ settings: () => ({ baseUrl: base }), onModels: (m) => seen.push(m) });
+    const a = new LocalAdapter({ settings: () => ({ baseUrl: base }), onModels: (m, url) => seen.push([m, url]) });
     await a.listModels();
-    expect(seen).toEqual([[{ id: 'qwen2.5-coder:14b', label: 'qwen2.5-coder:14b · Local' }, { id: 'llama3.2', label: 'llama3.2 · Local' }]]);
+    expect(seen).toEqual([[[{ id: 'qwen2.5-coder:14b', label: 'qwen2.5-coder:14b · Local' }, { id: 'llama3.2', label: 'llama3.2 · Local' }], base]]);
+  });
+  it('a ping for the old baseUrl that lands after a change does not mark the new one healthy', async () => {
+    let url = base;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    // The old server answers only after the URL has changed; the new one never answers.
+    const f = (async (u: string, init?: RequestInit) => {
+      if (u.startsWith(base)) {
+        await gate;
+        return fetch(u, init);
+      }
+      throw new Error('fetch failed');
+    }) as unknown as typeof fetch;
+    const a = new LocalAdapter({ settings: () => ({ baseUrl: url }), fetch: f });
+    const old = a.isInstalled();
+    url = 'http://127.0.0.1:9/v1';
+    expect(a.online()).toBe(false);
+    release();
+    await old;
+    expect(a.online()).toBe(false);
+    // The new URL's own check still runs and is not blocked by the old one.
+    await a.isInstalled();
+    expect(a.online()).toBe(false);
   });
   it('drops the health cache when the baseUrl changes', async () => {
     let url = base;

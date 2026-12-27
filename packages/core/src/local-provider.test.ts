@@ -131,6 +131,22 @@ describe('local api key redaction', () => {
     await orch.handle({ c: 'local.test', baseUrl: base });
     expect(auths).toContain('Bearer sk-secret');
   });
+
+  it('local.test against a different server never sends the stored key', async () => {
+    const { orch } = await setup();
+    // Same server written with a trailing slash: the stored key is reused.
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: `${base}/`, apiKey: 'sk-secret' } } });
+    auths = [];
+    await orch.handle({ c: 'local.test', baseUrl: base });
+    expect(auths).toContain('Bearer sk-secret');
+    // The key belongs to another server: the test server gets no key at all.
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: 'http://127.0.0.1:9/v1' } } });
+    expect(orch.routing.settings().local?.apiKey).toBe('sk-secret');
+    auths = [];
+    await orch.handle({ c: 'local.test', baseUrl: base });
+    expect(auths.length).toBeGreaterThan(0);
+    expect(auths.every((h) => h === undefined)).toBe(true);
+  });
 });
 
 describe('local provider in the core', () => {
@@ -192,6 +208,21 @@ describe('local provider in the core', () => {
     const r = orch.routing.route(3);
     expect(r.chosen?.model).toBe('claude-sonnet-5-5');
     expect(r.steps[0]).toMatchObject({ model: 'local/llama3.2', skipped: { code: 'router.skip.offline' } });
+  });
+
+  it("internalModel: '' switches internal work back to the cloud order", async () => {
+    const { orch } = await setup();
+    orch.routing.updateSettings({ local: { baseUrl: base } });
+    await orch.refreshCatalog();
+    await orch.handle({ c: 'settings.update', patch: { internalModel: 'local/llama3.2' } });
+    expect((await orch.routing.classify('Actualizar el README', undefined, [])).model?.provider).toBe('local');
+    // What the UI sends for "cloud model" (JSON would drop `undefined`).
+    await orch.handle({ c: 'settings.update', patch: { internalModel: '' } });
+    expect(orch.routing.settings()).not.toHaveProperty('internalModel');
+    chatModels = [];
+    const r = await orch.routing.classify('Actualizar el README', undefined, []);
+    expect(r.model?.model).toBe('claude-haiku-5-5');
+    expect(chatModels).toEqual([]);
   });
 
   it('a failing cloud internalModel does not raise the local fallback notice', async () => {

@@ -11,6 +11,7 @@ import {
   parseClassification,
   pick,
   project,
+  providerOf,
   rowKey,
   validateTable,
   type Classification,
@@ -36,7 +37,10 @@ const CLASSIFIERS = ['claude-haiku-5-5', 'gemini-4-hydrogen'];
 export interface RoutingDeps {
   repo: CoreRepo;
   catalog: () => Map<string, ModelRef>;
+  /** Installed adapter of a provider (undefined when it is missing or not installed). */
   adapterFor: (provider: Provider) => ProviderAdapter | undefined;
+  /** Whether an adapter for the provider is configured at all, installed or not. */
+  hasAdapter?: (provider: Provider) => boolean;
   repoPath: string;
   now?: () => number;
   /** Whether the local model server answers (wired in Fase 19 task 5); undefined counts as offline. */
@@ -68,6 +72,11 @@ export class Routing {
       }
     }
     base = { ...base, table: normalizeTable(base.table) };
+    // An empty internal model means "use the cloud order"; it is never kept as a value.
+    if (base.internalModel === '') {
+      const { internalModel: _unset, ...rest } = base;
+      base = rest;
+    }
     // Repo-specific testCommand overrides any global value (ADR-0022).
     if (localTestCmd !== undefined) {
       return { ...base, testCommand: localTestCmd || undefined };
@@ -102,7 +111,9 @@ export class Routing {
       const { apiKey: _clear, ...noKey } = globalPatch.local;
       globalPatch.local = noKey;
     }
-    const nextGlobal = { ...globalCurrent, ...globalPatch };
+    const nextGlobal: Partial<HubSettings> = { ...globalCurrent, ...globalPatch };
+    // `internalModel: ''` unsets it (JSON drops `undefined`, so the UI cannot send that).
+    if (globalPatch.internalModel === '') delete nextGlobal.internalModel;
     this.d.repo.setSetting('router', JSON.stringify(nextGlobal));
     if (globalPatch.table?.defaultChain[0]) this.d.repo.setSetting('default_model', globalPatch.table.defaultChain[0]);
     return this.settings();
@@ -228,12 +239,6 @@ export class Routing {
     return projections.find((p) => !p.taskFits) ?? projections.sort((a, b) => (b.minutesBeforeReset ?? 0) - (a.minutesBeforeReset ?? 0))[0];
   }
 
-  private price(model: string, tokens: number): number | undefined {
-    const p = this.d.repo.prices().find((x) => x.model === model);
-    // Rough split for an agent run: 80 % input, 20 % output.
-    return p ? (tokens * 0.8 * p.inputPerMtok + tokens * 0.2 * p.outputPerMtok) / 1e6 : undefined;
-  }
-
   /** Fase 19: strict priority over the level's chain (or the default chain). `after` keeps only the steps past that id. */
   route(
     level: number | undefined,
@@ -252,7 +257,11 @@ export class Routing {
 
   private stepState(id: string, estimatedTokens?: number): StepState {
     const model = this.d.catalog().get(id);
-    if (!model) return {};
+    if (!model) {
+      // Only installed adapters fill the catalog, so a missing CLI shows up here: infer the provider from the id.
+      const p = providerOf(id);
+      return p && !this.d.adapterFor(p) && this.d.hasAdapter?.(p) ? { notInstalled: true } : {};
+    }
     if (!this.d.adapterFor(model.provider)) return { model, notInstalled: true };
     if (model.provider === 'local') return { model, offline: !this.d.localOnline?.() };
     return {

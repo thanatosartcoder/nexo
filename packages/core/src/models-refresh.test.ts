@@ -31,4 +31,38 @@ describe('models.refresh', () => {
     expect(cleared).toBe(1);
     expect(listed).toBe(before + 1);
   });
+
+  it('an older reload that finishes late never overwrites a newer catalog', async () => {
+    const env = { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl') };
+    let release: () => void = () => undefined;
+    let calls = 0;
+    const slowFirst = {
+      ...fakeAdapter('gemini', [], env),
+      listModels: async () => {
+        const n = ++calls;
+        // Call 1 is init(); call 2 is the slow, older reload; call 3 the newer one.
+        if (n === 2) await new Promise<void>((r) => (release = r));
+        return n === 2 ? [{ id: 'gemini-old', label: 'Old', provider: 'gemini' as const }] : [{ id: 'gemini-new', label: 'New', provider: 'gemini' as const }];
+      },
+    };
+    const orch = new Orchestrator({
+      watchCity: false,
+      repoPath: gitRepo(),
+      db: openDb(':memory:'),
+      dbPath: ':memory:',
+      contextHubEntry: '/dev/null/context-hub.mjs',
+      embedder: new HashEmbedder(),
+      quotaPollMs: 0,
+      adapters: [slowFirst],
+    });
+    await orch.init();
+    const older = orch.reloadCatalog();
+    while (calls < 2) await new Promise((r) => setTimeout(r, 5));
+    await orch.reloadCatalog();
+    release();
+    await older;
+    expect(orch.modelRef('gemini-new').label).toBe('New');
+    expect(orch.modelRef('gemini-old').label).toBe('gemini-old');
+  });
 });
+

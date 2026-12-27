@@ -33,8 +33,11 @@ export class LocalAdapter implements ProviderAdapter {
       opencodeBin?: string;
       env?: NodeJS.ProcessEnv;
       now?: () => number;
-      /** Called with the fresh model list whenever the server answers (core caches it in the settings). */
-      onModels?: (models: { id: string; label: string }[]) => void;
+      /**
+       * Called with the fresh model list whenever the server answers (core caches it in the settings).
+       * `baseUrl` is the server the list came from, so a list that lands after a URL change can be dropped.
+       */
+      onModels?: (models: { id: string; label: string }[], baseUrl: string) => void;
     },
   ) {}
 
@@ -65,13 +68,16 @@ export class LocalAdapter implements ProviderAdapter {
       this.lastAt = this.now();
       return Promise.resolve(false);
     }
-    this.pending ??= c.ping().then((r) => {
+    // A ping for a URL that is no longer current must not touch the new URL's health cache.
+    const url = this.cacheUrl;
+    const pending = (this.pending ??= c.ping().then((r) => {
+      if (url !== this.cacheUrl) return r.ok;
       this.lastOk = r.ok;
       this.lastAt = this.now();
-      this.pending = undefined;
+      if (this.pending === pending) this.pending = undefined;
       return r.ok;
-    });
-    return this.pending;
+    }));
+    return pending;
   }
 
   /** Last health result; a stale one (>30 s) triggers an async refresh while the old value is returned. */
@@ -95,10 +101,11 @@ export class LocalAdapter implements ProviderAdapter {
   async listModels(): Promise<ModelInfo[]> {
     const c = this.client();
     if (!c) return [];
+    const url = this.cacheUrl!;
     const info = (id: string): ModelInfo => ({ id: `local/${id}`, label: `${id} · Local`, provider: 'local' });
     try {
       const ids = (await c.listModels()).map((m) => m.id);
-      this.o.onModels?.(ids.map((id) => ({ id, label: `${id} · Local` })));
+      this.o.onModels?.(ids.map((id) => ({ id, label: `${id} · Local` })), url);
       return ids.map(info);
     } catch {
       return (this.o.settings()?.models ?? []).map((m) => info(m.id));

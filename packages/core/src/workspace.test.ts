@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { now, openDb, openGlobalDb } from '@hub/db';
-import type { HubEvent, WeeklyReport } from '@hub/shared';
+import type { HubEvent, ModelInfo, ProviderAdapter, WeeklyReport } from '@hub/shared';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 import { Workspace } from './workspace';
 
@@ -198,5 +198,86 @@ describe('Workspace multi-repo (Fase 9.4, ADR-0022)', () => {
       ws.close();
       globalDb.close();
     }
+  });
+
+  describe('catalog of inactive repos (Fase 19)', () => {
+    async function twoRepos() {
+      const repoA = gitRepo();
+      const repoB = gitRepo();
+      const globalDb = openGlobalDb(':memory:');
+      const state: { local: ModelInfo[]; gemini: ModelInfo[] } = { local: [], gemini: [{ id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'gemini' }] };
+      const [claude, gemini] = adapters();
+      // Stub local server: its model list is whatever the test says, as long as a baseUrl is set.
+      const local: ProviderAdapter = {
+        id: 'local',
+        provider: 'local',
+        isInstalled: async () => true,
+        isAuthenticated: async () => true,
+        listModels: async () => state.local,
+        run: () => {
+          throw new Error('not used');
+        },
+        cancel: async () => undefined,
+      };
+      const ws = new Workspace({
+        initialRepo: repoA,
+        globalDb,
+        contextHubEntry: '/dev/null/context-hub.mjs',
+        embedder: new HashEmbedder(),
+        adapters: [claude!, { ...gemini!, listModels: async () => state.gemini }, local],
+        watchCity: false,
+        quotaPollMs: 0,
+        prPollMs: 0,
+        commitPollMs: 0,
+      });
+      const events: HubEvent[] = [];
+      ws.subscribe((e) => events.push(e));
+      await ws.init();
+      await ws.handle({ c: 'workspace.addRepo', path: repoB });
+      await ws.handle({ c: 'workspace.switchRepo', path: repoA });
+      return { ws, repoA, repoB, globalDb, state, events };
+    }
+
+    it('a local settings change reloads the catalog of the inactive repo too', async () => {
+      const { ws, repoB, globalDb, state } = await twoRepos();
+      try {
+        state.local = [{ id: 'local/llama3.2', label: 'llama3.2 · Local', provider: 'local' }];
+        await ws.handle({ c: 'settings.update', patch: { local: { baseUrl: 'http://127.0.0.1:11434/v1' } } });
+        expect(ws.orchestratorFor(repoB)!.modelRef('local/llama3.2').label).toBe('llama3.2 · Local');
+        await ws.handle({ c: 'workspace.switchRepo', path: repoB });
+        expect(ws.snapshot().models.map((m) => m.model)).toContain('local/llama3.2');
+      } finally {
+        ws.close();
+        globalDb.close();
+      }
+    });
+
+    it('models.refresh reloads the catalog of the inactive repo too, without emitting for it', async () => {
+      const { ws, repoB, globalDb, state, events } = await twoRepos();
+      try {
+        state.gemini = [...state.gemini, { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', provider: 'gemini' }];
+        events.length = 0;
+        await ws.handle({ c: 'models.refresh' });
+        expect(ws.orchestratorFor(repoB)!.modelRef('gemini-4-carbon').label).toBe('Gemini 4 Carbon');
+        // Only the active repo announces the new settings.
+        expect(events.filter((e) => e.t === 'settings.updated')).toHaveLength(1);
+      } finally {
+        ws.close();
+        globalDb.close();
+      }
+    });
+
+    it('does not forward the route preview of an inactive repo', async () => {
+      const { ws, repoB, globalDb, events } = await twoRepos();
+      try {
+        events.length = 0;
+        await ws.orchestratorFor(repoB)!.refreshCatalog();
+        expect(events.some((e) => e.t === 'settings.updated')).toBe(true);
+        expect(events.some((e) => e.t === 'routing.preview')).toBe(false);
+      } finally {
+        ws.close();
+        globalDb.close();
+      }
+    });
   });
 });

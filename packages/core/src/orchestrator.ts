@@ -170,9 +170,9 @@ interface ActiveRun {
  */
 export class Orchestrator {
   private readonly repo: CoreRepo;
-  /** Reads RAM, chip and disk for `local.test`; tests inject a fixed machine. */
   /** Timeout of the `local.test` schema probe; above SLOW_FIRST_TOKEN_MS so a slow model is diagnosable. */
   localProbeTimeoutMs = 90_000;
+  /** Reads RAM, chip and disk for `local.test`; tests inject a fixed machine. */
   machineReader: typeof readMachine = readMachine;
   readonly store: ContextStore;
   private readonly memory: Memory;
@@ -254,6 +254,7 @@ export class Orchestrator {
       repo: this.repo,
       catalog: () => this.catalog,
       adapterFor: (p) => this.cfg.adapters.find((a) => a.provider === p && this.installed.has(a)),
+      hasAdapter: (p) => this.cfg.adapters.some((a) => a.provider === p),
       repoPath: cfg.repoPath,
       localOnline: () => (this.cfg.adapters.find((a) => a.provider === 'local') as LocalAdapter | undefined)?.online() ?? false,
       notify: (m) => this.emit(noticeEvent('info', m)),
@@ -367,7 +368,19 @@ export class Orchestrator {
     this.emitSettings();
   }
 
+  /**
+   * Same reload without emitting anything. The Workspace uses it for inactive repos: the adapters are
+   * shared, so their catalog must follow the active repo's, but only the active repo talks to the UI.
+   */
+  async reloadCatalog(): Promise<void> {
+    await this.loadCatalog();
+  }
+
+  /** Bumped by every load; a load that finishes after a newer one started keeps its result to itself. */
+  private catalogGen = 0;
+
   private async loadCatalog(): Promise<void> {
+    const gen = ++this.catalogGen;
     const installed = new Set<ProviderAdapter>();
     const catalog = new Map<string, ModelRef>();
     for (const a of this.cfg.adapters) {
@@ -375,6 +388,7 @@ export class Orchestrator {
       installed.add(a);
       for (const m of await a.listModels()) catalog.set(m.id, { provider: m.provider, model: m.id, label: m.label });
     }
+    if (gen !== this.catalogGen) return;
     // Swapped at the end so readers never see a half-filled catalog.
     this.installed.clear();
     for (const a of installed) this.installed.add(a);
@@ -644,8 +658,7 @@ export class Orchestrator {
           await this.refreshCatalog();
           break;
         case 'local.test':
-          // No key (or the mask) from the UI means "use the stored one".
-          await this.testLocal(cmd.baseUrl, cmd.apiKey && cmd.apiKey !== LOCAL_API_KEY_MASK ? cmd.apiKey : this.routing.settings().local?.apiKey);
+          await this.testLocal(cmd.baseUrl, this.localTestKey(cmd.baseUrl, cmd.apiKey));
           break;
         case 'price.update':
           this.repo.setPrice(cmd.price);
@@ -999,6 +1012,16 @@ export class Orchestrator {
   }
 
   /** Probes a server without saving anything; the api key comes from the command and is never logged. */
+  /**
+   * Key for `local.test`. No key (or the mask) from the UI means "use the stored one", but only for the
+   * stored server: the saved key is never sent to a different host.
+   */
+  private localTestKey(baseUrl: string, sent?: string): string | undefined {
+    if (sent && sent !== LOCAL_API_KEY_MASK) return sent;
+    const stored = this.routing.settings().local;
+    return stored?.baseUrl && sameUrl(stored.baseUrl, baseUrl) ? stored.apiKey : undefined;
+  }
+
   private async testLocal(baseUrl: string, apiKey?: string): Promise<void> {
     const client = new LocalClient({ baseUrl, apiKey });
     const t0 = Date.now();
@@ -2764,4 +2787,17 @@ export class Orchestrator {
       await Promise.all([...[...this.active.values()].map((a) => a.finished), ...this.background]);
     }
   }
+}
+
+/** Compares server URLs ignoring case in the scheme/host, surrounding spaces and trailing slashes. */
+function sameUrl(a: string, b: string): boolean {
+  const norm = (u: string) => {
+    const t = u.trim();
+    try {
+      return new URL(t).href.replace(/\/+$/, '');
+    } catch {
+      return t.replace(/\/+$/, '');
+    }
+  };
+  return norm(a) === norm(b);
 }

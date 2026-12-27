@@ -69,6 +69,32 @@ describe('route preview and table restore', () => {
     expect(previews().length).toBe(1);
   });
 
+  it('a step whose provider is configured but not installed is skipped as notInstalled; unknown ids stay unknownModel', async () => {
+    const missingGemini = {
+      ...fakeAdapter('gemini', [{ id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', provider: 'gemini' }], {}),
+      isInstalled: async () => false,
+    };
+    const orch = new Orchestrator({
+      watchCity: false,
+      repoPath: gitRepo(),
+      db: openDb(':memory:'),
+      dbPath: ':memory:',
+      contextHubEntry: '/dev/null/context-hub.mjs',
+      embedder: new HashEmbedder(),
+      quotaPollMs: 0,
+      adapters: [fakeAdapter('claude', CLAUDE, { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl') }), missingGemini],
+    });
+    await orch.init();
+    // No OpenCode adapter at all, and an id with no recognisable provider: both stay unknownModel.
+    const chain = ['gemini-4-carbon', 'openrouter/qwen3', 'mystery-model', 'claude-sonnet-5-5'];
+    const t = orch.routing.settings().table;
+    orch.routing.updateSettings({ table: { ...t, defaultChain: chain, rows: t.rows.map((r) => ({ ...r, chain })) } });
+    const r = orch.routing.route(3);
+    expect(r.chosen?.model).toBe('claude-sonnet-5-5');
+    expect(r.steps.map((s) => s.skipped?.code)).toEqual(['router.skip.notInstalled', 'router.skip.unknownModel', 'router.skip.unknownModel', undefined]);
+    expect(orch.routing.routePreview()[0]!.steps[0]!.skipped?.code).toBe('router.skip.notInstalled');
+  });
+
   it('rejects an invalid table without saving it', () => {
     const t = orch0().routing.settings().table;
     expect(() => orch0().routing.updateSettings({ table: { ...t, defaultChain: [] } })).toThrow(HubError);

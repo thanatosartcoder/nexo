@@ -53,11 +53,12 @@ const workspace = new Workspace({
   adapters: [new ClaudeCodeAdapter(), new AntigravityAdapter(), new OpenCodeAdapter(), new LocalAdapter({
       settings: localSettings,
       // Cache the model list in the global router settings (no event: the orchestrator emits after a refresh).
-      onModels: (models) => {
+      onModels: (models, fromUrl) => {
         try {
           const row = globalDb.prepare("SELECT value FROM settings WHERE key = 'router'").get() as { value: string } | undefined;
           const cur = row ? (JSON.parse(row.value) as Partial<HubSettings>) : {};
-          if (!cur.local?.baseUrl) return;
+          // A list that lands after the URL changed belongs to the old server: never cache it under the new one.
+          if (!cur.local?.baseUrl || cur.local.baseUrl !== fromUrl) return;
           const next = { ...cur, local: { ...cur.local, models, modelsAt: Date.now() } };
           globalDb.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('router', JSON.stringify(next));
         } catch {
