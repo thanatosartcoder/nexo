@@ -4,6 +4,7 @@ import { RANKS } from '@hub/gamification';
 import type { AchievementView, CosmeticId, CosmeticView, WeeklyGoalView } from '@hub/shared';
 import { color } from '@hub/ui';
 import { Glass, Pill, Toggle, cx } from '../components/primitives';
+import { EmptyState } from '../components/EmptyState';
 import { useHub } from '../state/store';
 import { fmt, useT } from '../i18n';
 import {
@@ -205,7 +206,7 @@ export function AchievementsScreen() {
   const unlockedCount = game.achievements.filter((a) => a.unlockedAt).length;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-5xl space-y-4 pb-8">
         <div className="flex items-baseline justify-between px-1">
           <h1 className="text-3xl font-light tracking-tight text-text">{t('achievements.title')}</h1>
@@ -273,7 +274,14 @@ export function AchievementsScreen() {
             {list.map((a) => (
               <AchievementCard key={a.id} a={a} active={current?.id === a.id} onClick={() => setSelected(a.id)} />
             ))}
-            {!list.length && <p className="col-span-full py-6 text-center text-sm text-text-muted">{t('achievements.empty')}</p>}
+            {!list.length &&
+              (unlockedCount === 0 ? (
+                <div className="col-span-full">
+                  <EmptyState pose="trophy" title={t('empty.achievements')} />
+                </div>
+              ) : (
+                <p className="col-span-full py-6 text-center text-sm text-text-muted">{t('achievements.empty')}</p>
+              ))}
           </div>
           {current && <Detail a={current} cosmetic={game.cosmetics.find((c) => c.id === current.cosmetic)} />}
         </div>

@@ -105,6 +105,18 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 - **Modelos de Gemini dinámicos**: la lista sale de `agy models`, con una lista de respaldo cuando la CLI no está disponible.
 - **Doctor** añade comprobaciones del servidor local, de OpenCode, del contexto local y de los escalones de la cadena que apuntan a modelos que ya no existen.
 
+### Ajustes por secciones, Lumi y el primer uso
+
+- **Ajustes en 7 secciones**: una barra lateral vertical reemplaza la página larga única, y Nexo recuerda la última sección que usaste.
+- **Lumi, la mascota pulpo**: una pequeña compañera flotante en una esquina de la ventana. Arrástrala a cualquier esquina, minimízala o apágala en Ajustes. Se aparta sola en la pantalla de PRs para no tapar los checks.
+  - Muestra **globos de notificación** para los eventos importantes (una tarea que termina o falla, un check de CI que se pone en rojo, un cambio de proveedor con Deshacer) y tiene un **panel** con el historial reciente.
+  - El panel incluye una lista de **«Primeros pasos»** que se marca sola mientras usas Nexo, con una pequeña celebración por cada paso.
+  - Lumi también aparece en la ciudad del código (en un estanque, pasando trabajo a los edificios) y en las pantallas vacías.
+- **Bienvenida 2.0**, en el primer arranque: 6 pasos animados. Saludo; historias de las funciones; tus IAs en órbita, con **presets de prioridad**; una mini ciudad hecha con tu proyecto; una configuración rápida con **selector de tema e idioma en vivo**; y un primer paso con **ideas para empezar**.
+- **Primera exploración de un repositorio**: la primera vez que abres un repo, Lumi lo explora y una tarjeta de inicio sugiere por dónde empezar (**StarterCard**).
+- Los textos de la bienvenida y de la lista viven en **espacios de nombres i18n de carga diferida**, así que no cuestan nada hasta que se necesitan.
+- Para volver a ver la bienvenida, abre las devtools en un repo sin tareas y ejecuta `localStorage.removeItem('nexo:onboarding-seen')`.
+
 ### Cuotas y uso
 
 Porcentaje usado de cada ventana, cuándo se reinicia y si llegas con el ritmo actual; informe semanal con lo que habría costado por API, éxito al primer intento y desperdicio; comparativa de calidad y costo por modelo y rol. Con el icono de la **barra de menús** ves las cuotas sin abrir la ventana.
@@ -293,7 +305,7 @@ Conexiones a internet: la descarga del modelo de embeddings la primera vez (Hugg
 
 ## Estado
 
-Las fases 0 a 18 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, e interfaz en inglés.
+Las fases 0 a 20 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida.
 
 La lista completa, con lo que se verificó en cada fase, está en **[docs/ESTADO.md](docs/ESTADO.md)**.
 

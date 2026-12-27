@@ -1,7 +1,10 @@
 import { create } from 'zustand';
 import { MSG_EN, formatMessage, type Msg, type MsgCode, type MsgParams } from '@hub/shared';
+import { readKey, writeKey } from '../state/safeStorage';
 import { flatten, pseudoize } from './dict';
 import { es, type MessageKey } from './es';
+import type { WelcomeKey } from './ns/welcome.es';
+import type { ChecklistKey } from './ns/checklist.es';
 
 export type Locale = 'es' | 'en' | 'xx';
 export const LOCALE_KEY = 'nexo.locale';
@@ -23,14 +26,90 @@ export const getLocale = (): Locale => current;
 export const intlLocale = (): 'es' | 'en' => (current === 'es' ? 'es' : 'en');
 
 let EN: Map<string, string> | undefined;
+let enLoading: Promise<Map<string, string>> | undefined;
 
-/** The English dictionary, loaded on demand once and shared by setLocale and search. */
-async function english(): Promise<Map<string, string>> {
-  if (!EN) {
-    const { en } = await import('./en');
-    EN = flatten(en);
+/** Lazy namespaces (spec §13.4): dictionaries kept out of the index, merged into ES/EN when a lazy chunk needs them. */
+export type Namespace = 'welcome' | 'checklist';
+/** Any key `t()` knows: the main dictionary plus every lazy namespace (only valid once its namespace is loaded). */
+export type AnyKey = MessageKey | WelcomeKey | ChecklistKey;
+type Tree = Record<string, unknown>;
+type Loaders = { es: () => Promise<Tree>; en: () => Promise<Tree> };
+const NAMESPACES: Record<Namespace, Loaders> = {
+  welcome: {
+    es: () => import('./ns/welcome.es').then((m) => m.welcome),
+    en: () => import('./ns/welcome.en').then((m) => m.welcome),
+  },
+  checklist: {
+    es: () => import('./ns/checklist.es').then((m) => m.checklist),
+    en: () => import('./ns/checklist.en').then((m) => m.checklist),
+  },
+};
+/** Namespaces whose Spanish is merged into ES (English follows them into EN). */
+const loadedNs = new Set<Namespace>();
+const enMerged = new Set<Namespace>();
+const nsLoads = new Map<Namespace, Promise<void>>();
+const nsEnglish = new Map<Namespace, Promise<void>>();
+
+/** Test seam: reads a namespace's loaders, or replaces them (to simulate a failed chunk). */
+export function namespaceLoaders(name: Namespace, next?: Loaders): Loaders {
+  if (next) NAMESPACES[name] = next;
+  return NAMESPACES[name];
+}
+
+/** Merges a namespace's English into EN, once (EN must be loaded); a failure is retried by the next caller. */
+function mergeEnglish(name: Namespace): Promise<void> {
+  let p = nsEnglish.get(name);
+  if (!p) {
+    p = NAMESPACES[name].en().then((tree) => {
+      flatten(tree, `${name}.`, EN!);
+      enMerged.add(name);
+    });
+    p.catch(() => nsEnglish.delete(name));
+    nsEnglish.set(name, p);
   }
-  return EN;
+  return p;
+}
+
+/** Fully loaded: its Spanish is merged, and its English too whenever English is loaded. */
+export function isNamespaceLoaded(name: Namespace): boolean {
+  return loadedNs.has(name) && (!EN || enMerged.has(name));
+}
+
+/** The English dictionary, loaded on demand once and shared by setLocale and search; carries every loaded namespace. */
+async function english(): Promise<Map<string, string>> {
+  enLoading ??= import('./en').then(
+    ({ en }) => (EN = flatten(en)),
+    (e: unknown) => {
+      enLoading = undefined;
+      throw e;
+    },
+  );
+  const map = await enLoading;
+  await Promise.all([...loadedNs].map(mergeEnglish));
+  return map;
+}
+
+/**
+ * Loads a lazy namespace and merges it into the Spanish dictionary, and into English when English is loaded.
+ * Remembered, so a later setLocale('en') merges its English too. Idempotent: the same promise per namespace.
+ */
+export function loadNamespace(name: Namespace): Promise<void> {
+  let p = nsLoads.get(name);
+  if (!p) {
+    p = (async () => {
+      // Spanish merges once; a retry after a failed English merge only fetches English.
+      if (!loadedNs.has(name)) {
+        flatten(await NAMESPACES[name].es(), `${name}.`, ES);
+        loadedNs.add(name);
+      }
+      if (EN) await mergeEnglish(name);
+      // The pseudo-locale is a copy of ES: rebuild it so the namespace shows up there too.
+      if (current === 'xx') active = await dictionaryFor('xx');
+    })();
+    p.catch(() => nsLoads.delete(name));
+    nsLoads.set(name, p);
+  }
+  return p;
 }
 
 async function dictionaryFor(l: Locale): Promise<Map<string, string>> {
@@ -60,11 +139,7 @@ export async function setLocale(l: Locale, opts: { persist?: boolean } = {}): Pr
   active = await dictionaryFor(l);
   current = l;
   if (opts.persist !== false) {
-    try {
-      localStorage.setItem(LOCALE_KEY, l);
-    } catch {
-      // Storage may be unavailable; the choice still applies to this session.
-    }
+    writeKey(LOCALE_KEY, l);
   }
   if (typeof document !== 'undefined') document.documentElement.lang = intlLocale();
   useLocale.setState({ locale: l });
@@ -72,12 +147,7 @@ export async function setLocale(l: Locale, opts: { persist?: boolean } = {}): Pr
 
 /** Picks the start-up language and loads its dictionary before the first paint. Never rejects. */
 export async function initLocale(): Promise<void> {
-  let stored: string | null = null;
-  try {
-    stored = localStorage.getItem(LOCALE_KEY);
-  } catch {
-    // Ignore storage access errors.
-  }
+  const stored = readKey(LOCALE_KEY);
   const nav = typeof navigator !== 'undefined' ? navigator.language : undefined;
   try {
     await setLocale(detectLocale(stored, nav, import.meta.env.DEV), { persist: false });
@@ -92,7 +162,7 @@ export async function initLocale(): Promise<void> {
   }
 }
 
-export function t(key: MessageKey, params?: MsgParams): string {
+export function t(key: AnyKey, params?: MsgParams): string {
   const tpl = active.get(key) ?? ES.get(key) ?? key;
   return formatMessage(tpl, params, intlLocale());
 }

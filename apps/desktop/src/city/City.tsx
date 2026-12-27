@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, type ComponentRef, type RefObject } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, type ComponentRef, type RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid, MapControls, OrthographicCamera } from '@react-three/drei';
 import { EffectComposer, N8AO } from '@react-three/postprocessing';
@@ -12,9 +12,15 @@ import { Roads } from './Roads';
 import { THEMES, color } from '@hub/ui';
 import { useHub } from '../state/store';
 import { BuildingMesh } from './BuildingMesh';
+import { buildingRevealDelay, buildingSize } from '../state/lumiExplore';
 import { useT } from '../i18n';
-import { hash } from './constants';
+import { hash, prefersReducedMotion } from './constants';
+import { useMascotEnabled } from '../components/lumi/useMascot';
 import type { CameraViewport, CityLayer } from './Minimap';
+
+// City ships in the index chunk (MapScreen is eager), so Lumi3D and lumiSpot load on demand,
+// and only while the mascot is on: with it off the chunk is never fetched.
+const Lumi3D = lazy(() => import('./Lumi3D'));
 
 const _origin = new Vector3();
 const _dir = new Vector3();
@@ -320,7 +326,15 @@ export function City({
     buildings.some((x) => x.activeAgents.length > 0 || !!x.currentStage) ||
     celebrations.length > 0 ||
     (!lowGpu && (equipped.has('drone') || equipped.has('watchtower') || rank === 'ciudad' || rank === 'metropolis'));
+  // First visit: buildings rise smallest first. Off with low GPU or reduced motion (they just appear).
+  const exploringAt = useHub((s) => (s.exploring && s.exploring.repo === s.repoPath ? s.exploring.startedAt : undefined));
+  const revealDelays = useMemo(() => {
+    if (exploringAt === undefined || lowGpu || prefersReducedMotion()) return undefined;
+    const order = [...buildings].sort((a, b) => buildingSize(a) - buildingSize(b));
+    return new Map(order.map((x, i) => [x.module, buildingRevealDelay(i, order.length)]));
+  }, [exploringAt, lowGpu, buildings]);
   const frameloop = lowGpu || !hasActiveMotion ? 'demand' : 'always';
+  const mascot = useMascotEnabled();
   const invalidateKey = `${scopeKey}|${quarterTurns}|${selected ?? ''}|${themeId}|${layer}|${impactActive ? impactModules?.size ?? 0 : -1}|${night}|${lowGpu}|${buildings.length}|${roads.length}|${resetSeq ?? 0}`;
 
   return (
@@ -396,6 +410,11 @@ export function City({
         <Roads roads={roads} lamps={rank !== undefined && rank !== 'aldea'} impactModules={impactModules} />
         <Trees buildings={buildings} />
         <CityExtras buildings={buildings} roads={roads} equipped={equipped} rank={rank} lowGpu={lowGpu} />
+        {mascot && (
+          <Suspense fallback={null}>
+            <Lumi3D buildings={buildings} roads={roads} lowGpu={lowGpu} animate={frameloop === 'always'} />
+          </Suspense>
+        )}
         {buildings.map((x, i) => (
           <BuildingMesh
             key={`${scopeKey}:${x.module}`}
@@ -412,6 +431,7 @@ export function City({
             impactActive={impactActive}
             impactCount={impactCounts?.get(x.module) ?? 0}
             celebration={celebrations.findLast((c) => c.module === x.module)}
+            revealDelay={revealDelays?.get(x.module)}
           />
         ))}
         </group>

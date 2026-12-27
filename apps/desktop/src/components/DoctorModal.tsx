@@ -19,6 +19,7 @@ import type { DoctorCheck, DoctorFixAction } from '@hub/shared';
 import { describeMsg, useT, type MessageKey } from '../i18n';
 import { inTauri } from '../state/core';
 import { useHub } from '../state/store';
+import { formatShortcutBadge, useSetupChecks } from '../state/setupChecks';
 import { Pill, cx } from './primitives';
 
 const CATEGORY_LABELS: Record<DoctorCheck['category'], MessageKey> = {
@@ -50,17 +51,6 @@ const FIX_KEYS: Record<DoctorFixAction, MessageKey> = {
 
 const CATEGORY_ORDER: DoctorCheck['category'][] = ['cli', 'ai', 'quota', 'storage', 'git'];
 
-function formatShortcutBadge(raw: string | undefined, off: string): string {
-  const s = raw === undefined ? 'CommandOrControl+Alt+N' : raw;
-  if (!s) return off;
-  return s
-    .replace(/CommandOrControl/gi, '⌘')
-    .replace(/Shift/gi, '⇧')
-    .replace(/Alt|Option/gi, '⌥')
-    .replace(/Control/gi, '⌃')
-    .replace(/\+/g, '');
-}
-
 /**
  * Lazy-loaded Nexo Doctor + First-Run Onboarding modal (Plan 4, Fase 14.3).
  * Uses solid surface without backdrop-blur to avoid WKWebView flicker over the 3D map.
@@ -75,11 +65,10 @@ export function DoctorModal() {
   const runDoctor = useHub((s) => s.runDoctor);
   const send = useHub((s) => s.send);
   const mode = useHub((s) => s.mode);
-  const cliTools = useHub((s) => s.cliTools);
   const tasks = useHub((s) => s.tasks);
   const flows = useHub((s) => s.flows);
-  const quickShortcut = useHub((s) => s.settings?.quickCaptureShortcut);
   const setSection = useHub((s) => s.setSection);
+  const openSettings = useHub((s) => s.openSettings);
 
   const [activeTab, setActiveTab] = useState<'doctor' | 'onboarding'>(tab);
   const [fixing, setFixing] = useState<string | undefined>();
@@ -132,14 +121,8 @@ export function DoctorModal() {
   };
 
   // Live onboarding completion state
-  const aiReady = useMemo(
-    () => cliTools.some((c) => (c.id === 'claude-code' || c.id === 'antigravity' || c.id === 'opencode') && c.installed && c.authenticated !== false),
-    [cliTools],
-  );
-  const statusLineCheck = useMemo(() => report?.checks.find((c) => c.id === 'quota:statusline'), [report]);
-  const statusLineOk = statusLineCheck?.status === 'ok';
+  const { aiReady, statusLineCheck, statusLineOk, quickShortcut, shortcutActive } = useSetupChecks();
   const hasTasksOrFlows = tasks.length > 0 || flows.some((f) => f.source === 'saved');
-  const shortcutActive = quickShortcut !== '';
 
   if (!open) return null;
 
@@ -355,7 +338,7 @@ export function DoctorModal() {
                     void invoke('quick_capture_open').catch(() => undefined);
                   } else {
                     closeDoctor();
-                    setSection('settings');
+                    openSettings('general');
                   }
                 }}
               />

@@ -3,6 +3,8 @@ import { useHub, type Toast } from '../state/store';
 import { Pill } from './primitives';
 import { useT } from '../i18n';
 import { uiText } from '../state/uiText';
+import { useMascotEnabled } from './lumi/useMascot';
+import { toastLift } from './lumi/lumiDock';
 
 const LIFETIME: Record<Toast['kind'], number> = { xp: 1800, undo: 8000, info: 5000, warn: 8000, error: 8000 };
 
@@ -58,8 +60,16 @@ function ToastItem({ toast }: { toast: Toast }) {
 
 export function Toasts() {
   const toasts = useHub((s) => s.toasts);
+  const mascot = useMascotEnabled();
+  const dock = useHub((s) => s.lumiDock);
+  const drawerOpen = useHub((s) => Boolean(s.openTaskId));
+  const cityVisible = useHub((s) => s.section === 'map' && s.mapView === 'city');
+  const lifted = useHub((s) => s.section === 'prs');
+  const bubble = useHub((s) => Boolean(s.lumiBubbles.current));
+  // Lumi (or her bubble) floats in the bottom-right corner by default: lift the stack above them.
+  const lift = toastLift({ mascot, dock, drawerOpen, cityVisible, bubble, lifted });
   return (
-    <div aria-live="polite" className="pointer-events-none fixed bottom-6 right-6 z-50 flex flex-col gap-2 [&>*]:pointer-events-auto">
+    <div aria-live="polite" style={lift ? { bottom: lift } : undefined} className="pointer-events-none fixed bottom-6 right-6 z-50 flex flex-col gap-2 [&>*]:pointer-events-auto">
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} />
       ))}

@@ -1,4 +1,5 @@
 import { Component, Suspense, lazy, useEffect, useRef, type ErrorInfo, type ReactNode } from 'react';
+import { ONBOARDING_SEEN_KEY, shouldOpenWelcome } from './components/welcome/welcomeGate';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { CoreGate } from './components/CoreGate';
@@ -9,6 +10,9 @@ import { TopBar } from './components/TopBar';
 import { SwitchNotice } from './components/SwitchNotice';
 import { PermissionPrompt } from './components/PermissionPrompt';
 import { Toasts } from './components/Toasts';
+import { LumiStyles } from './components/lumi/LumiStyles';
+import { LumiFloating } from './components/lumi/LumiFloating';
+import { useMascotEnabled } from './components/lumi/useMascot';
 import { Glass, Pill } from './components/primitives';
 import { CommandPalette } from './components/CommandPalette';
 import { MapScreen } from './screens/MapScreen';
@@ -21,6 +25,8 @@ import { shouldSendLocale } from './i18n/localeSync';
 const TaskDrawer = lazy(() => import('./components/TaskDrawer').then((m) => ({ default: m.TaskDrawer })));
 const DiffView = lazy(() => import('./components/DiffView').then((m) => ({ default: m.DiffView })));
 const ArenaView = lazy(() => import('./components/ArenaView').then((m) => ({ default: m.ArenaView })));
+const StarterCard = lazy(() => import('./components/lumi/StarterCard'));
+const Welcome = lazy(() => import('./components/welcome/Welcome').then((m) => ({ default: m.Welcome })));
 const DoctorModal = lazy(() => import('./components/DoctorModal').then((m) => ({ default: m.DoctorModal })));
 const TasksScreen = lazy(() => import('./screens/TasksScreen').then((m) => ({ default: m.TasksScreen })));
 const CanvasScreen = lazy(() => import('./screens/CanvasScreen').then((m) => ({ default: m.CanvasScreen })));
@@ -30,7 +36,7 @@ const PrsScreen = lazy(() => import('./screens/PrsScreen').then((m) => ({ defaul
 const AchievementsScreen = lazy(() => import('./screens/AchievementsScreen').then((m) => ({ default: m.AchievementsScreen })));
 const ContextScreen = lazy(() => import('./screens/ContextScreen').then((m) => ({ default: m.ContextScreen })));
 const QuotasScreen = lazy(() => import('./screens/QuotasScreen').then((m) => ({ default: m.QuotasScreen })));
-const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
+const SettingsScreen = lazy(() => import('./screens/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 
 class ScreenErrorBoundary extends Component<{ resetKey: string; onExit?: () => void; children: ReactNode }, { error?: Error }> {
   override state: { error?: Error } = {};
@@ -100,13 +106,14 @@ function TrayBridge() {
   useEffect(() => {
     if (onboardingCheckedRef.current || mode !== 'live' || connected !== 'ws') return;
     onboardingCheckedRef.current = true;
+    let seen = true;
     try {
-      if (localStorage.getItem('nexo:onboarding-seen')) return;
+      seen = Boolean(localStorage.getItem(ONBOARDING_SEEN_KEY));
     } catch {
       return;
     }
-    if (useHub.getState().tasks.length === 0) {
-      useHub.getState().openDoctor('onboarding');
+    if (shouldOpenWelcome({ mode, connected, seen, taskCount: useHub.getState().tasks.length })) {
+      useHub.getState().setWelcomeOpen(true);
     }
   }, [mode, connected]);
 
@@ -192,6 +199,7 @@ function TrayBridge() {
 }
 
 export function App() {
+  const mascot = useMascotEnabled();
   const section = useHub((s) => s.section);
   const mapView = useHub((s) => s.mapView);
   const closePlan = useHub((s) => s.closePlan);
@@ -200,6 +208,8 @@ export function App() {
   const diffOpen = useHub((s) => Boolean(s.diffTaskId));
   const arenaOpen = useHub((s) => Boolean(s.arenaTaskId));
   const doctorOpen = useHub((s) => s.doctorOpen);
+  const welcomeOpen = useHub((s) => s.welcomeOpen);
+  const starterOn = useHub((s) => Boolean(s.starterFor)) && !welcomeOpen;
   const tr = useT();
   return (
     <div className="flex h-full">
@@ -253,6 +263,11 @@ export function App() {
           <ArenaView />
         </Suspense>
       )}
+      {welcomeOpen && (
+        <Suspense fallback={null}>
+          <Welcome />
+        </Suspense>
+      )}
       {doctorOpen && (
         <Suspense fallback={null}>
           <DoctorModal />
@@ -263,6 +278,13 @@ export function App() {
       <PermissionPrompt />
       <SwitchNotice />
       <Toasts />
+      <LumiFloating />
+      {starterOn && (
+        <Suspense fallback={null}>
+          <StarterCard />
+        </Suspense>
+      )}
+      {mascot && <LumiStyles />}
     </div>
   );
 }

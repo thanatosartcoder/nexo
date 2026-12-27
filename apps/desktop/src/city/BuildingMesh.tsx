@@ -1,5 +1,5 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, Line, RoundedBox } from '@react-three/drei';
 import { Color, InstancedMesh, MeshStandardMaterial, Object3D, type Group } from 'three';
 import type { Building } from '@hub/shared';
@@ -39,6 +39,13 @@ function layerTint(layer: CityLayer, value: number): Color {
 }
 
 const dummy = new Object3D();
+
+// First-visit reveal (one-off): the building rises from a sliver to full height.
+const REVEAL_IDLE = -1;
+const REVEAL_QUEUED = -2;
+const REVEAL_RISE_S = 0.9;
+const COLLAPSED: [number, number, number] = [1, 0.01, 1];
+const GROWN: [number, number, number] = [1, 1, 1];
 
 /** The 12 edges of a box as line-segment pairs (drei Outlines misbehaves with ortho cameras). */
 function boxEdges(w: number, h: number, d: number, pad = 0.02): [number, number, number][] {
@@ -137,6 +144,7 @@ export const BuildingMesh = memo(function BuildingMesh({
   impactActive = false,
   impactCount = 0,
   celebration,
+  revealDelay,
 }: {
   building: Building;
   index: number;
@@ -154,10 +162,15 @@ export const BuildingMesh = memo(function BuildingMesh({
   /** Number of changed files inside this building under Impact X-Ray. */
   impactCount?: number;
   celebration?: Celebration;
+  /** ms to wait before rising during a first-visit exploration; undefined when nothing is being explored. */
+  revealDelay?: number;
 }) {
   const t = useT();
   const matRef = useRef<MeshStandardMaterial>(null);
   const popRef = useRef<Group>(null);
+  const rootRef = useRef<Group>(null);
+  const reveal = useRef(REVEAL_IDLE);
+  const invalidate = useThree((st) => st.invalidate);
   const [hovered, setHovered] = useState(false);
   const prevFloors = useRef(building.floorsEarned);
   const popT = useRef(0);
@@ -185,8 +198,22 @@ export const BuildingMesh = memo(function BuildingMesh({
   if (building.floorsEarned > prevFloors.current) popT.current = 0;
   prevFloors.current = building.floorsEarned;
 
+  // Queues the rise (the clock starts on the next frame); the group already renders collapsed.
+  useEffect(() => {
+    if (revealDelay === undefined) return;
+    reveal.current = REVEAL_QUEUED;
+    invalidate();
+  }, [revealDelay, invalidate]);
+
   // Animate tint changes (relay on provider switch, heatmap toggle) and the +1 floor pop; requests frames under demand mode.
-  useFrame(({ invalidate }, dt) => {
+  useFrame(({ invalidate, clock }, dt) => {
+    if (reveal.current !== REVEAL_IDLE && rootRef.current && revealDelay !== undefined) {
+      if (reveal.current === REVEAL_QUEUED) reveal.current = clock.elapsedTime;
+      const p = Math.min(1, Math.max(0, (clock.elapsedTime - reveal.current - revealDelay / 1000) / REVEAL_RISE_S));
+      rootRef.current.scale.y = Math.max(0.01, 1 - (1 - p) ** 3);
+      if (p >= 1) reveal.current = REVEAL_IDLE;
+      else invalidate();
+    }
     if (matRef.current) {
       const dist =
         Math.abs(matRef.current.color.r - target.r) +
@@ -218,7 +245,7 @@ export const BuildingMesh = memo(function BuildingMesh({
   };
 
   return (
-    <group position={[building.position.x, 0, building.position.y]}>
+    <group ref={rootRef} position={[building.position.x, 0, building.position.y]} scale={revealDelay !== undefined ? COLLAPSED : GROWN}>
       {/* Plot slab */}
       <mesh position={[0, 0.02, 0]} receiveShadow>
         <boxGeometry args={[w + 0.5, 0.04, d + 0.5]} />

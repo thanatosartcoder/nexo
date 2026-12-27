@@ -34,7 +34,7 @@ export function TasksScreen() {
   const filters = useFilters();
   const send = useHub((s) => s.send);
   const mode = useHub((s) => s.mode);
-  const setSection = useHub((s) => s.setSection);
+  const openSettings = useHub((s) => s.openSettings);
   const ticketImport = useHub((s) => s.ticketImport);
   const importTicket = useHub((s) => s.importTicket);
   const clearTicketImport = useHub((s) => s.clearTicketImport);
@@ -116,7 +116,7 @@ export function TasksScreen() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         {defaultModel ? (
           <Glass className="flex w-fit items-center gap-3 px-4 py-3">
@@ -251,7 +251,7 @@ export function TasksScreen() {
                       type="button"
                       onClick={() => {
                         setCreating(false);
-                        setSection('settings');
+                        openSettings('integrations');
                       }}
                       className="shrink-0 font-medium text-cta underline"
                     >

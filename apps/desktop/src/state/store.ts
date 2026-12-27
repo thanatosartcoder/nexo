@@ -5,6 +5,12 @@ import { emptyGame } from './game';
 import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
+import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
+import { dismiss, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
+import { LUMI_EVENT_TYPES, bubbleFor } from './lumiEvents';
+import { readKey, writeKey } from './safeStorage';
+import { CHECKLIST, checklistFrom, readChecklist, writeChecklist, type ChecklistState } from './checklist';
+import { REVEAL_MS, exploreBubbles, markRepoSeen, readSeenRepos, seedSeenRepos } from './lumiExplore';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, intlLocale, t } from '../i18n';
 import { flowIssueList } from './flowIssues';
@@ -13,6 +19,8 @@ import { uiText, type UiText } from './uiText';
 import { applyTheme, loadSavedTheme } from './theme';
 import { isThemeId } from '@hub/ui';
 import { machineFromEvent } from './machineVisual';
+import { readLumiDock, writeLumiDock, type LumiDock } from '../components/lumi/lumiDock';
+import { readSettingsSection, writeSettingsSection, type SettingsSection } from '../screens/settings/sections';
 import type {
   MachineInfo,
   ArenaView,
@@ -66,13 +74,7 @@ const OUTPUT_CAP = 4000;
 
 export type PlanStyle = 'constellation' | 'floor';
 const PLAN_STYLE_KEY = 'hub-ia:plan-style';
-function loadPlanStyle(): PlanStyle {
-  try {
-    return localStorage.getItem(PLAN_STYLE_KEY) === 'floor' ? 'floor' : 'constellation';
-  } catch {
-    return 'constellation';
-  }
-}
+const loadPlanStyle = (): PlanStyle => (readKey(PLAN_STYLE_KEY) === 'floor' ? 'floor' : 'constellation');
 
 export type ContextTab = 'memory' | 'prompts' | 'rules';
 
@@ -268,6 +270,8 @@ interface HubState {
   send: (cmd: HubCommand) => void;
 
   setSection: (s: Section) => void;
+  settingsSection: SettingsSection;
+  openSettings: (section?: SettingsSection) => void;
   selectModule: (m?: string) => void;
   enterCity: (scope: string[]) => void;
   openTask: (id?: string) => void;
@@ -277,6 +281,38 @@ interface HubState {
   openDiff: (taskId?: string) => void;
   openMemory: (opts?: { module?: string; entryId?: string }) => void;
   apply: (e: HubEvent) => void;
+
+  /** Getting-started checklist (Lumi's panel). Replaced only when an item is added or dismissed. */
+  checklist: ChecklistState;
+  /** False until the first snapshot: what it already satisfies is marked without a celebration. */
+  checklistSynced: boolean;
+  cliSynced: boolean;
+  dismissChecklist: () => void;
+  lumiBubbles: BubbleQueue;
+  lumiFlash?: { mood: 'success' | 'error'; until: number };
+  /** Last 5 bubbles shown, newest first. */
+  lumiHistory: LumiBubble[];
+  lumiTick: (now: number) => void;
+  lumiHover: (on: boolean, now: number) => void;
+  lumiOpenTarget: (b: LumiBubble) => void;
+  lumiDismiss: () => void;
+  /** Task ids whose model switch was undone (newest first, max 5): the panel hides their Undo. */
+  lumiUndone: string[];
+  /** Corner Lumi floats in and whether it is collapsed to a small bubble; remembered in localStorage. */
+  lumiDock: LumiDock;
+  setLumiDock: (d: LumiDock) => void;
+  /** First-install welcome (Task 10) is on screen; Lumi stays hidden meanwhile. */
+  welcomeOpen: boolean;
+  setWelcomeOpen: (b: boolean) => void;
+  /** Path of the repo the welcome just asked to add: its first snapshot is explored even on the very first run. */
+  pendingExplore?: string;
+  /** Set while the city reveals a repo seen for the first time; the buildings rise one by one. */
+  exploring?: { repo: string; startedAt: number };
+  /** Repo to reveal once the welcome closes (its snapshot arrived while the welcome covered the city). */
+  exploreAfterWelcome?: string;
+  /** Repo whose starter card (first task / flow / ticket) is on offer. */
+  starterFor?: string;
+  dismissStarter: () => void;
 }
 
 export interface Celebration {
@@ -303,6 +339,13 @@ export interface FlowDraft {
 const OPEN_FLOW = new Set(['running', 'paused']);
 
 let toastSeq = 0;
+let lumiSeq = 0;
+let exploreTimer: ReturnType<typeof setTimeout> | undefined;
+function startExploring(repo: string): void {
+  clearTimeout(exploreTimer);
+  useHub.setState({ exploring: { repo, startedAt: Date.now() } });
+  exploreTimer = setTimeout(() => useHub.setState({ exploring: undefined }), REVEAL_MS + 800);
+}
 
 /**
  * Buffers high-frequency `run.output` chunks and flushes them once per frame so
@@ -353,6 +396,30 @@ export const useHub = create<HubState>((set, get) => ({
   prices: [],
   forecasts: [],
   routePreview: [],
+  checklist: readChecklist(),
+  checklistSynced: false,
+  cliSynced: false,
+  dismissChecklist: () => {
+    const checklist = { ...get().checklist, dismissed: true };
+    writeChecklist(checklist);
+    set({ checklist });
+  },
+  lumiBubbles: { queue: [] },
+  lumiHistory: [],
+  lumiUndone: [],
+  lumiDock: readLumiDock(),
+  welcomeOpen: false,
+  setWelcomeOpen: (welcomeOpen) => {
+    const g = get();
+    const repo = g.exploreAfterWelcome;
+    if (welcomeOpen || repo === undefined) return set({ welcomeOpen });
+    set({ welcomeOpen, exploreAfterWelcome: undefined });
+    if (repo === g.repoPath && g.section === 'map') startExploring(repo);
+  },
+  setLumiDock: (lumiDock) => {
+    writeLumiDock(lumiDock);
+    set({ lumiDock });
+  },
   flows: [],
   workflows: [],
   pendingPermissions: [],
@@ -414,16 +481,13 @@ export const useHub = create<HubState>((set, get) => ({
   },
   player: { xp: 0, level: 1, streakDays: 0 },
   section: 'map',
+  settingsSection: readSettingsSection(),
   mapView: 'city',
   planHistory: [],
   planStyle: loadPlanStyle(),
   setPlanStyle: (planStyle) => {
     set({ planStyle });
-    try {
-      localStorage.setItem(PLAN_STYLE_KEY, planStyle);
-    } catch {
-      // Ignore storage quota errors.
-    }
+    writeKey(PLAN_STYLE_KEY, planStyle);
   },
   similar: {},
   memoryEntries: [],
@@ -460,7 +524,13 @@ export const useHub = create<HubState>((set, get) => ({
   toasts: [],
   send: () => {},
 
-  setSection: (section) => set({ section }),
+  setSection: (section) => set(get().exploring && section !== 'map' ? { section, exploring: undefined } : { section }),
+  dismissStarter: () => set({ starterFor: undefined }),
+  openSettings: (section) => {
+    const next = section ?? get().settingsSection;
+    writeSettingsSection(next);
+    set({ section: 'settings', settingsSection: next });
+  },
   selectModule: (selectedModule) => set({ selectedModule }),
   enterCity: (scope) => {
     set({ selectedModule: undefined });
@@ -518,6 +588,36 @@ export const useHub = create<HubState>((set, get) => ({
       memorySelectedId: opts?.entryId,
     }),
 
+  lumiTick: (now) => {
+    const before = get().lumiBubbles;
+    const next = tick(before, now);
+    if (next === before) return;
+    const shown = next.current && next.current !== before.current ? next.current : undefined;
+    set({
+      lumiBubbles: next,
+      ...(shown ? { lumiHistory: [shown, ...get().lumiHistory].slice(0, 5) } : {}),
+      ...(shown && (shown.mood === 'success' || shown.mood === 'error') ? { lumiFlash: { mood: shown.mood, until: now + LUMI_FLASH_MS } } : {}),
+    });
+  },
+  lumiHover: (on, now) => {
+    const before = get().lumiBubbles;
+    const next = on ? pause(before, now) : resume(before, now);
+    if (next !== before) set({ lumiBubbles: next });
+  },
+  lumiOpenTarget: (b) => {
+    if (b.target?.type === 'task') get().openTask(b.target.taskId);
+    else if (b.target?.type === 'pr') {
+      get().setSection('prs');
+      get().selectPr(b.target.number);
+    } else if (b.target?.type === 'quotas') get().setSection('quotas');
+  },
+
+  lumiDismiss: () => {
+    const before = get().lumiBubbles;
+    const next = dismiss(before);
+    if (next !== before) set({ lumiBubbles: next });
+  },
+
   apply: (e) => {
     const flushOutput = () => {
       flushScheduled = false;
@@ -541,6 +641,23 @@ export const useHub = create<HubState>((set, get) => ({
       set({ toasts: [...get().toasts, toast] });
       return toast.id;
     };
+
+    // Computed before the switch mutates state: the CI and sleeping rules compare against the previous state.
+    const mascotOn = get().settings?.mascot !== false;
+    const bubble =
+      mascotOn && LUMI_EVENT_TYPES.has(e.t)
+      ? bubbleFor(e, {
+          tasks: get().tasks,
+          prevPrs: get().prs,
+          prevExhausted: allChainsExhausted(get().routePreview),
+          proposal: get().proposal,
+          prefs: get().settings?.notifications,
+        })
+      : undefined;
+    if (bubble) set({ lumiBubbles: enqueue(get().lumiBubbles, { ...bubble, id: ++lumiSeq, at: Date.now() }) });
+
+    // Read before the switch mutates state; the checklist itself runs after it, so a cheer queues behind the narration.
+    const prevRules = get().rules.length;
 
     switch (e.t) {
       case 'snapshot': {
@@ -638,10 +755,41 @@ export const useHub = create<HubState>((set, get) => ({
               }
             : {}),
         });
+        if (s.mode === 'live' && s.repoPath) {
+          const repo = s.repoPath;
+          const norm = (p: string | undefined) => p?.replace(/[\\/]+$/, '');
+          const pending = norm(get().pendingExplore);
+          // First run: every repo already on disk counts as seen, except the one the welcome just added.
+          seedSeenRepos((s.repos ?? []).map((r) => r.path).filter((p) => norm(p) !== pending));
+          // Consumed by the first live snapshot after the welcome's add, matching or not, so a failed add never leaves it stuck.
+          if (pending !== undefined) set({ pendingExplore: undefined });
+          // Exploration belongs to one repo: moving to another one stops it.
+          if (switchedRepo && get().exploring && get().exploring?.repo !== repo) {
+            clearTimeout(exploreTimer);
+            set({ exploring: undefined });
+          }
+          if (!readSeenRepos()?.includes(repo) && s.buildings.length > 0) {
+            markRepoSeen(repo);
+            // The snapshot carries the setting: the pre-switch `mascotOn` still reflects the previous state.
+            if (s.settings?.mascot !== false) {
+              // The reveal only runs while the city is on screen; the bubbles and the card show anyway.
+              // Behind the welcome nobody would see it: wait until it closes.
+              if (get().welcomeOpen) set({ exploreAfterWelcome: repo });
+              else if (get().section === 'map') startExploring(repo);
+              const texts = exploreBubbles({ projectName: s.projectName, buildings: s.buildings, repoLanguages: s.repoLanguages, detectedTestCommand: s.detectedTestCommand });
+              let q = get().lumiBubbles;
+              texts.forEach((text, i) => {
+                q = enqueue(q, { id: ++lumiSeq, at: Date.now(), kind: 'explore', mood: i === texts.length - 1 ? 'success' : 'working', text });
+              });
+              set({ lumiBubbles: q });
+            }
+            if (s.tasks.length === 0) set({ starterFor: repo });
+          }
+        }
         break;
       }
       case 'task.created':
-        set({ tasks: [...get().tasks, e.task] });
+        set({ tasks: [...get().tasks, e.task], ...(get().starterFor ? { starterFor: undefined } : {}) });
         break;
       case 'run.started':
       case 'run.updated': {
@@ -676,7 +824,7 @@ export const useHub = create<HubState>((set, get) => ({
         // Forwarded notices name their source repo; the `[repo] ` prefix is added here, never translated.
         const coded: UiText = { msg: e.msg, fallback: e.msg.message };
         const shown: UiText = e.repo ? [`[${e.repo}] `, coded] : coded;
-        pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text: shown });
+        if (!bubble) pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text: shown });
         const text = uiText(shown);
         const code = e.msg.code;
         if (code === 'tests.failed') notifySystem('testsFailed', t('toasts.testsFailedTitle'), text);
@@ -873,16 +1021,17 @@ export const useHub = create<HubState>((set, get) => ({
             url: e.url,
           },
         }));
-        pushToast({ kind: e.ok ? 'info' : 'error', text });
+        if (!bubble) pushToast({ kind: e.ok ? 'info' : 'error', text });
         break;
       }
       case 'workflow.finished':
-        pushToast({
-          kind: 'info',
-          text: { key: 'toasts.workflowFinished' },
-          actionLabel: { key: 'toasts.viewChanges' },
-          onAction: () => get().openDiff(e.taskId),
-        });
+        if (!bubble)
+          pushToast({
+            kind: 'info',
+            text: { key: 'toasts.workflowFinished' },
+            actionLabel: { key: 'toasts.viewChanges' },
+            onAction: () => get().openDiff(e.taskId),
+          });
         notifySystem(
           'workflowFinished',
           t('toasts.workflowFinishedTitle'),
@@ -1030,6 +1179,7 @@ export const useHub = create<HubState>((set, get) => ({
         });
         break;
       case 'switch.confirmed': {
+        // Keeps its undo toast on purpose, even when a Lumi bubble exists: undo must never be lost.
         const p = get().proposal;
         set({ proposal: undefined });
         pushToast({
@@ -1044,6 +1194,7 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'switch.undone':
         pushToast({ kind: 'info', text: { key: 'toasts.switchUndone' } });
+        set({ lumiUndone: [e.taskId, ...get().lumiUndone.filter((id) => id !== e.taskId)].slice(0, 5) });
         break;
       case 'xp.gained': {
         const p = get().player;
@@ -1056,5 +1207,26 @@ export const useHub = create<HubState>((set, get) => ({
       default:
         break;
     }
+
+    // Getting-started checklist: an event that really does the thing checks it off (never unchecks).
+    const cl = get().checklist;
+    if (cl.done.length < CHECKLIST.length) {
+      // The core starts with no CLI status and sends it later (cli.status): that first one is a sync too.
+      const first = (e.t === 'snapshot' && !get().checklistSynced) || (e.t === 'cli.status' && !get().cliSynced);
+      const fresh = checklistFrom(e, { rules: prevRules }, cl.done, first);
+      if (fresh.length) {
+        const checklist = { ...cl, done: [...cl.done, ...fresh] };
+        writeChecklist(checklist);
+        set({ checklist });
+        // The first snapshot only records what was already true: no congratulations on opening the app.
+        const mascot = (e.t === 'snapshot' ? e.snapshot.settings?.mascot : get().settings?.mascot) !== false;
+        if (mascot && !first) {
+          const n = checklist.done.length;
+          set({ lumiBubbles: enqueue(get().lumiBubbles, { id: ++lumiSeq, at: Date.now(), kind: 'cheer', mood: 'success', celebrate: true, text: { key: 'lumi.bubble.cheer', params: { n } } }) });
+        }
+      }
+    }
+    if (e.t === 'snapshot' && !get().checklistSynced) set({ checklistSynced: true });
+    if (e.t === 'cli.status' && !get().cliSynced) set({ cliSynced: true });
   },
 }));

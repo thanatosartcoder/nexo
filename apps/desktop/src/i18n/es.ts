@@ -31,6 +31,16 @@ export const es = {
   },
   settings: {
     title: 'Ajustes',
+    sections: {
+      general: 'General',
+      routing: 'Modelos y enrutado',
+      local: 'IA local',
+      providers: 'Proveedores',
+      code: 'Código y git',
+      workspaces: 'Workspaces',
+      integrations: 'Integraciones',
+      navAria: 'Secciones de ajustes',
+    },
     unavailable: 'Los ajustes están disponibles con el orquestador real (`pnpm core`).',
     language: {
       hint: 'Se aplica al momento en toda la app y en la bandeja.',
@@ -211,6 +221,11 @@ export const es = {
       useDetected: 'Usar detectado: {command}',
       testCmdHint: 'Máximo 5 min por ejecución. Por seguridad nunca se ejecuta un comando sin que tú lo confirmes aquí. Vacío = desactivado.',
     },
+    mascot: {
+      title: 'Lumi, la mascota',
+      hint: 'Lumi te acompaña en la barra superior, anuncia lo importante y vive en la ciudad. Si la apagas, los avisos vuelven a ser notificaciones normales.',
+      toggle: 'Mostrar a Lumi',
+    },
     tray: {
       title: 'Notificaciones y barra de menús',
       hint: 'Las notificaciones del sistema solo aparecen cuando la ventana no está activa. El permiso lo concedes tú en el sistema.',
@@ -276,6 +291,60 @@ export const es = {
       save: 'Guardar perfil',
       newProfile: 'Nuevo perfil de workspace',
     },
+  },
+  lumi: {
+    aria: {
+      idle: 'Lumi: sin tareas en marcha',
+      working: 'Lumi: {n, plural, one {# agente trabajando} other {# agentes trabajando}}',
+      success: 'Lumi: ¡hecho!',
+      error: 'Lumi: algo falló',
+      sleeping: 'Lumi: sin cuota, en pausa',
+    },
+    bubble: {
+      readyForReview: '"{title}" está lista para revisar',
+      testsFailed: 'Las pruebas del proyecto están fallando',
+      switched: 'Cambié a {model}: se acabó la cuota',
+      switchedPlain: 'Cambié de modelo: se acabó la cuota',
+      allExhausted: 'Sin cuota en toda la cadena; pauso hasta que vuelva',
+      prMerged: '¡PR #{n} mergeado!',
+      ciFailed: 'El CI del PR #{n} falló',
+      ciFailedMany: 'El CI falló en {count} PRs',
+      cheer: '{n, plural, =6 {¡Ya dominas Nexo!} other {# de 6 pasos hechos}}',
+    },
+    explore: {
+      modules: 'Estoy recorriendo {name}… encontré {n, plural, one {1 módulo} other {# módulos}}.',
+      biggest: 'El más grande es {module}: es el edificio más alto.',
+      language: 'Está escrito sobre todo en {lang}.',
+      tests: 'Y tiene tests. ¡Bien!',
+      noTests: 'No encontré tests; te los puedo ayudar a crear.',
+    },
+    tooltip: {
+      summary: '{n, plural, one {# agente trabajando} other {# agentes trabajando}} · {quota}',
+      summaryNoQuota: '{n, plural, one {# agente trabajando} other {# agentes trabajando}}',
+      idle: 'Sin tareas en marcha',
+    },
+    dock: {
+      minimize: 'Minimizar a Lumi',
+      restore: 'Mostrar a Lumi',
+      move: 'Mover a otra esquina',
+    },
+    panel: {
+      title: 'Lumi',
+      running: 'En marcha',
+      quotas: 'Cuotas',
+      history: 'Lo último',
+      none: 'Nada por ahora',
+    },
+  },
+  starter: {
+    title: '¡Tu ciudad está lista! ¿Por dónde empezamos?',
+    task: 'Primera tarea',
+    taskHint: 'Escribe qué quieres y yo elijo el modelo.',
+    flow: 'Flujo a medida',
+    flowHint: 'Lo genero a partir de tu repositorio.',
+    ticket: 'Importar un ticket',
+    ticketHint: 'Pega un enlace de Jira o GitHub Issues.',
+    close: 'Cerrar sugerencias',
   },
   topbar: {
     simulated: 'Simulado',
@@ -1358,7 +1427,6 @@ export const es = {
     editorOption: 'Editor · {name}',
     editorOptionDirty: 'Editor · {name} (sin guardar)',
     emptyEditing: 'Abre un flujo en Flujos de trabajo o arrastra un bloque aquí.',
-    empty: 'Sin pasos.',
     retryEdge: 'si falla · máx. {max}',
     whyEnded: 'Este flujo terminó sin completarse: aplícalo de nuevo a la tarea.',
     whyMerged: 'La tarea ya se fusionó: crea una nueva para seguir.',
@@ -1791,6 +1859,14 @@ export const es = {
       rerunFailed: 'Re-ejecutar fallidos',
       fixWithAgent: 'Arreglar CI con agente',
     },
+  },
+  empty: {
+    tasks: 'Nada en marcha. ¿Qué construimos?',
+    prs: 'Ningún PR por aquí',
+    worktrees: 'Sin worktrees activos',
+    canvas: 'Lienzo en blanco',
+    context: 'Aún no hay nada guardado',
+    achievements: 'Tu primer logro está a una tarea',
   },
   app: {
     renderError: 'Error al renderizar esta vista',
@@ -2270,8 +2346,8 @@ export const es = {
   },
 } as const;
 
-type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
-type Paths<T, P extends string = ''> = {
+export type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
+export type Paths<T, P extends string = ''> = {
   [K in keyof T & string]: T[K] extends string ? `${P}${K}` : Paths<T[K], `${P}${K}.`>;
 }[keyof T & string];
 

@@ -44,6 +44,7 @@ import { MiniCiBar, PrCiPipeline, summarizeChecks } from '../components/PrCiPipe
 import { PrCreateModal } from '../components/PrCreateModal';
 import { MarkdownView } from '../components/MarkdownView';
 import { Glass, Pill, cx } from '../components/primitives';
+import { EmptyState } from '../components/EmptyState';
 import { useHub } from '../state/store';
 import { slotParts, uiText, type UiText } from '../state/uiText';
 import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
@@ -1192,7 +1193,7 @@ export function PrsScreen() {
   const hasReviewFeedback = latestReviews.length > 0 || activeThreads.length > 0;
 
   return (
-    <div className="flex h-full min-h-0 flex-1 gap-4">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 gap-4">
       {/* Left column: PR list & filters */}
       <aside className="flex w-[348px] shrink-0 min-h-0 flex-col gap-3">
         {/* Top header row */}
@@ -1302,6 +1303,13 @@ export function PrsScreen() {
               <Loader2 size={20} className="animate-spin text-text-muted" />
               <p className="text-xs text-text-muted">{t('prs.loadingList')}</p>
             </div>
+          ) : filteredPrs.length === 0 && !search.trim() ? (
+            <EmptyState
+              pose="fishing"
+              title={t('empty.prs')}
+              hint={uiFilter === 'mine' ? t('prs.empty.mine') : uiFilter === 'review' ? t('prs.empty.review') : uiFilter === 'drafts' ? t('prs.empty.drafts') : t('prs.empty.default')}
+              action={uiFilter === 'mine' || uiFilter === 'review' || uiFilter === 'drafts' ? undefined : { label: t('prs.createPr'), onClick: () => setCreateOpen(true) }}
+            />
           ) : filteredPrs.length === 0 ? (
             <div className="rounded-[var(--radius-card)] border border-line bg-glass px-4 py-10 text-center">
               <p className="text-sm font-medium text-text-2">{t('prs.empty.title')}</p>
@@ -1377,15 +1385,15 @@ export function PrsScreen() {
 
                   <h2 className="mt-2 text-[17px] font-medium leading-snug text-text">{activePr.title}</h2>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+                  <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                     <button
                       type="button"
                       title={t('prs.copyBranch')}
                       onClick={() => handleCopyBranch(activePr.headRefName)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface/80 px-2 py-0.5 font-mono text-[11.5px] text-text-2 transition-colors hover:border-line-strong hover:text-text"
+                      className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-line bg-surface/80 px-2 py-0.5 font-mono text-[11.5px] text-text-2 transition-colors hover:border-line-strong hover:text-text"
                     >
                       <GitBranch size={12} className="text-blueprint" />
-                      <span>
+                      <span className="truncate">
                         {activePr.headRefName} → {activePr.baseRefName}
                       </span>
                       {copiedBranch ? <Check size={11} className="text-gemini" /> : <Copy size={11} className="text-text-muted" />}
