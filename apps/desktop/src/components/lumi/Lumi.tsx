@@ -20,6 +20,8 @@ export const MANTLE: Record<LumiMood, [string, string, string]> = {
 };
 const REST = '#4a63c4';
 // Eight tentacle paths (from the head rim at y≈54-58 down to y≈82), left to right.
+// Index 7 (the last, outermost on the viewer's side) is the tentacle the first-install welcome waves:
+// welcomeStyles targets `.lumi-body>g:nth-child(8)`, so keep the order or update that selector.
 const TENTACLES = [
   'M30 50 q-16 8 -18 24', 'M34 54 q-12 12 -10 26', 'M40 57 q-6 14 -4 25', 'M46 58 q-2 14 -1 24',
   'M54 58 q2 14 1 24', 'M60 57 q6 14 4 25', 'M66 54 q12 12 10 26', 'M70 50 q16 8 18 24',

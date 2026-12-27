@@ -4,12 +4,13 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { NotificationPrefs } from '@hub/shared';
 import { THEMES, THEME_LIST, themeGradientCss, type ThemeId } from '@hub/ui';
 import { Lumi, useMascotEnabled } from '../lumi/Lumi';
-import { hasKey, loadNamespace, setLocale, useLocale, useT } from '../../i18n';
+import { isNamespaceLoaded, loadNamespace, setLocale, useLocale, useT } from '../../i18n';
 import { inTauri, pickAndAddRepo } from '../../state/core';
 import { formatShortcutBadge, useSetupChecks } from '../../state/setupChecks';
 import { useHub } from '../../state/store';
 import { themeText } from '../../state/themeLabel';
-import { FEATURE_IDS, FLY_MS, KNOWN_CLIS, WELCOME_STEPS, chipList, createFinisher, flyDelta, glowTransform, readyProviders } from './welcomeLogic';
+import { FEATURE_IDS, FLY_MS, KNOWN_CLIS, WELCOME_STEPS, chipList, createFinisher, flyDelta, glowTransform, readyProviders, shouldFly } from './welcomeLogic';
+import { pickLanguage, pickTheme, toggleNotification } from './welcomeActions';
 import { WELCOME_CSS } from './welcomeStyles';
 
 /** Notification prefs offered in step 5; the rest stay in Settings → General. */
@@ -66,7 +67,7 @@ function QuickSettings() {
               aria-pressed={th.id === theme}
               aria-label={themeText(th, 'name', t)}
               title={themeText(th, 'subtitle', t)}
-              onClick={() => setTheme(th.id)}
+              onClick={() => pickTheme({ setTheme }, th.id)}
               className="nx-wl-sw"
               style={{ background: `linear-gradient(160deg, ${th.bgGlow}, ${th.bg})` }}
             />
@@ -84,7 +85,7 @@ function QuickSettings() {
               data-lang={l}
               aria-pressed={locale === l}
               className="nx-wl-pill"
-              onClick={() => setLocale(l).catch(() => showToast({ kind: 'error', text: { key: 'settings.language.loadFailed' } }))}
+              onClick={() => void pickLanguage({ setLocale, showToast }, l)}
             >
               {l === 'es' ? t('welcome.quick.langEs') : t('welcome.quick.langEn')}
             </button>
@@ -104,8 +105,7 @@ function QuickSettings() {
                 aria-pressed={on}
                 disabled={!hasSettings}
                 className="nx-wl-pill"
-                // Same command as Settings → General → notifications.
-                onClick={() => send({ c: 'settings.update', patch: { notifications: { ...(notifications ?? {}), [key]: !on } } })}
+                onClick={() => toggleNotification({ send }, notifications, key)}
               >
                 {t(`welcome.quick.notif.${key}`)}
               </button>
@@ -282,10 +282,11 @@ export function WelcomeStep({
         <h2 id="welcome-title" className="nx-wl-t1">
           {t('welcome.first.title')}
         </h2>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 8 }}>
-          {lumi}
-          <p className="nx-wl-bubble">{t('welcome.first.body')}</p>
-        </div>
+      </div>
+      {/* Outside the faded set (nx-wl-keep) so Lumi stays visible while she flies; only the bubble fades. */}
+      <div className="nx-wl-keep" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        {lumi}
+        <p className="nx-wl-bubble">{t('welcome.first.body')}</p>
       </div>
     </div>
   );
@@ -306,9 +307,14 @@ export function Welcome() {
   const t = useT();
   const [step, setStep] = useState(0);
   // Text lives in a lazy namespace: until it arrives, only the themed background shows.
-  const [textReady, setTextReady] = useState(() => hasKey('welcome.hello.title'));
+  const [textReady, setTextReady] = useState(() => isNamespaceLoaded('welcome'));
   const [flying, setFlying] = useState<CSSProperties | undefined>();
   const lumiRef = useRef<HTMLDivElement>(null);
+  // The finisher is created once; it reads the current step through this ref.
+  const stepRef = useRef(step);
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
   const rootRef = useRef<HTMLDivElement>(null);
   const mascot = useMascotEnabled();
   const send = useHub((s) => s.send);
@@ -348,9 +354,11 @@ export function Welcome() {
       reducedMotion: () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       fly: () => {
         const el = lumiRef.current;
-        // No flight when there is nowhere to land: mascot off, or the city on screen hides her.
+        // No flight when there is nowhere to land (mascot off, the city hides her dock) or no Lumi on this step:
+        // steps 2, 4 and 5 close instantly instead (see shouldFly).
         const st = useHub.getState();
-        if (!el || st.settings?.mascot === false || (st.section === 'map' && st.mapView === 'city')) return false;
+        const cityVisible = st.section === 'map' && st.mapView === 'city';
+        if (!el || !shouldFly({ step: stepRef.current, cityVisible, mascotOn: st.settings?.mascot !== false })) return false;
         const d = flyDelta(el.getBoundingClientRect(), useHub.getState().lumiDock, window.innerWidth, window.innerHeight);
         setFlying({ transform: `translate(${d.dx}px, ${d.dy}px) scale(${d.scale})`, transition: `transform ${FLY_MS}ms ease-in-out` });
       },

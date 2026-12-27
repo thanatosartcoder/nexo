@@ -31,25 +31,42 @@ export type Namespace = 'welcome';
 /** Any key `t()` knows: the main dictionary plus every lazy namespace (only valid once its namespace is loaded). */
 export type AnyKey = MessageKey | WelcomeKey;
 type Tree = Record<string, unknown>;
-const NAMESPACES: Record<Namespace, { es: () => Promise<Tree>; en: () => Promise<Tree> }> = {
+type Loaders = { es: () => Promise<Tree>; en: () => Promise<Tree> };
+const NAMESPACES: Record<Namespace, Loaders> = {
   welcome: {
     es: () => import('./ns/welcome.es').then((m) => m.welcome),
     en: () => import('./ns/welcome.en').then((m) => m.welcome),
   },
 };
+/** Namespaces whose Spanish is merged into ES (English follows them into EN). */
 const loadedNs = new Set<Namespace>();
+const enMerged = new Set<Namespace>();
 const nsLoads = new Map<Namespace, Promise<void>>();
 const nsEnglish = new Map<Namespace, Promise<void>>();
 
-/** Merges a namespace's English into EN, once (EN must be loaded). */
+/** Test seam: reads a namespace's loaders, or replaces them (to simulate a failed chunk). */
+export function namespaceLoaders(name: Namespace, next?: Loaders): Loaders {
+  if (next) NAMESPACES[name] = next;
+  return NAMESPACES[name];
+}
+
+/** Merges a namespace's English into EN, once (EN must be loaded); a failure is retried by the next caller. */
 function mergeEnglish(name: Namespace): Promise<void> {
   let p = nsEnglish.get(name);
   if (!p) {
-    p = NAMESPACES[name].en().then((tree) => void flatten(tree, `${name}.`, EN!));
+    p = NAMESPACES[name].en().then((tree) => {
+      flatten(tree, `${name}.`, EN!);
+      enMerged.add(name);
+    });
     p.catch(() => nsEnglish.delete(name));
     nsEnglish.set(name, p);
   }
   return p;
+}
+
+/** Fully loaded: its Spanish is merged, and its English too whenever English is loaded. */
+export function isNamespaceLoaded(name: Namespace): boolean {
+  return loadedNs.has(name) && (!EN || enMerged.has(name));
 }
 
 /** The English dictionary, loaded on demand once and shared by setLocale and search; carries every loaded namespace. */
@@ -73,17 +90,17 @@ async function english(): Promise<Map<string, string>> {
 export function loadNamespace(name: Namespace): Promise<void> {
   let p = nsLoads.get(name);
   if (!p) {
-    loadedNs.add(name);
     p = (async () => {
-      flatten(await NAMESPACES[name].es(), `${name}.`, ES);
+      // Spanish merges once; a retry after a failed English merge only fetches English.
+      if (!loadedNs.has(name)) {
+        flatten(await NAMESPACES[name].es(), `${name}.`, ES);
+        loadedNs.add(name);
+      }
       if (EN) await mergeEnglish(name);
       // The pseudo-locale is a copy of ES: rebuild it so the namespace shows up there too.
       if (current === 'xx') active = await dictionaryFor('xx');
     })();
-    p.catch(() => {
-      nsLoads.delete(name);
-      loadedNs.delete(name);
-    });
+    p.catch(() => nsLoads.delete(name));
     nsLoads.set(name, p);
   }
   return p;

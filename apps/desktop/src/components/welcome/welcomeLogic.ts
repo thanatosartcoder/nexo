@@ -14,6 +14,17 @@ export function glowTransform(step: number): string {
   return `translateX(calc(${GLOW_X[step] ?? 50}vw - 50%))`;
 }
 
+/** Steps that show the big Lumi (1, 3 and 6): the only ones she can fly to her dock from. */
+const LUMI_STEPS: readonly number[] = [0, 2, 5];
+
+/**
+ * Whether closing flies Lumi to her dock. Steps 2, 4 and 5 show no Lumi, so closing there (Skip, Escape) is an
+ * instant close: no Lumi is added just to fly her. Never over the city (it hides her dock) or with the mascot off.
+ */
+export function shouldFly(x: { step: number; cityVisible: boolean; mascotOn: boolean }): boolean {
+  return x.mascotOn && !x.cityVisible && LUMI_STEPS.includes(x.step);
+}
+
 /** The features step 2 tells as stories (keys under welcome.features.<id>). */
 export const FEATURE_IDS = ['city', 'worktrees', 'router', 'context', 'flows', 'tickets'] as const;
 export type FeatureId = (typeof FEATURE_IDS)[number];

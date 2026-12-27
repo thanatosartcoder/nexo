@@ -128,3 +128,16 @@ describe('welcome 2.0 step helpers', () => {
     expect(chipList('Kanban|Diff estilo IDE| |Terminal')).toEqual(['Kanban', 'Diff estilo IDE', 'Terminal']);
   });
 });
+
+import { shouldFly } from './welcomeLogic';
+
+describe('shouldFly', () => {
+  const ok = { cityVisible: false, mascotOn: true };
+  it('flies only from the steps that show Lumi (1, 3 and 6)', () => {
+    expect([0, 1, 2, 3, 4, 5].filter((step) => shouldFly({ step, ...ok }))).toEqual([0, 2, 5]);
+  });
+  it('never over the city or with the mascot off', () => {
+    expect(shouldFly({ step: 0, cityVisible: true, mascotOn: true })).toBe(false);
+    expect(shouldFly({ step: 5, cityVisible: false, mascotOn: false })).toBe(false);
+  });
+});

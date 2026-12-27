@@ -105,7 +105,9 @@ describe('<Welcome>', () => {
     expect(count(out, /aria-pressed="false"[^>]*>Se agota una cuota/g)).toBe(1);
   });
 
-  it('step 6 closes with Lumi’s invitation', () => {
-    expect(renderToString(<WelcomeStep step={5} />)).toContain('Todo listo para empezar');
+  it('step 6 closes with Lumi’s invitation, Lumi kept out of the set that fades while she flies', () => {
+    const out = renderToString(<WelcomeStep step={5} lumi={<i data-lumi />} />);
+    expect(out).toContain('Todo listo para empezar');
+    expect(out).toMatch(/<div class="nx-wl-keep"[^>]*><i data-lumi="true"><\/i><p class="nx-wl-bubble">/);
   });
 });

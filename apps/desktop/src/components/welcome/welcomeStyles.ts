@@ -53,8 +53,10 @@ button.nx-wl-pill:hover{background:var(--color-glass-hover)}
 .nx-wl-seg{position:relative;width:22px;height:3px;border-radius:2px;overflow:hidden;background:var(--color-line-strong)}
 .nx-wl-seg>i{position:absolute;inset:0;background:var(--color-text);transform-origin:0 50%;transform:scaleX(0);transition:transform .5s ${EASE}}
 .nx-wl-seg[data-on=true]>i{transform:scaleX(1)}
+.nx-wl-keep{animation:nx-wl-rise .6s ${EASE} .36s both}
+.nx-wl-flying .nx-wl-stage{overflow:visible}
 .nx-wl-root :focus-visible{outline:2px solid var(--color-text);outline-offset:2px}
-.nx-wl-flying .nx-wl-scene>:not(.nx-wl-hero),.nx-wl-flying .nx-wl-foot,.nx-wl-flying .nx-wl-layer,.nx-wl-flying .nx-wl-halo{animation:none;opacity:0;transition:opacity .3s}
+.nx-wl-flying .nx-wl-scene>:not(.nx-wl-hero):not(.nx-wl-keep),.nx-wl-flying .nx-wl-bubble,.nx-wl-flying .nx-wl-foot,.nx-wl-flying .nx-wl-layer,.nx-wl-flying .nx-wl-halo{animation:none;opacity:0;transition:opacity .3s}
 @keyframes nx-wl-fade{from{opacity:0}to{opacity:1}}
 @keyframes nx-wl-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes nx-wl-enter{from{opacity:0;transform:translateY(60px) scale(.7)}to{opacity:1;transform:none}}
