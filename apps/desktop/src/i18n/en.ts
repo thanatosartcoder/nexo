@@ -315,6 +315,11 @@ export const en: EnMessages = {
       summaryNoQuota: '{n, plural, one {# agent working} other {# agents working}}',
       idle: 'Nothing running',
     },
+    dock: {
+      minimize: 'Minimize Lumi',
+      restore: 'Show Lumi',
+      move: 'Move to another corner',
+    },
     panel: {
       title: 'Lumi',
       running: 'Running',

@@ -315,6 +315,11 @@ export const es = {
       summaryNoQuota: '{n, plural, one {# agente trabajando} other {# agentes trabajando}}',
       idle: 'Sin tareas en marcha',
     },
+    dock: {
+      minimize: 'Minimizar a Lumi',
+      restore: 'Mostrar a Lumi',
+      move: 'Mover a otra esquina',
+    },
     panel: {
       title: 'Lumi',
       running: 'En marcha',

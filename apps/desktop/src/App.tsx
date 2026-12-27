@@ -10,6 +10,7 @@ import { SwitchNotice } from './components/SwitchNotice';
 import { PermissionPrompt } from './components/PermissionPrompt';
 import { Toasts } from './components/Toasts';
 import { LumiStyles } from './components/lumi/LumiStyles';
+import { LumiFloating } from './components/lumi/LumiFloating';
 import { useMascotEnabled } from './components/lumi/useMascot';
 import { Glass, Pill } from './components/primitives';
 import { CommandPalette } from './components/CommandPalette';
@@ -266,6 +267,7 @@ export function App() {
       <PermissionPrompt />
       <SwitchNotice />
       <Toasts />
+      <LumiFloating />
       {mascot && <LumiStyles />}
     </div>
   );

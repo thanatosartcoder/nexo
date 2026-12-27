@@ -16,6 +16,7 @@ import { uiText, type UiText } from './uiText';
 import { applyTheme, loadSavedTheme } from './theme';
 import { isThemeId } from '@hub/ui';
 import { machineFromEvent } from './machineVisual';
+import { readLumiDock, writeLumiDock, type LumiDock } from '../components/lumi/lumiDock';
 import { readSettingsSection, writeSettingsSection, type SettingsSection } from '../screens/settings/sections';
 import type {
   MachineInfo,
@@ -294,6 +295,9 @@ interface HubState {
   lumiDismiss: () => void;
   /** Task ids whose model switch was undone (newest first, max 5): the panel hides their Undo. */
   lumiUndone: string[];
+  /** Corner Lumi floats in and whether it is collapsed to a small bubble; remembered in localStorage. */
+  lumiDock: LumiDock;
+  setLumiDock: (d: LumiDock) => void;
 }
 
 export interface Celebration {
@@ -374,6 +378,11 @@ export const useHub = create<HubState>((set, get) => ({
   lumiBubbles: { queue: [] },
   lumiHistory: [],
   lumiUndone: [],
+  lumiDock: readLumiDock(),
+  setLumiDock: (lumiDock) => {
+    writeLumiDock(lumiDock);
+    set({ lumiDock });
+  },
   flows: [],
   workflows: [],
   pendingPermissions: [],

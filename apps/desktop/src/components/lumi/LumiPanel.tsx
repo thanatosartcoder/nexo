@@ -6,6 +6,7 @@ import { useLumiState } from './useLumiState';
 import { useHub } from '../../state/store';
 import { intlLocale, useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
+import type { LumiCorner } from './lumiDock';
 import type { LumiBubble } from '../../state/lumiBubbles';
 
 /** Same window as the undo toast (Toasts.tsx LIFETIME.undo). */
@@ -21,8 +22,23 @@ export function undoable(history: LumiBubble[], undone: string[], now: number): 
   return { id: b.id, taskId: b.target.taskId };
 }
 
+/** Corner order of «Mover a otra esquina». */
+const NEXT_CORNER: Record<LumiCorner, LumiCorner> = { br: 'bl', bl: 'tl', tl: 'tr', tr: 'br' };
+
 /** Status popover: running tasks, top quota per provider and the latest Lumi bubbles. */
-export function LumiPanel({ onClose, anchor }: { onClose: () => void; anchor?: RefObject<HTMLElement | null> }) {
+export function LumiPanel({
+  onClose,
+  anchor,
+  placement = 'down',
+  align = 'left',
+}: {
+  onClose: () => void;
+  anchor?: RefObject<HTMLElement | null>;
+  /** 'up' opens above the anchor (Lumi in a bottom corner), 'down' below it. */
+  placement?: 'up' | 'down';
+  /** Edge of the anchor the panel lines up with. */
+  align?: 'left' | 'right';
+}) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const { mood, agents, label } = useLumiState();
@@ -41,6 +57,8 @@ export function LumiPanel({ onClose, anchor }: { onClose: () => void; anchor?: R
     for (const q of quotas) if (q.model === '*' && !q.stale) top.set(q.provider, Math.max(top.get(q.provider) ?? 0, q.usedPct));
     return [...top.entries()];
   }, [quotas]);
+  const dock = useHub((s) => s.lumiDock);
+  const setLumiDock = useHub((s) => s.setLumiDock);
   const undo = useMemo(() => undoable(history, undone, openedAt), [history, undone, openedAt]);
 
   useEffect(() => {
@@ -63,12 +81,23 @@ export function LumiPanel({ onClose, anchor }: { onClose: () => void; anchor?: R
       ref={ref}
       role="dialog"
       aria-label={t('lumi.panel.title')}
-      className="absolute left-0 top-[calc(100%+8px)] z-40 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
+      style={{ [placement === 'up' ? 'bottom' : 'top']: 'calc(100% + 8px)', [align]: 0 }}
+      className="absolute z-40 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
     >
       <div className="flex items-center gap-2 px-2 py-1">
         <Lumi size="md" mood={mood} agents={agents} label={label} />
         <p className="text-sm text-text">{label}</p>
       </div>
+      <button
+        type="button"
+        onClick={() => {
+          setLumiDock({ ...dock, corner: NEXT_CORNER[dock.corner] });
+          onClose();
+        }}
+        className="flex h-9 w-full items-center rounded-[10px] px-3 text-left text-[13px] text-text-2 hover:bg-glass-hover"
+      >
+        {t('lumi.dock.move')}
+      </button>
       <p className="label-mono px-2 pt-2">{t('lumi.panel.running')}</p>
       {running.length === 0 && <p className="px-2 py-1 text-[13px] text-text-muted">{t('lumi.panel.none')}</p>}
       {running.map((x) => (
