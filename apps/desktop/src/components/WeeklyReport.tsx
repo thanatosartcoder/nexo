@@ -6,7 +6,7 @@ import { useHub } from '../state/store';
 import { fmt, t as tNow, useT, type MessageKey } from '../i18n';
 import { Glass, Pill, ProviderBadge, cx } from './primitives';
 
-const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode' };
+const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode', local: 'Local' };
 const ROLE: Record<string, MessageKey> = {
   planner: 'roles.planner',
   investigator: 'roles.investigator',

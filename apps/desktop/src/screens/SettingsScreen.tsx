@@ -238,8 +238,14 @@ export function SettingsScreen() {
 
   const byProvider = (p: Provider) => models.filter((m) => m.provider === p);
   const setTable = (table: AssignmentTable) => send({ c: 'settings.update', patch: { table } });
-  const setRow = (i: number, provider: 'claude' | 'gemini', model: string) =>
-    setTable({ ...settings.table, rows: settings.table.rows.map((r, j) => (j === i ? { ...r, [provider]: model } : r)) });
+  // Provisional two-column editing over the chains (Task 11 replaces it): chain[0] = gemini column, chain[1] = claude column.
+  const withSlot = (chain: string[], slot: 0 | 1, model: string): string[] => {
+    const next = [...chain];
+    next[slot] = model;
+    return [...new Set(next.filter(Boolean))];
+  };
+  const setRow = (i: number, slot: 0 | 1, model: string) =>
+    setTable({ ...settings.table, rows: settings.table.rows.map((r, j) => (j === i ? { ...r, chain: withSlot(r.chain, slot, model) } : r)) });
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -409,17 +415,17 @@ export function SettingsScreen() {
                 <td className="py-2 pr-4">
                   <ModelSelect
                     label={t('settings.routing.defaultClaudeAria')}
-                    value={settings.table.defaultClaude}
+                    value={settings.table.defaultChain[1] ?? ''}
                     models={byProvider('claude')}
-                    onChange={(m) => setTable({ ...settings.table, defaultClaude: m })}
+                    onChange={(m) => setTable({ ...settings.table, defaultChain: withSlot(settings.table.defaultChain, 1, m) })}
                   />
                 </td>
                 <td className="py-2">
                   <ModelSelect
                     label={t('settings.routing.defaultModelAria')}
-                    value={settings.table.defaultModel}
+                    value={settings.table.defaultChain[0] ?? ''}
                     models={models}
-                    onChange={(m) => setTable({ ...settings.table, defaultModel: m })}
+                    onChange={(m) => setTable({ ...settings.table, defaultChain: withSlot(settings.table.defaultChain, 0, m) })}
                   />
                 </td>
               </tr>
@@ -428,10 +434,10 @@ export function SettingsScreen() {
                   <td className="py-2 pr-4 font-mono text-sm text-text">{r.levels.join('–')}</td>
                   <td className="py-2 pr-4 text-sm text-text-2">{routingRowLabel(r, t)}</td>
                   <td className="py-2 pr-4">
-                    <ModelSelect label={t('settings.routing.claudeAria', { levels: r.levels.join('–') })} value={r.claude} models={byProvider('claude')} onChange={(m) => setRow(i, 'claude', m)} />
+                    <ModelSelect label={t('settings.routing.claudeAria', { levels: r.levels.join('–') })} value={r.chain[1] ?? ''} models={byProvider('claude')} onChange={(m) => setRow(i, 1, m)} />
                   </td>
                   <td className="py-2">
-                    <ModelSelect label={t('settings.routing.geminiAria', { levels: r.levels.join('–') })} value={r.gemini} models={byProvider('gemini')} onChange={(m) => setRow(i, 'gemini', m)} />
+                    <ModelSelect label={t('settings.routing.geminiAria', { levels: r.levels.join('–') })} value={r.chain[0] ?? ''} models={byProvider('gemini')} onChange={(m) => setRow(i, 0, m)} />
                   </td>
                 </tr>
               ))}

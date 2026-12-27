@@ -5,7 +5,7 @@ import { fmt, describeMsg, intlLocale, useT, type MessageKey } from '../i18n';
 import { useHub } from '../state/store';
 import { ProviderBadge, cx } from './primitives';
 
-const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode' };
+const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode', local: 'Local' };
 const WINDOW_LABEL = { '5h': 'quotas.window.5h', '7d': 'quotas.window.7d' } as const satisfies Record<string, MessageKey>;
 const EFFORTS = [
   { value: 'low', label: 'quotas.effortLow' },

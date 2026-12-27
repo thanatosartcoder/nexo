@@ -1,21 +1,5 @@
-import { msg, type AssignmentRow, type AssignmentTable, type ModelRef, type Msg, type Provider } from '@hub/shared';
-
-export type { AssignmentRow, AssignmentTable };
+import { msg, type ModelRef, type Msg, type Provider } from '@hub/shared';
 import type { Projection } from './projection';
-
-/**
- * SPEC §7.2. "Gemini 4 Argon" doesn't exist in agy (only "Orchestrator
- * (Argon)"), so level 3 uses Neon until the user decides (ADR-0006).
- */
-export const DEFAULT_TABLE: AssignmentTable = {
-  defaultModel: 'gemini-4-neon',
-  defaultClaude: 'claude-sonnet-5-5',
-  rows: [
-    { levels: [1, 2], label: 'Renombrar, tests simples, docs', claude: 'claude-haiku-5-5', gemini: 'gemini-4-hydrogen' },
-    { levels: [3], label: 'Features normales', claude: 'claude-sonnet-5-5', gemini: 'gemini-4-neon' },
-    { levels: [4, 5], label: 'Arquitectura, bugs difíciles, tareas largas', claude: 'claude-opus-5-5', gemini: 'gemini-4-carbon' },
-  ],
-};
 
 /** Capability tier, comparable to a task level (by API price class). */
 const TIERS: Record<string, number> = {
@@ -29,17 +13,6 @@ const TIERS: Record<string, number> = {
 
 export function tierOf(model: string): number {
   return TIERS[model] ?? 3;
-}
-
-export function rowFor(table: AssignmentTable, level: number): AssignmentRow | undefined {
-  return table.rows.find((r) => r.levels.includes(level));
-}
-
-/** Candidate list: the level row plus the default model (SPEC §7.3), without duplicates. */
-export function candidatesFor(table: AssignmentTable, level: number): string[] {
-  const row = rowFor(table, level);
-  const ids = [row?.gemini, row?.claude, table.defaultModel, table.defaultClaude].filter((m): m is string => !!m);
-  return [...new Set(ids)];
 }
 
 export interface CandidateState {

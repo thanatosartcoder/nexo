@@ -2116,6 +2116,13 @@ export const es = {
         noRoom: 'la cuota no alcanza para la tarea',
       },
     },
+    routing: {
+      table: {
+        emptyChain: 'Cada fila necesita al menos un modelo.',
+        duplicate: 'Una fila repite el mismo modelo.',
+        tooLong: 'Una fila admite hasta 5 modelos.',
+      },
+    },
     ticket: {
       badReference: 'Pega una URL de Jira (…/browse/KEY-123), GitHub Issue (…/issues/42 o #42) o Linear.',
       ghFailed: 'No pude leer el issue {key} con gh ({detail}). Verifica que gh esté autenticado.',

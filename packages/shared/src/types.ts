@@ -1,6 +1,6 @@
 import type { Msg } from './messages';
 
-export type Provider = 'claude' | 'gemini' | 'opencode';
+export type Provider = 'claude' | 'gemini' | 'opencode' | 'local';
 
 export type Role =
   | 'planner'
@@ -437,20 +437,28 @@ export interface GameView {
   recent: XpEventView[];
 }
 
-/** One row of the editable assignment table (SPEC §7.2). */
-export interface AssignmentRow {
+/** One row of the editable priority table (SPEC §7.2, Fase 19): an ordered chain of model ids. */
+export interface PriorityRow {
   levels: number[];
   label: string;
-  claude: string;
-  gemini: string;
+  chain: string[];
 }
 
+/** Kept as an alias so existing imports keep working. */
+export type AssignmentRow = PriorityRow;
+
 export interface AssignmentTable {
-  /** Model for every task without a manual assignment (Gemini 4 Neon). */
+  version: 2;
+  /** Chain for every task whose level has no row. */
+  defaultChain: string[];
+  rows: PriorityRow[];
+}
+
+/** Legacy shape, read-only (Fase 19 migrates it). */
+export interface AssignmentTableV1 {
   defaultModel: string;
-  /** Claude fallback for the default row (agreed: Sonnet 5.5). */
   defaultClaude: string;
-  rows: AssignmentRow[];
+  rows: { levels: number[]; label: string; claude: string; gemini: string }[];
 }
 
 export type ThemeId = 'espresso' | 'ocean' | 'forest' | 'amethyst' | 'sunset' | 'obsidian';

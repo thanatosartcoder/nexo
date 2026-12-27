@@ -50,6 +50,7 @@ export const providerColor = {
   claude: color.claude,
   gemini: color.gemini,
   opencode: color.blueprint,
+  local: color.blueprint,
 } as const;
 
 export function levelColor(level: number): string {

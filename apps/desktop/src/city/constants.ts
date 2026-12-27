@@ -20,6 +20,7 @@ export const tint = {
   claude: new Color(color.claude),
   gemini: new Color(color.gemini),
   opencode: new Color(color.blueprint),
+  local: new Color(color.blueprint),
 };
 
 /** Deterministic 0..1 noise so windows don't flicker between renders. */

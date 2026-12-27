@@ -3,10 +3,11 @@ import {
   CLASSIFY_SCHEMA,
   DEFAULT_CRITICAL_MODULES,
   DEFAULT_TABLE,
-  candidatesFor,
+  chainFor,
   classifyHeuristic,
   classifyPrompt,
   forecast,
+  normalizeTable,
   parseClassification,
   project,
   select,
@@ -57,6 +58,7 @@ export class Routing {
         base = DEFAULT_SETTINGS;
       }
     }
+    base = { ...base, table: normalizeTable(base.table) };
     // Repo-specific testCommand overrides any global value (ADR-0022).
     if (localTestCmd !== undefined) {
       return { ...base, testCommand: localTestCmd || undefined };
@@ -73,7 +75,7 @@ export class Routing {
     const { testCommand: _ignored, ...globalCurrent } = current;
     const nextGlobal = { ...globalCurrent, ...globalPatch };
     this.d.repo.setSetting('router', JSON.stringify(nextGlobal));
-    if (patch.table?.defaultModel) this.d.repo.setSetting('default_model', patch.table.defaultModel);
+    if (patch.table?.defaultChain[0]) this.d.repo.setSetting('default_model', patch.table.defaultChain[0]);
     return this.settings();
   }
 
@@ -187,7 +189,8 @@ export class Routing {
   route(level: number, opts: { estimatedTokens?: number; manual?: string; exclude?: Provider[] } = {}): ModelRef | undefined {
     const s = this.settings();
     const catalog = this.d.catalog();
-    const ids = candidatesFor(s.table, level).filter((id) => catalog.has(id));
+    // Provisional (Task 3 replaces select with pick): the level chain plus the default chain, as before.
+    const ids = [...new Set([...chainFor(s.table, level), ...s.table.defaultChain])].filter((id) => catalog.has(id));
     if (opts.manual && catalog.has(opts.manual) && !ids.includes(opts.manual)) ids.push(opts.manual);
     const candidates: CandidateState[] = ids.map((id) => {
       const model = catalog.get(id)!;
@@ -202,7 +205,7 @@ export class Routing {
     return select({
       level,
       candidates,
-      defaultModel: s.table.defaultModel,
+      defaultModel: s.table.defaultChain[0]!,
       manual: opts.manual,
       exclude: opts.exclude,
       switchAtPct: s.switchAtPct,

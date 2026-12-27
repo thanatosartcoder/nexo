@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // Relative import on purpose: the desktop bundle does not depend on @hub/router, only this test reads its defaults.
-import { DEFAULT_TABLE } from '../../../../packages/router/src/select';
+import { DEFAULT_TABLE } from '../../../../packages/router/src/table';
 import { setLocale, t } from '../i18n/locale';
 import { routingRowLabel } from './routingRows';
 

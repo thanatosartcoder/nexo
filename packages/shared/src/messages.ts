@@ -252,6 +252,9 @@ export const MSG_EN = {
   'router.discard.session': 'session at {pct}%',
   'router.discard.weekly': 'week exhausted',
   'router.discard.noRoom': 'the quota is not enough for the task',
+  'routing.table.emptyChain': 'Every row needs at least one model.',
+  'routing.table.duplicate': 'A row lists the same model twice.',
+  'routing.table.tooLong': 'A row can list up to 5 models.',
   // Ticket import. `ticket.needsSettings*` are the ones the UI answers with a “Go to Settings” button.
   'ticket.badReference': 'Paste a Jira (…/browse/KEY-123), GitHub Issue (…/issues/42 or #42) or Linear URL.',
   'ticket.ghFailed': 'Could not read issue {key} with gh ({detail}). Check that gh is signed in.',

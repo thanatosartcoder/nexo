@@ -2,7 +2,7 @@ import type { Msg } from './messages';
 import type { Provider } from './types';
 
 /** 'antigravity' replaces 'gemini-cli' for individual Google plans (antigravity/NOTES.md). */
-export type AdapterId = 'claude-code' | 'antigravity' | 'gemini-cli' | 'opencode';
+export type AdapterId = 'claude-code' | 'antigravity' | 'gemini-cli' | 'opencode' | 'local';
 export type Effort = 'low' | 'medium' | 'high';
 
 export interface ModelInfo {

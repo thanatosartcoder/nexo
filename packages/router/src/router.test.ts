@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ModelRef } from '@hub/shared';
 import {
   DEFAULT_TABLE,
-  candidatesFor,
+  chainFor,
   classifyPrompt,
   classifyHeuristic,
   forecast,
@@ -128,15 +128,10 @@ describe('select', () => {
     ...extra,
   });
 
-  it('uses the level row plus the default model as candidates', () => {
-    expect(candidatesFor(DEFAULT_TABLE, 1)).toEqual(['gemini-4-hydrogen', 'claude-haiku-5-5', 'gemini-4-neon', 'claude-sonnet-5-5']);
-    expect(candidatesFor(DEFAULT_TABLE, 3)).toEqual(['gemini-4-neon', 'claude-sonnet-5-5']);
-  });
-
   it('prefers Neon for normal work and stronger models for hard work', () => {
-    const level3 = select({ level: 3, defaultModel: 'gemini-4-neon', candidates: candidatesFor(DEFAULT_TABLE, 3).map((m) => state(m)) });
+    const level3 = select({ level: 3, defaultModel: 'gemini-4-neon', candidates: chainFor(DEFAULT_TABLE, 3).map((m) => state(m)) });
     expect(level3.chosen?.model).toBe('gemini-4-neon');
-    const level5 = select({ level: 5, defaultModel: 'gemini-4-neon', candidates: candidatesFor(DEFAULT_TABLE, 5).map((m) => state(m)) });
+    const level5 = select({ level: 5, defaultModel: 'gemini-4-neon', candidates: chainFor(DEFAULT_TABLE, 5).map((m) => state(m)) });
     expect(['gemini-4-carbon', 'claude-opus-5-5']).toContain(level5.chosen?.model);
   });
 

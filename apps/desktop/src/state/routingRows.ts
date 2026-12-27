@@ -2,7 +2,7 @@ import type { AssignmentRow } from '@hub/shared';
 import type { MessageKey, t as translate } from '../i18n';
 
 /**
- * Labels of the router's DEFAULT_TABLE rows (packages/router/src/select.ts), keyed by levels. They are stored in the
+ * Labels of the router's DEFAULT_TABLE rows (packages/router/src/table.ts), keyed by levels. They are stored in the
  * person's settings, so a row is translated only while it still holds its exact default; an edited label is shown as written.
  */
 const DEFAULT_ROWS: Record<string, { label: string; key: MessageKey }> = {
