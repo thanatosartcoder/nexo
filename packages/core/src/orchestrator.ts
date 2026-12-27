@@ -42,7 +42,7 @@ import {
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
 import { HubError, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
-import { RUN_CANCELLED } from '@hub/adapters';
+import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
@@ -247,6 +247,8 @@ export class Orchestrator {
       catalog: () => this.catalog,
       adapterFor: (p) => this.cfg.adapters.find((a) => a.provider === p && this.installed.has(a)),
       repoPath: cfg.repoPath,
+      localOnline: () => (this.cfg.adapters.find((a) => a.provider === 'local') as LocalAdapter | undefined)?.online() ?? false,
+      notify: (m) => this.emit(noticeEvent('info', m)),
     });
     this.city = new CityService(cfg.db, cfg.repoPath, () => {
       if (this.cityScope.length) {
@@ -348,12 +350,31 @@ export class Orchestrator {
 
   private readonly installed = new Set<ProviderAdapter>();
 
-  async init(): Promise<void> {
+  /**
+   * Re-reads which providers are installed and their model lists (local servers come and go),
+   * then pushes the result through `settings.updated`, which already carries `models`.
+   */
+  async refreshCatalog(): Promise<void> {
+    await this.loadCatalog();
+    this.emitSettings();
+  }
+
+  private async loadCatalog(): Promise<void> {
+    const installed = new Set<ProviderAdapter>();
+    const catalog = new Map<string, ModelRef>();
     for (const a of this.cfg.adapters) {
       if (!(await a.isInstalled())) continue;
-      this.installed.add(a);
-      for (const m of await a.listModels()) this.catalog.set(m.id, { provider: m.provider, model: m.id, label: m.label });
+      installed.add(a);
+      for (const m of await a.listModels()) catalog.set(m.id, { provider: m.provider, model: m.id, label: m.label });
     }
+    // Swapped at the end so readers never see a half-filled catalog.
+    this.installed.clear();
+    for (const a of installed) this.installed.add(a);
+    this.catalog = catalog;
+  }
+
+  async init(): Promise<void> {
+    await this.loadCatalog();
     const git = await isGitRepo(this.cfg.repoPath);
     this.useWorktrees = (this.cfg.worktrees ?? true) && git;
     if (git) {
@@ -602,8 +623,15 @@ export class Orchestrator {
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
           this.emitSettings();
+          if (cmd.patch.local !== undefined) await this.refreshCatalog();
           // Built-in templates are listed in the UI language (Fase 18 §4.3).
           if (cmd.patch.locale !== undefined) this.emit({ t: 'flows.updated', flows: this.library.entries() });
+          break;
+        case 'models.refresh':
+          await this.refreshCatalog();
+          break;
+        case 'local.test':
+          await this.testLocal(cmd.baseUrl, cmd.apiKey);
           break;
         case 'price.update':
           this.repo.setPrice(cmd.price);
@@ -954,6 +982,37 @@ export class Orchestrator {
       archivos,
     });
     return { text };
+  }
+
+  /** Probes a server without saving anything; the api key comes from the command and is never logged. */
+  private async testLocal(baseUrl: string, apiKey?: string): Promise<void> {
+    const client = new LocalClient({ baseUrl, apiKey });
+    const ping = await client.ping();
+    let models: string[] = [];
+    if (ping.ok) {
+      try {
+        models = (await client.listModels()).map((m) => m.id);
+      } catch {
+        // Counted below as unreachable.
+      }
+    }
+    if (!ping.ok || !models.length) {
+      this.emit({ t: 'local.testResult', ok: false, models: [], ms: ping.ms, msg: msg('local.unreachable', { url: baseUrl }) });
+      return;
+    }
+    // A tiny schema call on the first model tells whether the server honours response_format.
+    let jsonSchema = false;
+    try {
+      const r = await client.chatJson({
+        model: models[0]!,
+        prompt: 'Reply with {"ok": true}.',
+        schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+      });
+      jsonSchema = r.schemaUsed;
+    } catch {
+      jsonSchema = false;
+    }
+    this.emit({ t: 'local.testResult', ok: true, models, ms: ping.ms, jsonSchema });
   }
 
   private emitSettings(): void {
@@ -1790,7 +1849,7 @@ export class Orchestrator {
   modelRef(id: string): ModelRef {
     return (
       this.catalog.get(id) ?? {
-        provider: id.startsWith('gemini') ? 'gemini' : id.startsWith('claude') ? 'claude' : 'opencode',
+        provider: id.startsWith('local/') ? 'local' : id.startsWith('gemini') ? 'gemini' : id.startsWith('claude') ? 'claude' : 'opencode',
         model: id,
         label: id,
       }

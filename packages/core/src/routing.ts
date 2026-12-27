@@ -41,10 +41,15 @@ export interface RoutingDeps {
   now?: () => number;
   /** Whether the local model server answers (wired in Fase 19 task 5); undefined counts as offline. */
   localOnline?: () => boolean;
+  /** One-time notices (e.g. the internal local model did not answer). */
+  notify?: (m: Msg) => void;
 }
 
 /** Fase 2: classification, quota-aware model choice and quota forecasts (SPEC §7–§8). */
 export class Routing {
+  /** The `local.internalFallback` notice was shown and no local answer has come back since. */
+  private internalNoticed = false;
+
   constructor(private readonly d: RoutingDeps) {}
 
   private now(): number {
@@ -118,6 +123,9 @@ export class Routing {
   /**
    * One-shot structured answer from the cheapest model with quota (Haiku, then
    * Hydrogen). `parse` returns undefined to try the next model.
+   * When `internalModel` is set it goes first for every caller (classifier, flow generation,
+   * city organizing). If that model is local and does not answer, the next one is used and a
+   * single `local.internalFallback` notice is raised until a local model answers again.
    */
   async structured<T>(
     prompt: string,
@@ -125,17 +133,34 @@ export class Routing {
     parse: (output: unknown) => T | undefined,
     models: string[] = CLASSIFIERS,
   ): Promise<{ value: T; usage?: UsageEvent; model: ModelRef } | undefined> {
-    for (const id of models) {
+    const internal = this.settings().internalModel;
+    const order = internal ? [internal, ...models.filter((m) => m !== internal)] : models;
+    let internalFailed = false;
+    for (const id of order) {
+      const isInternal = id === internal;
       const model = this.d.catalog().get(id);
       const adapter = model && this.d.adapterFor(model.provider);
-      if (!model || !adapter?.structured || !this.hasQuota(model.provider)) continue;
+      const usable =
+        !!model && !!adapter?.structured && this.hasQuota(model.provider) && (model.provider !== 'local' || !!this.d.localOnline?.());
+      if (!usable) {
+        if (isInternal) internalFailed = true;
+        continue;
+      }
       try {
-        const { output, usage } = await adapter.structured({ prompt, model: id, schema, cwd: this.d.repoPath });
+        const { output, usage } = await adapter!.structured!({ prompt, model: id, schema, cwd: this.d.repoPath });
         const value = parse(output);
-        if (value !== undefined) return { value, usage, model };
+        if (value !== undefined) {
+          if (isInternal && model!.provider === 'local') this.internalNoticed = false;
+          else if (internalFailed && internal && !this.internalNoticed) {
+            this.internalNoticed = true;
+            this.d.notify?.(msg('local.internalFallback', { model: model!.label }));
+          }
+          return { value, usage, model: model! };
+        }
       } catch {
         // Try the next model.
       }
+      if (isInternal) internalFailed = true;
     }
     return undefined;
   }

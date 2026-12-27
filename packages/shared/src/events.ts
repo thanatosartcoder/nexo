@@ -66,6 +66,7 @@ export type HubEvent =
   | { t: 'memory.docs'; candidates: DocCandidate[] }
   | { t: 'task.similar'; taskId: string; matches: SimilarWork[] }
   | { t: 'report.ready'; report: WeeklyReport }
+  | { t: 'local.testResult'; ok: boolean; models: string[]; ms?: number; jsonSchema?: boolean; msg?: Msg }
   | { t: 'settings.updated'; settings: HubSettings; prices: ModelPrice[]; models?: ModelRef[] }
   | {
       t: 'switch.proposed';
@@ -178,6 +179,10 @@ export type HubCommand =
   /** Kanban moves, title/description/baseBranch edits and manual model choice; model null = back to the router. */
   | { c: 'task.update'; taskId: string; status?: Task['status']; model?: string | null; title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null }
   | { c: 'settings.update'; patch: Partial<HubSettings> }
+  /** Probe a local OpenAI-compatible server without saving anything; answers with `local.testResult`. */
+  | { c: 'local.test'; baseUrl: string; apiKey?: string }
+  /** Re-read the model lists of every installed provider (pushed back as `settings.updated`). */
+  | { c: 'models.refresh' }
   | { c: 'price.update'; price: ModelPrice }
   | { c: 'run.cancel'; runId: string }
   | { c: 'run.backlog'; runId: string }

@@ -510,6 +510,17 @@ export interface IntegrationSettings {
   linear?: { apiKey?: string };
 }
 
+/** Machine-wide settings of the local OpenAI-compatible model server (Fase 19). */
+export interface LocalSettings {
+  /** Root of the OpenAI-compatible API, e.g. http://127.0.0.1:11434/v1. Empty = no local provider. */
+  baseUrl?: string;
+  /** Optional bearer token. Stored like the integration credentials; never logged. */
+  apiKey?: string;
+  /** Last model list the user saw (cache for the settings screen). */
+  models?: { id: string; label: string }[];
+  modelsAt?: number;
+}
+
 /** One step of a priority chain as the router saw it; `skipped` says why it was passed over. */
 export interface RouteStep {
   model: string;
@@ -556,6 +567,10 @@ export interface HubSettings {
   integrations?: IntegrationSettings;
   /** System-wide quick capture shortcut (Plan 4, Fase 14.1). Undefined = 'CommandOrControl+Alt+N', '' = disabled. */
   quickCaptureShortcut?: string;
+  /** Local model server (Fase 19). Global, per machine. */
+  local?: LocalSettings;
+  /** Model for the app's own work (classifier, flow generation, city organizing); cloud fallback when it fails. */
+  internalModel?: string;
 }
 
 /** Diagnostic check status for Nexo Doctor (Plan 4, Fase 14.3). */

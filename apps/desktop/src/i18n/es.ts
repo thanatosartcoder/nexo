@@ -2119,6 +2119,12 @@ export const es = {
         notInstalled: 'CLI sin instalar o sin sesión',
       },
     },
+    local: {
+      notConfigured: 'La IA local no está configurada.',
+      agentUnavailable: 'Los modelos locales aún no pueden hacer tareas de agente.',
+      unreachable: 'El servidor local en {url} no responde.',
+      internalFallback: 'El modelo local no respondió; Nexo usó {model} en su lugar.',
+    },
     routing: {
       table: {
         emptyChain: 'Cada fila necesita al menos un modelo.',

@@ -2,8 +2,9 @@ import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AntigravityAdapter, ClaudeCodeAdapter, OpenCodeAdapter } from '@hub/adapters';
+import { AntigravityAdapter, ClaudeCodeAdapter, LocalAdapter, OpenCodeAdapter } from '@hub/adapters';
 import { LocalEmbedder } from '@hub/context-hub';
+import type { HubSettings } from '@hub/shared';
 import { openGlobalDb } from '@hub/db';
 import { serve } from './server';
 import { coreToken, TOKEN_FILE } from './token';
@@ -33,13 +34,23 @@ if (!existsSync(contextHubEntry)) {
 
 const embedder = process.env.HUB_NO_EMBED ? undefined : new LocalEmbedder(modelsDir, process.env.HUB_EMBED_MODEL);
 const globalDb = openGlobalDb(globalDbPath);
+// Local AI settings are machine-wide and live in the global DB next to the router settings, so the adapter
+// reads them straight from there (no dependency on a per-repo orchestrator). Read on every call: edits apply at once.
+const localSettings = () => {
+  try {
+    const row = globalDb.prepare("SELECT value FROM settings WHERE key = 'router'").get() as { value: string } | undefined;
+    return row ? (JSON.parse(row.value) as Partial<HubSettings>).local : undefined;
+  } catch {
+    return undefined;
+  }
+};
 const workspace = new Workspace({
   initialRepo: repoPath,
   globalDb,
   modelsDir,
   contextHubEntry,
   embedder,
-  adapters: [new ClaudeCodeAdapter(), new AntigravityAdapter(), new OpenCodeAdapter()],
+  adapters: [new ClaudeCodeAdapter(), new AntigravityAdapter(), new OpenCodeAdapter(), new LocalAdapter({ settings: localSettings })],
 });
 
 await workspace.init();
