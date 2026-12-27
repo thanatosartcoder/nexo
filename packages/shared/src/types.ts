@@ -98,6 +98,8 @@ export interface Task {
   /** Heuristic reasons as codes (`router.reason.*`, Fase 18); absent for LLM labels and older rows. */
   reasonMsgs?: Msg[];
   estimatedTokens?: number;
+  /** The router's priority chain walk for this task: which steps were skipped and why (Fase 19). */
+  routeSteps?: RouteStep[];
   /** Waiting for quota: starts by itself when its model's provider has quota again (ADR-0017). */
   queuedAt?: string;
   /** Local PR review draft written by a Reviewer step (Fase 7.5). */

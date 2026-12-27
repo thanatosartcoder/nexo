@@ -4,6 +4,7 @@ import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
 import type { HubEvent, ProviderAdapter } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
+import { parseRouteSteps } from './repo';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 
 const CLAUDE = [
@@ -127,6 +128,80 @@ describe('Orchestrator (Fase 2) · router', () => {
   });
 });
 
+describe('Orchestrator (Fase 19) · route steps and chain switching', () => {
+  const chain = ['gemini-4-hydrogen', 'claude-haiku-5-5', 'gemini-4-neon'];
+  const withChain = (orch: Orchestrator) => {
+    const t = orch.routing.settings().table;
+    orch.routing.updateSettings({ table: { ...t, rows: t.rows.map((r) => (r.levels.includes(1) ? { ...r, chain } : r)) } });
+  };
+
+  it('persists routeSteps on the task and reloads them from the repo', async () => {
+    const { orch } = await setup();
+    const t = orch.createTask('Actualizar el README');
+    expect(t.level).toBe(1);
+    expect(t.routeSteps).toEqual([{ model: 'gemini-4-hydrogen' }]);
+    expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.routeSteps).toEqual([{ model: 'gemini-4-hydrogen' }]);
+    // A manual choice records just that model.
+    await orch.handle({ c: 'task.update', taskId: t.id, model: 'claude-opus-5-5' });
+    expect(orch.snapshot().tasks.find((x) => x.id === t.id)!.routeSteps).toEqual([{ model: 'claude-opus-5-5' }]);
+    orch.close();
+  });
+
+  it('records why a step was skipped when the task is created', async () => {
+    const { orch } = await setup();
+    await orch.handle({ c: 'dev.simulateQuota', provider: 'gemini', pct: 97 });
+    const t = orch.createTask('Actualizar el README');
+    expect(t.routeSteps![0]).toMatchObject({ model: 'gemini-4-hydrogen', skipped: { code: 'router.skip.session' } });
+    orch.close();
+  });
+
+  it('proposes the next chain step mid-task, and reports noProvider when the chain is spent', async () => {
+    const { orch, events } = await setup();
+    withChain(orch);
+    const t = orch.createTask('Actualizar el README');
+    await orch.startRun(t.id);
+    await orch.handle({ c: 'dev.simulateQuota', provider: 'gemini', pct: 96 });
+    expect(events.find((e) => e.t === 'switch.proposed')).toMatchObject({ taskId: t.id, to: { model: 'claude-haiku-5-5' } });
+    await orch.handle({ c: 'switch.cancel', taskId: t.id });
+    orch.close();
+
+    const b = await setup();
+    withChain(b.orch);
+    await b.orch.handle({ c: 'dev.simulateQuota', provider: 'claude', pct: 99 });
+    const t2 = b.orch.createTask('Actualizar el README');
+    await b.orch.startRun(t2.id);
+    await b.orch.handle({ c: 'dev.simulateQuota', provider: 'gemini', pct: 96 });
+    expect(b.events.find((e) => e.t === 'error' && e.msg?.code === 'quota.noProvider')).toMatchObject({ msg: { params: { reasonCode: 'quota.switch.sessionAt' } } });
+    expect(b.events.some((e) => e.t === 'switch.proposed')).toBe(false);
+    await b.orch.handle({ c: 'run.cancel', runId: b.orch.snapshot().runs[0]!.id });
+    b.orch.close();
+  });
+
+  it('parseRouteSteps is defensive', () => {
+    expect(parseRouteSteps(null)).toBeUndefined();
+    expect(parseRouteSteps('{bad')).toBeUndefined();
+    expect(parseRouteSteps('{"model":"x"}')).toBeUndefined();
+    expect(parseRouteSteps('[{"model":"a"},{"nope":1},3,{"model":"b","skipped":{"code":"router.skip.weekly","message":"m"}}]')?.map((x) => x.model)).toEqual(['a', 'b']);
+  });
+
+  it('route({ after }) returns the steps after that model, or the whole chain if it is not in it', async () => {
+    const { orch } = await setup();
+    withChain(orch);
+    expect(orch.routing.route(1, { after: 'gemini-4-hydrogen' }).steps.map((s) => s.model)).toEqual(['claude-haiku-5-5']);
+    expect(orch.routing.route(1, { after: 'nope' }).steps[0]!.model).toBe('gemini-4-hydrogen');
+    orch.close();
+  });
+
+  it('routePreview() has a default entry plus one per row keyed by rowKey', async () => {
+    const { orch } = await setup();
+    const prev = orch.routing.routePreview();
+    expect(prev.map((p) => p.key)).toEqual(['default', '1,2', '3', '4,5']);
+    for (const p of prev) expect(p.chosen).toBe(p.steps.find((s) => !s.skipped)?.model);
+    expect(prev[0]!.chosen).toBeTruthy();
+    orch.close();
+  });
+});
+
 describe('Orchestrator (Fase 2) · switch with notice (SPEC §7.4)', () => {
   it('proposes at 95 %, switches on its own after the countdown, and can be undone', async () => {
     const { orch, events } = await setup({ countdownMs: 150 });
@@ -183,6 +258,9 @@ describe('Orchestrator (Fase 2) · switch with notice (SPEC §7.4)', () => {
 
     // A run that dies on its quota also triggers the switch.
     const limited = await setup({ claude: fakeAdapter('claude', CLAUDE, { FAKE_CLI_FIXTURE: fixture('claude-limit.jsonl') }) });
+    // Switching moves forward in the chain: Claude must come before Gemini for level 3.
+    const tbl = limited.orch.routing.settings().table;
+    limited.orch.routing.updateSettings({ table: { ...tbl, rows: tbl.rows.map((r) => (r.levels.includes(3) ? { ...r, chain: ['claude-sonnet-5-5', 'gemini-4-neon'] } : r)) } });
     const t2 = limited.orch.createTask('Exportar reportes a CSV', undefined, 'claude-sonnet-5-5');
     await limited.orch.startRun(t2.id);
     await limited.orch.idle();

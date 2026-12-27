@@ -1,5 +1,5 @@
 import { now, type GlobalDb, type HubDb } from '@hub/db';
-import type { ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import type { ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
 
 type Row = Record<string, any>;
 
@@ -119,6 +119,7 @@ export class CoreRepo {
       reasonMsgs?: Msg[];
       estimatedTokens?: number;
       ruleSlugs?: string[] | null;
+      routeSteps?: RouteStep[];
     },
   ): void {
     const sets: string[] = ['updated_at = ?'];
@@ -134,6 +135,7 @@ export class CoreRepo {
     const reasons = patch.reasonMsgs ?? patch.reasons;
     if (reasons) (sets.push('level_reasons = ?'), vals.push(JSON.stringify(reasons)));
     if (patch.estimatedTokens !== undefined) (sets.push('estimated_tokens = ?'), vals.push(patch.estimatedTokens));
+    if (patch.routeSteps !== undefined) (sets.push('route_steps = ?'), vals.push(JSON.stringify(patch.routeSteps)));
     if (patch.ruleSlugs !== undefined) (sets.push('rule_slugs = ?'), vals.push(ruleSlugsJson(patch.ruleSlugs)));
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
   }
@@ -178,6 +180,7 @@ export class CoreRepo {
       .get(r.id) as { n: number };
     const reviewDraft = this.reviewDraft(r.id);
     const ruleSlugs = parseRuleSlugs(r.rule_slugs);
+    const routeSteps = parseRouteSteps(r.route_steps);
     return {
       id: r.id,
       title: r.title,
@@ -194,6 +197,7 @@ export class CoreRepo {
       estimatedTokens: r.estimated_tokens ?? undefined,
       queuedAt: r.queued_at ?? undefined,
       ...(ruleSlugs.length ? { ruleSlugs } : {}),
+      ...(routeSteps ? { routeSteps } : {}),
       ...(reviewDraft ? { reviewDraft } : {}),
     };
   }
@@ -544,6 +548,19 @@ export class CoreRepo {
 }
 
 /** tasks.rule_slugs: JSON array, or NULL when empty (Plan 5, Fase 16). */
+/** Defensive read of the `route_steps` column: bad JSON or a non-array gives undefined; elements without a string `model` are dropped. */
+export function parseRouteSteps(raw: string | null | undefined): RouteStep[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (!Array.isArray(v)) return undefined;
+    const steps = v.filter((s): s is RouteStep => !!s && typeof s === 'object' && typeof (s as any).model === 'string');
+    return steps.length ? steps : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function ruleSlugsJson(slugs: string[] | null | undefined): string | null {
   const clean = [...new Set((slugs ?? []).map((s) => s.trim()).filter(Boolean))];
   return clean.length ? JSON.stringify(clean) : null;

@@ -968,10 +968,11 @@ export class Orchestrator {
   createTask(title: string, description?: string, model?: string, opts: { skipTriggers?: boolean; baseBranch?: string; ruleSlugs?: string[]; module?: string } = {}) {
     const id = newId('task');
     const h = this.routing.heuristic(title, description, this.moduleNames());
-    const chosen = model ?? this.routing.route(h.level, { estimatedTokens: h.estimatedTokens }).chosen?.model ?? this.defaultModel().model;
+    const routed = model ? undefined : this.routing.route(h.level, { estimatedTokens: h.estimatedTokens });
+    const chosen = model ?? routed?.chosen?.model ?? this.defaultModel().model;
     const baseBranch = opts.baseBranch?.trim() || undefined;
     this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model, ruleSlugs: opts.ruleSlugs });
-    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, reasonMsgs: h.reasonMsgs, estimatedTokens: h.estimatedTokens });
+    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, reasonMsgs: h.reasonMsgs, estimatedTokens: h.estimatedTokens, routeSteps: routed ? routed.steps : [{ model: chosen }] });
     const explicit = opts.module?.trim();
     const module = (explicit && this.moduleNames().includes(explicit) ? explicit : undefined) ?? inferTaskModule([title, description].filter(Boolean).join('\n'), this.moduleNames(), (p) => this.city.moduleFor(p));
     if (module) this.repo.updateTask(id, { module });
@@ -997,8 +998,9 @@ export class Orchestrator {
     };
     // Re-route only if nobody picked a model and it hasn't started.
     if (!now.manual_override && now.status === 'todo') {
-      const routed = this.routing.route(result.level, { estimatedTokens: result.estimatedTokens }).chosen;
-      if (routed) patch.model = routed.model;
+      const r = this.routing.route(result.level, { estimatedTokens: result.estimatedTokens });
+      if (r.chosen) patch.model = r.chosen.model;
+      patch.routeSteps = r.steps;
     }
     this.repo.updateTask(taskId, patch);
     this.emit({ t: 'task.classified', taskId, level: result.level, reasons: result.reasons, ...(result.reasonMsgs ? { reasonMsgs: result.reasonMsgs } : {}) });
@@ -1033,10 +1035,11 @@ export class Orchestrator {
       if (status === 'done') this.onTaskDone(taskId);
     }
     if (model === null) {
-      const routed = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined }).chosen;
-      this.repo.updateTask(taskId, { manual: false, model: routed?.model });
+      const r = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined });
+      this.repo.updateTask(taskId, { manual: false, model: r.chosen?.model, routeSteps: r.steps });
     } else if (model) {
-      this.repo.updateTask(taskId, { manual: true, model: this.modelRef(model).model });
+      const id = this.modelRef(model).model;
+      this.repo.updateTask(taskId, { manual: true, model: id, routeSteps: [{ model: id }] });
     }
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
   }
@@ -1062,11 +1065,11 @@ export class Orchestrator {
     }
 
     // Without an explicit model, the router decides again: quotas may have moved.
-    const routed =
+    const r =
       !opts.model && !row.manual_override
-        ? this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined }).chosen
+        ? this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined })
         : undefined;
-    const model = this.modelRef(opts.model ?? routed?.model ?? row.assigned_model);
+    const model = this.modelRef(opts.model ?? r?.chosen?.model ?? row.assigned_model);
     const adapter = this.adapterFor(model.provider);
     const worktree = this.useWorktrees && step?.worktree !== false;
     if ((opts.arena || opts.worktreeKey) && !this.useWorktrees) throw new HubError(msg('task.parallelNeedsWorktrees'));
@@ -1091,7 +1094,7 @@ export class Orchestrator {
       budgetTokens: step ? step.maxTokens : this.routing.settings().runBudgetTokens || undefined,
       arenaId: opts.arena?.id,
     });
-    this.repo.updateTask(taskId, { status: 'running', model: model.model });
+    this.repo.updateTask(taskId, { status: 'running', model: model.model, ...(r ? { routeSteps: r.steps } : {}) });
     const run = this.repo.run(runId)!;
 
     const prompt =
@@ -1539,9 +1542,8 @@ export class Orchestrator {
     const row = this.repo.taskRow(taskId);
     if (!row) return;
     // Inside a flow the step's fallback comes first; then the router.
-    const to =
-      this.workflows.switchTarget(taskId, from) ??
-      this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined, exclude: [from.provider] }).chosen;
+    const r = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined, exclude: [from.provider], after: from.model });
+    const to = this.workflows.switchTarget(taskId, from) ?? r.chosen;
     if (!to) {
       this.emit(errorEvent(new HubError(msg('quota.noProvider', nestMsg('reason', reasonMsg)))));
       this.workflows.onStuck(taskId, reasonMsg);
