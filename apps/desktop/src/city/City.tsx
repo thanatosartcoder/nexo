@@ -14,9 +14,11 @@ import { useHub } from '../state/store';
 import { BuildingMesh } from './BuildingMesh';
 import { useT } from '../i18n';
 import { hash } from './constants';
+import { useMascotEnabled } from '../components/lumi/useMascot';
 import type { CameraViewport, CityLayer } from './Minimap';
 
-// City ships in the index chunk (MapScreen is eager), so Lumi3D, lumiSpot and the mascot switch load on demand.
+// City ships in the index chunk (MapScreen is eager), so Lumi3D and lumiSpot load on demand,
+// and only while the mascot is on: with it off the chunk is never fetched.
 const Lumi3D = lazy(() => import('./Lumi3D'));
 
 const _origin = new Vector3();
@@ -324,6 +326,7 @@ export function City({
     celebrations.length > 0 ||
     (!lowGpu && (equipped.has('drone') || equipped.has('watchtower') || rank === 'ciudad' || rank === 'metropolis'));
   const frameloop = lowGpu || !hasActiveMotion ? 'demand' : 'always';
+  const mascot = useMascotEnabled();
   const invalidateKey = `${scopeKey}|${quarterTurns}|${selected ?? ''}|${themeId}|${layer}|${impactActive ? impactModules?.size ?? 0 : -1}|${night}|${lowGpu}|${buildings.length}|${roads.length}|${resetSeq ?? 0}`;
 
   return (
@@ -399,9 +402,11 @@ export function City({
         <Roads roads={roads} lamps={rank !== undefined && rank !== 'aldea'} impactModules={impactModules} />
         <Trees buildings={buildings} />
         <CityExtras buildings={buildings} roads={roads} equipped={equipped} rank={rank} lowGpu={lowGpu} />
-        <Suspense fallback={null}>
-          <Lumi3D buildings={buildings} roads={roads} lowGpu={lowGpu} animate={frameloop === 'always'} />
-        </Suspense>
+        {mascot && (
+          <Suspense fallback={null}>
+            <Lumi3D buildings={buildings} roads={roads} lowGpu={lowGpu} animate={frameloop === 'always'} />
+          </Suspense>
+        )}
         {buildings.map((x, i) => (
           <BuildingMesh
             key={`${scopeKey}:${x.module}`}

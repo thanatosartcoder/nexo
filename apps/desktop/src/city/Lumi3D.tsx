@@ -21,7 +21,6 @@ import { useHub } from '../state/store';
 import { MANTLE } from '../components/lumi/Lumi';
 import { LumiPanel } from '../components/lumi/LumiPanel';
 import { useLumiState } from '../components/lumi/useLumiState';
-import { useMascotEnabled } from '../components/lumi/useMascot';
 import { buildingHeight, hash, prefersReducedMotion, tint } from './constants';
 import { lumiSpot, POND_RADIUS } from './lumiSpot';
 
@@ -47,10 +46,11 @@ const STONES = Array.from({ length: 10 }, (_, i) => {
 });
 
 interface Tentacle {
-  base: Vector3[];
-  curve: CatmullRomCurve3;
+  /** Where the tentacle meets the mantle: the pivot of its sway. */
+  root: Vector3;
+  /** Built once, in coordinates relative to `root`. */
   geo: TubeGeometry;
-  mesh: Mesh | null;
+  pivot: Group | null;
 }
 
 interface Ball {
@@ -75,11 +75,6 @@ function tentaclePoints(i: number): Vector3[] {
 
 type Lumi3DProps = { buildings: Building[]; roads: CityRoad[]; lowGpu: boolean; animate: boolean };
 
-/** Lazy entry for City: mounts Lumi only while the mascot is on. */
-export default function Lumi3DGate(props: Lumi3DProps) {
-  return useMascotEnabled() ? <Lumi3D {...props} /> : null;
-}
-
 /**
  * Lumi in the city (spec §7): a pond beside the city, a glossy mantle that
  * follows the mood, eight tube tentacles lit in provider colours, ink on error,
@@ -87,7 +82,7 @@ export default function Lumi3DGate(props: Lumi3DProps) {
  * Never changes the city frameloop: the idle sway runs only when `animate`
  * (frameloop 'always'); one-off effects invalidate only while they last.
  */
-export function Lumi3D({ buildings, roads, lowGpu, animate }: Lumi3DProps) {
+export default function Lumi3D({ buildings, roads, lowGpu, animate }: Lumi3DProps) {
   const spot = useMemo(() => lumiSpot(buildings, roads), [buildings, roads]);
   const { mood, agents } = useLumiState();
   const tasks = useHub((s) => s.tasks);
@@ -97,20 +92,20 @@ export function Lumi3D({ buildings, roads, lowGpu, animate }: Lumi3DProps) {
   const [open, setOpen] = useState(false);
   const openAtDown = useRef(false);
 
-  // --- Tentacles: one curve each, geometry rebuilt only while swaying.
+  // --- Tentacles: one tube each, built once; the sway only rotates each one about its root.
   const tubeSegs = lowGpu ? 12 : 24;
   const tubeRadials = lowGpu ? 4 : 6;
   const tentacles = useMemo<Tentacle[]>(
     () =>
       Array.from({ length: TENTACLES }, (_, i) => {
-        const base = tentaclePoints(i);
-        const curve = new CatmullRomCurve3(base.map((p) => p.clone()));
-        return { base, curve, geo: new TubeGeometry(curve, tubeSegs, 0.06, tubeRadials), mesh: null };
+        const points = tentaclePoints(i);
+        const root = points[0]!.clone();
+        const curve = new CatmullRomCurve3(points.map((p) => p.sub(root)));
+        return { root, geo: new TubeGeometry(curve, tubeSegs, 0.06, tubeRadials), pivot: null };
       }),
     [tubeSegs, tubeRadials],
   );
   useEffect(() => () => tentacles.forEach((t) => t.geo.dispose()), [tentacles]);
-  const frame = useRef(0);
 
   // --- One-off effects (never built on lowGpu).
   const inkMat = useMemo(() => new SpriteMaterial({ color: INK, transparent: true, opacity: 0.5, depthWrite: false }), []);
@@ -185,20 +180,12 @@ export function Lumi3D({ buildings, roads, lowGpu, animate }: Lumi3DProps) {
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
 
-    // Idle sway: only when the city already renders every frame.
-    if (animate && !reduced && ++frame.current % 2 === 0) {
+    // Idle sway: only when the city already renders every frame. Transforms only, no buffer uploads.
+    if (animate && !reduced && !lowGpu) {
       tentacles.forEach((tt, i) => {
-        const off = Math.sin(t * 1.6 + i) * 0.05;
-        for (let k = 1; k <= 2; k++) {
-          const b = tt.base[k]!;
-          const len = Math.hypot(b.x, b.z);
-          // Bob up/down and sway sideways (perpendicular to the radial direction).
-          tt.curve.points[k]!.set(b.x - (b.z / len) * off, b.y + off, b.z + (b.x / len) * off);
-        }
-        const old = tt.geo;
-        tt.geo = new TubeGeometry(tt.curve, tubeSegs, 0.06, tubeRadials);
-        if (tt.mesh) tt.mesh.geometry = tt.geo;
-        old.dispose();
+        if (!tt.pivot) return;
+        tt.pivot.rotation.x = Math.sin(t * 1.6 + i) * 0.12;
+        tt.pivot.rotation.z = Math.cos(t * 1.3 + i) * 0.12;
       });
     }
 
@@ -334,20 +321,21 @@ export function Lumi3D({ buildings, roads, lowGpu, animate }: Lumi3DProps) {
           {tentacles.map((tt, i) => {
             const provider: Provider | undefined = agents[i];
             return (
-              <mesh
+              <group
                 key={i}
-                geometry={tt.geo}
-                castShadow={!lowGpu}
-                ref={(m) => {
-                  tt.mesh = m;
+                position={tt.root}
+                ref={(g) => {
+                  tt.pivot = g;
                 }}
               >
-                {provider ? (
-                  <meshStandardMaterial color={REST} emissive={tint[provider]} emissiveIntensity={0.6} roughness={0.5} />
-                ) : (
-                  <meshStandardMaterial color={REST} roughness={0.6} />
-                )}
-              </mesh>
+                <mesh geometry={tt.geo} castShadow={!lowGpu}>
+                  {provider ? (
+                    <meshStandardMaterial color={REST} emissive={tint[provider]} emissiveIntensity={0.6} roughness={0.5} />
+                  ) : (
+                    <meshStandardMaterial color={REST} roughness={0.6} />
+                  )}
+                </mesh>
+              </group>
             );
           })}
         </group>
