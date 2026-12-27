@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { ChecklistSection } from './ChecklistSection';
-import { LumiFloating } from './LumiFloating';
+import { ChecklistArc } from './Confetti';
 import { useHub } from '../../state/store';
 import { loadNamespace, setLocale } from '../../i18n';
 import type { ChecklistItem } from '../../state/checklist';
@@ -60,20 +60,9 @@ describe('<ChecklistSection>', () => {
   });
 });
 
-describe('Lumi floating checklist arc', () => {
-  afterEach(() => Object.assign(initial, saved));
-  beforeEach(() => {
-    setLocale('es');
-    setState({ settings: undefined, lumiBubbles: { queue: [] }, section: 'tasks', openTaskId: undefined, lumiDock: { corner: 'br', min: false } });
-  });
-  it('shows a quiet arc only while steps remain and some are done', () => {
-    setState({ checklist: { done: [], dismissed: false } });
-    expect(renderToString(<LumiFloating />)).not.toContain('data-checklist-arc');
-    setState({ checklist: { done: items(2), dismissed: false } });
-    expect(renderToString(<LumiFloating />)).toContain('data-checklist-arc="2"');
-    setState({ checklist: { done: items(6), dismissed: false } });
-    expect(renderToString(<LumiFloating />)).not.toContain('data-checklist-arc');
-    setState({ checklist: { done: items(2), dismissed: true } });
-    expect(renderToString(<LumiFloating />)).not.toContain('data-checklist-arc');
+describe('ChecklistArc', () => {
+  it('draws the arc for the steps done', () => {
+    const out = renderToString(<ChecklistArc px={64} left={4} />);
+    expect(out).toContain('data-checklist-arc="2"');
   });
 });

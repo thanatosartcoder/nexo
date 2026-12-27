@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useHub } from '../../state/store';
 
 export const CONFETTI_MS = 1100;
 const COLORS = ['var(--color-gemini)', 'var(--color-gold)', 'var(--color-claude)', 'var(--color-blueprint)', 'var(--color-cta)'];
@@ -43,5 +44,48 @@ export function Confetti({ onDone }: { onDone: () => void }) {
         );
       })}
     </span>
+  );
+}
+
+const RING_R = 29;
+const RING_C = 2 * Math.PI * RING_R;
+
+/** Quiet progress around the floating Lumi: a thin arc, drawn once a step is done and never animated at rest. */
+export function ChecklistArc({ px, left }: { px: number; left: number }) {
+  return (
+    <svg aria-hidden width={px} height={px} viewBox="0 0 64 64" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} data-checklist-arc={6 - left}>
+      <circle
+        cx="32"
+        cy="32"
+        r={RING_R}
+        fill="none"
+        stroke="var(--color-gemini)"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeOpacity="0.7"
+        strokeDasharray={RING_C}
+        strokeDashoffset={(RING_C * left) / 6}
+        transform="rotate(-90 32 32)"
+      />
+    </svg>
+  );
+}
+
+/** Everything Lumi adds around herself for the checklist: the quiet arc, and confetti when a step is celebrated. */
+export default function LumiFx({ px, min }: { px: number; min: boolean }) {
+  const left = useHub((s) => 6 - s.checklist.done.length);
+  const off = useHub((s) => s.checklist.dismissed);
+  const cheer = useHub((s) => (s.lumiBubbles.current?.celebrate ? s.lumiBubbles.current.id : undefined));
+  // The bubble id the confetti is for; cleared when it ends.
+  const [shown, setShown] = useState<number | undefined>();
+  useEffect(() => {
+    if (cheer !== undefined) setShown(cheer);
+  }, [cheer]);
+  const end = useCallback(() => setShown(undefined), []);
+  return (
+    <>
+      {!min && !off && left > 0 && left < 6 && <ChecklistArc px={px} left={left} />}
+      {shown !== undefined && <Confetti key={shown} onDone={end} />}
+    </>
   );
 }

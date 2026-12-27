@@ -13,6 +13,8 @@ export interface LumiBubble {
   /** 'explore' is Lumi's own first-visit narration: it does not depend on notification preferences. */
   kind: NotificationKind | 'explore';
   at: number;
+  /** A checklist step was done: the floating Lumi throws confetti. */
+  celebrate?: true;
 }
 export interface BubbleQueue {
   current?: LumiBubble;

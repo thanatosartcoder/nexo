@@ -1,15 +1,11 @@
 import { THEMES, isThemeId, type ThemeId } from '@hub/ui';
+import { readKey, writeKey } from './safeStorage';
 
 const STORAGE_KEY = 'hub-ia:theme';
 
 export function loadSavedTheme(): ThemeId {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (isThemeId(raw)) return raw;
-  } catch {
-    // Ignore storage access errors.
-  }
-  return 'espresso';
+  const raw = readKey(STORAGE_KEY);
+  return isThemeId(raw) ? raw : 'espresso';
 }
 
 /** Applies one of the dark atmospheric gradient themes to the document root and persists it locally. */
@@ -28,11 +24,7 @@ export function applyTheme(id: ThemeId): void {
     root.style.setProperty('--color-surface-raised', t.surfaceRaised);
     root.style.setProperty('--glass-rgb', t.glassRgb);
   }
-  try {
-    localStorage.setItem(STORAGE_KEY, t.id);
-  } catch {
-    // Ignore storage quota errors.
-  }
+  writeKey(STORAGE_KEY, t.id);
 }
 
 // Apply immediately on module load to avoid any initial flash before React mounts.

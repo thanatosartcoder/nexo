@@ -309,8 +309,7 @@ export const en: EnMessages = {
       prMerged: 'PR #{n} merged!',
       ciFailed: 'CI failed on PR #{n}',
       ciFailedMany: 'CI failed on {count} PRs',
-      cheer: 'Step {n} of 6 done!',
-      cheerAll: 'You have mastered Nexo!',
+      cheer: '{n, plural, =6 {You have mastered Nexo!} other {Step # of 6 done!}}',
     },
     explore: {
       modules: 'Walking through {name}… I found {n, plural, one {1 module} other {# modules}}.',

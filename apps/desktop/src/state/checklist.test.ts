@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHECKLIST, CHECKLIST_KEY, checklistFrom, readChecklist, writeChecklist, type ChecklistItem } from './checklist';
 
-const snap = (extra: Record<string, unknown> = {}) => ({ t: 'snapshot', snapshot: { repoPath: undefined, cliTools: [], ...extra } }) as never;
+const snap = (extra: Record<string, unknown> = {}) => ({ t: 'snapshot', snapshot: { repoPath: undefined, cliTools: [], tasks: [], ...extra } }) as never;
 const ev = (e: Record<string, unknown>) => e as never;
 const none = { rules: 0 };
 const mem = () => {
@@ -32,8 +32,16 @@ describe('checklistFrom', () => {
     expect(checklistFrom(ev({ t: 'notice', tone: 'info', msg: { code: 'task.merged' } }), none, [])).toEqual(['merge']);
     expect(checklistFrom(ev({ t: 'notice', tone: 'info', msg: { code: 'tests.failed' } }), none, [])).toEqual([]);
   });
-  it('flow: a flow run starting, advancing or finishing', () => {
-    for (const t of ['workflow.updated', 'workflow.step', 'workflow.finished']) expect(checklistFrom(ev({ t }), none, [])).toEqual(['flow']);
+  it('flow: a flow run starting (step 1) or finishing, not a bare workflow.updated or a later step', () => {
+    expect(checklistFrom(ev({ t: 'workflow.step', step: 1 }), none, [])).toEqual(['flow']);
+    expect(checklistFrom(ev({ t: 'workflow.finished' }), none, [])).toEqual(['flow']);
+    expect(checklistFrom(ev({ t: 'workflow.updated' }), none, [])).toEqual([]);
+    expect(checklistFrom(ev({ t: 'workflow.step', step: 2 }), none, [])).toEqual([]);
+  });
+  it('veteran install: the first snapshot also marks task, merge, flow and rule', () => {
+    const e = snap({ tasks: [{ status: 'done' }], workflows: [{}], rules: [{}] });
+    expect(checklistFrom(e, none, [], true)).toEqual(['task', 'merge', 'flow', 'rule']);
+    expect(checklistFrom(e, none, [], false)).toEqual([]);
   });
   it('rule: library.updated with more rules than before', () => {
     expect(checklistFrom(ev({ t: 'library.updated', rules: [{}, {}], prompts: [] }), { rules: 1 }, [])).toEqual(['rule']);

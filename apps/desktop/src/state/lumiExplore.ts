@@ -1,33 +1,24 @@
 import type { Building, LanguageSlice } from '@hub/shared';
 import type { UiText } from './uiText';
+import { readKey, writeKey } from './safeStorage';
 
 export const SEEN_REPOS_KEY = 'nexo.lumi.seenRepos';
 export const SEEN_REPOS_MAX = 50;
 /** Total length of the reveal; the store clears `exploring` a little after it. */
 export const REVEAL_MS = 3500;
 
-const browser = (): Pick<Storage, 'getItem' | 'setItem'> | undefined => (typeof localStorage === 'undefined' ? undefined : localStorage);
-
 /** Repos Lumi already explored; `null` when the key does not exist yet (first run) or storage is unusable. */
 export function readSeenRepos(storage?: Pick<Storage, 'getItem'>): string[] | null {
   try {
-    // Inside the try: reading `localStorage` itself can throw when storage is blocked.
-    const raw = (storage ?? browser())?.getItem(SEEN_REPOS_KEY);
-    if (raw == null) return null;
-    const v: unknown = JSON.parse(raw);
+    const raw = readKey(SEEN_REPOS_KEY, storage);
+    const v: unknown = raw == null ? null : JSON.parse(raw);
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
   } catch {
     return null;
   }
 }
 
-function write(paths: string[], storage?: Pick<Storage, 'setItem'>): void {
-  try {
-    (storage ?? browser())?.setItem(SEEN_REPOS_KEY, JSON.stringify(paths.slice(-SEEN_REPOS_MAX)));
-  } catch {
-    /* private mode: not remembered */
-  }
-}
+const write = (paths: string[], storage?: Pick<Storage, 'setItem'>): void => writeKey(SEEN_REPOS_KEY, JSON.stringify(paths.slice(-SEEN_REPOS_MAX)), storage);
 
 export function markRepoSeen(path: string, storage?: Pick<Storage, 'getItem' | 'setItem'>): void {
   write([...(readSeenRepos(storage) ?? []).filter((p) => p !== path), path], storage);
