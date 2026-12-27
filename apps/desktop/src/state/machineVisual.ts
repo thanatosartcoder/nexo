@@ -1,4 +1,4 @@
-import type { FitVerdict, LocalModelFit, MachineFormFactor, MachineInfo } from '@hub/shared';
+import type { FitVerdict, HubEvent, LocalModelFit, MachineFormFactor, MachineInfo } from '@hub/shared';
 
 /** Pure helpers for the "Your machine and models" visual: bar sizes, colours and the 3D shape. */
 
@@ -59,4 +59,11 @@ export function machineFinish(vendor: string | undefined): 'aluminum' | 'graphit
 /** The three lines painted on the screen (data, not translated). Brand as text only; never a logo. */
 export function screenLines(m: MachineInfo): string[] {
   return [m.vendor, m.model, m.chip === 'unknown' ? undefined : m.chip].filter((s): s is string => !!s);
+}
+
+/** The machine an event carries for the store: `machine.info`, or a `local.testResult` that has one. */
+export function machineFromEvent(e: HubEvent): MachineInfo | undefined {
+  if (e.t === 'machine.info') return e.machine;
+  if (e.t === 'local.testResult') return e.machine;
+  return undefined;
 }

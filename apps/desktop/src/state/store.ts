@@ -12,7 +12,9 @@ import { achievementName } from './gameLabels';
 import { uiText, type UiText } from './uiText';
 import { applyTheme, loadSavedTheme } from './theme';
 import { isThemeId } from '@hub/ui';
+import { machineFromEvent } from './machineVisual';
 import type {
+  MachineInfo,
   ArenaView,
   WorktreeView,
   SimilarWork,
@@ -156,6 +158,8 @@ interface HubState {
   routePreview: RoutePreview[];
   /** Last `local.test` answer (Settings > Local AI); replaced wholesale, never mutated. */
   localTest?: Extract<HubEvent, { t: 'local.testResult' }>;
+  /** This computer (Settings > Local AI), from `machine.info` or the last test that carried it. */
+  machine?: MachineInfo;
   /** Fase 3: flow library, flow executions and the editor draft. */
   flows: FlowEntry[];
   workflows: WorkflowView[];
@@ -999,8 +1003,13 @@ export const useHub = create<HubState>((set, get) => ({
           ...(isThemeId(e.settings.theme) ? { theme: e.settings.theme } : {}),
         });
         break;
-      case 'local.testResult':
-        set({ localTest: e });
+      case 'local.testResult': {
+        const machine = machineFromEvent(e);
+        set(machine ? { localTest: e, machine } : { localTest: e });
+        break;
+      }
+      case 'machine.info':
+        set({ machine: e.machine });
         break;
       case 'routing.preview':
         set({ routePreview: e.preview });

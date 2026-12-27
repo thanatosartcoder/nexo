@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalModelFit, MachineInfo } from '@hub/shared';
-import { diskBar, fitBar, machineFinish, machineShape, pct, ramBar, screenLines } from './machineVisual';
+import { diskBar, fitBar, machineFinish, machineFromEvent, machineShape, pct, ramBar, screenLines } from './machineVisual';
 
 const M: MachineInfo = { totalRamGb: 24, freeRamGb: 13.4, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 83.5, diskTotalGb: 460.4, vendor: 'Apple', model: 'MacBook Air', formFactor: 'laptop' };
 const fit = (id: string, extra: Partial<LocalModelFit>): LocalModelFit => ({ id, cloud: false, fit: 'unknown', agent: 'unknown', notes: [], ...extra });
@@ -55,5 +55,11 @@ describe('machineVisual', () => {
     expect(screenLines(M)).toEqual(['Apple', 'MacBook Air', 'Apple M4']);
     expect(screenLines({ ...M, vendor: undefined, model: undefined, chip: 'unknown' })).toEqual([]);
     expect(screenLines({ ...M, vendor: undefined, model: undefined, chip: 'Intel(R) Core(TM) i7' })).toEqual(['Intel(R) Core(TM) i7']);
+  });
+  it('machineFromEvent takes the machine from machine.info and from a test result that carries one', () => {
+    expect(machineFromEvent({ t: 'machine.info', machine: M })).toBe(M);
+    expect(machineFromEvent({ t: 'local.testResult', ok: true, ids: [], machine: M })).toBe(M);
+    expect(machineFromEvent({ t: 'local.testResult', ok: false, ids: [] })).toBeUndefined();
+    expect(machineFromEvent({ t: 'models.updated' } as never)).toBeUndefined();
   });
 });

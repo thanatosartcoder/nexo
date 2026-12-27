@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useMemo, type ReactNode } from 'react';
 import type { LocalModelFit, MachineInfo } from '@hub/shared';
 import { useT } from '../i18n';
 import { diskBar, fitBar, fitClass, ramBar } from '../state/machineVisual';
+import type { ScreenMenu } from '../state/machineScreen';
 import { cx } from './primitives';
 
 // three and @react-three/* live in the lazy vendor-three chunk; never import them from here.
@@ -59,11 +60,14 @@ export function MachineOverview({
   machine,
   fits,
   summary,
+  menu,
   webglCheck = hasWebGL,
 }: {
   machine: MachineInfo;
   fits: LocalModelFit[] | undefined;
   summary: string;
+  /** Translated labels for the fake menu bar on the 3D screen. */
+  menu?: ScreenMenu;
   /** WebGL detection; injectable for tests. */
   webglCheck?: () => boolean;
 }) {
@@ -72,6 +76,9 @@ export function MachineOverview({
   const disk = diskBar(machine);
   const webgl = useMemo(webglCheck, [webglCheck]);
   const name = [machine.vendor, machine.model].filter(Boolean).join(' ') || machine.chip;
+  // Stable across renders while the ids are the same, so the screen texture is not redrawn for nothing.
+  const idsKey = (fits ?? []).filter((f) => !f.cloud).map((f) => f.id).join('\n');
+  const modelIds = useMemo(() => (idsKey ? idsKey.split('\n') : undefined), [idsKey]);
   const textFallback = <p className="p-3 text-xs text-text-2">{summary}</p>;
 
   return (
@@ -81,7 +88,7 @@ export function MachineOverview({
           {webgl ? (
             <ModelBoundary fallback={textFallback}>
               <Suspense fallback={textFallback}>
-                <MachineModel3D machine={machine} label={t('settings.local.model3d', { name })} />
+                <MachineModel3D machine={machine} label={t('settings.local.model3d', { name })} {...(menu ? { menu } : {})} {...(modelIds ? { modelIds } : {})} />
               </Suspense>
             </ModelBoundary>
           ) : (

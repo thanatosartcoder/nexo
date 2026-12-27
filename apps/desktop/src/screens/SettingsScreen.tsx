@@ -189,6 +189,16 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
   const t = useT();
   const send = useHub((s) => s.send);
   const result = useHub((s) => s.localTest);
+  const machine = useHub((s) => s.machine);
+  // Fits and recommendations only come from a successful test; the machine itself is always shown.
+  const tested = result?.ok ? result : undefined;
+  useEffect(() => {
+    send({ c: 'machine.info' });
+  }, [send]);
+  const screenMenu = useMemo(
+    () => ({ file: t('settings.local.menuFile'), edit: t('settings.local.menuEdit'), view: t('settings.local.menuView'), window: t('settings.local.menuWindow') }),
+    [t],
+  );
   const local = settings.local;
   const [url, setUrl] = useState(local?.baseUrl ?? '');
   useEffect(() => setUrl(local?.baseUrl ?? ''), [local?.baseUrl]);
@@ -353,24 +363,26 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
         </label>
       </div>
 
-      {result?.ok && result.machine && (
+      {machine && (
         <div className="border-t border-line pt-4">
           <p className="text-sm font-medium text-text">{t('settings.local.machineTitle')}</p>
           <MachineOverview
-            machine={result.machine}
-            fits={result.fits}
+            machine={machine}
+            fits={tested?.fits}
+            menu={screenMenu}
             summary={[
-              t('settings.local.machine', { chip: result.machine.chip, total: result.machine.totalRamGb, free: result.machine.freeRamGb }),
-              result.machine.unifiedMemory ? t('settings.local.unified') : undefined,
-              result.machine.diskFreeGb === undefined ? undefined : t('settings.local.disk', { disk: result.machine.diskFreeGb }),
+              t('settings.local.machine', { chip: machine.chip, total: machine.totalRamGb, free: machine.freeRamGb }),
+              machine.unifiedMemory ? t('settings.local.unified') : undefined,
+              machine.diskFreeGb === undefined ? undefined : t('settings.local.disk', { disk: machine.diskFreeGb }),
             ]
               .filter(Boolean)
               .join(' · ')}
           />
+          {!tested && <p className="mt-2 text-xs text-text-muted">{t('settings.local.testToSeeFits')}</p>}
 
-          {!!result.fits?.length && (
+          {!!tested?.fits?.length && (
             <ul aria-label={t('settings.local.installed')} className="mt-3 space-y-2">
-              {result.fits.map((f) => (
+              {tested.fits.map((f) => (
                 <li key={f.id} className="rounded-xl border border-line p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-sm text-text">{f.id}</span>
@@ -400,7 +412,7 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
                       </div>
                     </dl>
                   )}
-                  {!f.cloud && <ModelFitBar fit={f} totalRamGb={result.machine!.totalRamGb} />}
+                  {!f.cloud && <ModelFitBar fit={f} totalRamGb={(tested.machine ?? machine).totalRamGb} />}
                   {f.notes.map((n, i) => (
                     <p key={i} className="mt-1 text-xs text-text-muted">
                       {describeMsg(n, n.message)}
@@ -411,11 +423,11 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
             </ul>
           )}
 
-          {!!result.recommendations?.length && (
+          {!!tested?.recommendations?.length && (
             <div className="mt-4">
               <p className="text-sm font-medium text-text">{t('settings.local.recommended')}</p>
               <ul className="mt-2 space-y-2">
-                {result.recommendations.map((r) => (
+                {tested.recommendations.map((r) => (
                   <li key={r.id} className="rounded-xl border border-line p-3">
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-bg-deep px-3.5 py-2.5">
                       <code className="font-mono text-xs text-text">{r.pull}</code>
@@ -442,7 +454,7 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
             </div>
           )}
 
-          <p className="mt-3 text-xs text-text-muted">{t('settings.local.approx')}</p>
+          {tested && <p className="mt-3 text-xs text-text-muted">{t('settings.local.approx')}</p>}
           <p className="mt-1 text-xs text-text-muted">{t('settings.local.parallelTip')}</p>
         </div>
       )}
