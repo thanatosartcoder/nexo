@@ -266,7 +266,6 @@ export const MSG_EN = {
   'router.skip.notInstalled': 'CLI not installed or not signed in',
   'local.notConfigured': 'Local AI is not set up.',
   'local.needsOpencode': 'Running agent tasks on a local model needs OpenCode installed.',
-  'local.agentUnavailable': 'Local models cannot run agent tasks yet.',
   'local.unreachable': 'The local server at {url} is not responding.',
   'local.smallContext': 'Loaded with a {context}-token context; agent tasks need 32768. Set OLLAMA_CONTEXT_LENGTH=32768 (or the server\'s context setting) and restart it.',
   'local.slowFirstToken': 'The first answer took {seconds} s; this model is too heavy for agent tasks on this machine.',

@@ -2192,7 +2192,6 @@ export const es = {
     local: {
       notConfigured: 'La IA local no está configurada.',
       needsOpencode: 'Para hacer tareas de agente con un modelo local hace falta tener OpenCode instalado.',
-      agentUnavailable: 'Los modelos locales aún no pueden hacer tareas de agente.',
       unreachable: 'El servidor local en {url} no responde.',
       smallContext: 'Cargado con un contexto de {context} tokens; las tareas de agente necesitan 32768. Pon OLLAMA_CONTEXT_LENGTH=32768 (o el ajuste de contexto del servidor) y reinícialo.',
       slowFirstToken: 'La primera respuesta tardó {seconds} s; este modelo es demasiado pesado para tareas de agente en este equipo.',
