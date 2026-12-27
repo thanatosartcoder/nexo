@@ -1,12 +1,17 @@
 import type { Building, CityRoad } from '@hub/shared';
 
-/** Pond radius: the margin a candidate keeps from every footprint. */
+/** Water radius. */
 export const POND_RADIUS = 1.2;
-/** Minimum distance from a candidate to any road segment. */
-export const ROAD_CLEARANCE = 0.6;
+/** Water plus the stone ring: the margin a candidate keeps from every footprint. */
+export const POND_OUTER = POND_RADIUS + 0.2;
+/** Minimum distance from a candidate to a road's centre line: pond edge plus the widest road's half-width (0.75 / 2). */
+export const ROAD_CLEARANCE = POND_OUTER + 0.375;
 /** City grid cell (matches the ground `Grid` cell size). */
 const CELL = 1.7;
-const RINGS = 4;
+const RINGS = 6;
+/** Fallback steps outward on x when the plain fallback sits on a road (bounded). */
+const FALLBACK_STEP = 2;
+const FALLBACK_TRIES = 64;
 
 type SpotBuilding = Pick<Building, 'position' | 'footprint'>;
 type SpotRoad = Pick<CityRoad, 'path'>;
@@ -21,7 +26,7 @@ function segmentDistance(px: number, pz: number, ax: number, az: number, bx: num
 
 /**
  * Where Lumi's pond goes: the free grid point closest to the city centre, on a
- * ring up to four cells outside the city's bounding box, clear of footprints
+ * ring up to six cells outside the city's bounding box, clear of footprints
  * (by the pond radius) and roads. Pure and deterministic.
  */
 export function lumiSpot(buildings: SpotBuilding[], roads: SpotRoad[]): { x: number; z: number } {
@@ -45,7 +50,7 @@ export function lumiSpot(buildings: SpotBuilding[], roads: SpotRoad[]): { x: num
 
   const blocked = (x: number, z: number) => {
     for (const b of buildings) {
-      if (Math.abs(x - b.position.x) < b.footprint.w / 2 + POND_RADIUS && Math.abs(z - b.position.y) < b.footprint.d / 2 + POND_RADIUS) return true;
+      if (Math.abs(x - b.position.x) < b.footprint.w / 2 + POND_OUTER && Math.abs(z - b.position.y) < b.footprint.d / 2 + POND_OUTER) return true;
     }
     for (const r of roads) {
       for (let i = 1; i < r.path.length; i++) {
@@ -69,5 +74,8 @@ export function lumiSpot(buildings: SpotBuilding[], roads: SpotRoad[]): { x: num
       best = { x, z, d };
     }
   }
-  return best ? { x: best.x, z: best.z } : { x: maxX + 3, z: cz };
+  if (best) return { x: best.x, z: best.z };
+  let x = maxX + 3;
+  for (let i = 0; i < FALLBACK_TRIES && blocked(x, cz); i++) x += FALLBACK_STEP;
+  return { x, z: cz };
 }
