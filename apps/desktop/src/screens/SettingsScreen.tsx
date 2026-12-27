@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Check, ChevronLeft, ChevronRight, Compass, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, Trash2, Volume2, X } from 'lucide-react';
-import type { AssignmentTable, ModelPrice, ModelRef, NotificationPrefs, Provider, WorkspaceProfile } from '@hub/shared';
+import { Check, ChevronLeft, ChevronRight, Compass, Copy, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, Trash2, Volume2, X } from 'lucide-react';
+import { LOCAL_API_KEY_MASK, type AssignmentTable, type HubSettings, type ModelPrice, ModelRef, NotificationPrefs, Provider, WorkspaceProfile } from '@hub/shared';
 import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
+import { LOCAL_PRESETS, agentLabelKey, fitLabelKey, internalModelOptions, isLoopbackUrl } from '../state/localAi';
 import { routingRowLabel } from '../state/routingRows';
 import { addStep, canAdd, moveStep, removeStep, stepStatus } from '../state/priorityChain';
 import { providerLabel } from '../components/providerMeta';
@@ -12,6 +13,7 @@ import { askNotificationPermission, notificationPermission } from '../state/noti
 import { playSound } from '../state/sounds';
 import { describeMsg, useT, setLocale, useLocale } from '../i18n';
 import { useHub } from '../state/store';
+import { Field, TextInput, Select } from '../components/fields';
 import { Glass, Pill, ProviderBadge, ProviderIcon, Toggle, cx } from '../components/primitives';
 
 const CodeGraphCard = lazy(() => import('../components/CodeGraphCard').then((m) => ({ default: m.CodeGraphCard })));
@@ -176,6 +178,239 @@ function PriorityChains({ table, models }: { table: AssignmentTable; models: Mod
       <Pill className="h-9 text-xs" onClick={() => send({ c: 'settings.update', patch: { table: null } })}>
         {t('settings.routing.restoreDefaults')}
       </Pill>
+    </div>
+  );
+}
+
+const TEST_TIMEOUT_MS = 100_000;
+
+function LocalAiSection({ settings, models }: { settings: HubSettings; models: ModelRef[] }) {
+  const t = useT();
+  const send = useHub((s) => s.send);
+  const result = useHub((s) => s.localTest);
+  const local = settings.local;
+  const [url, setUrl] = useState(local?.baseUrl ?? '');
+  useEffect(() => setUrl(local?.baseUrl ?? ''), [local?.baseUrl]);
+  // The stored key never reaches the UI (the core sends a mask); a new one is typed into an empty field.
+  const hasKey = !!local?.apiKey;
+  const [changingKey, setChangingKey] = useState(false);
+  const [newKey, setNewKey] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [copied, setCopied] = useState<string>();
+  useEffect(() => setTesting(false), [result]);
+  useEffect(() => {
+    if (!testing) return;
+    const id = window.setTimeout(() => setTesting(false), TEST_TIMEOUT_MS);
+    return () => window.clearTimeout(id);
+  }, [testing]);
+
+  const saveLocal = (patch: { baseUrl?: string; apiKey?: string }) => send({ c: 'settings.update', patch: { local: { ...local, ...patch } } });
+  const saveUrl = (value: string) => {
+    const baseUrl = value.trim();
+    setUrl(baseUrl);
+    if (baseUrl !== (local?.baseUrl ?? '')) saveLocal({ baseUrl });
+  };
+  const saveKey = () => {
+    if (newKey) saveLocal({ apiKey: newKey });
+    setNewKey('');
+    setChangingKey(false);
+  };
+  const runTest = () => {
+    setTesting(true);
+    send({ c: 'local.test', baseUrl: url.trim(), ...(newKey ? { apiKey: newKey } : {}) });
+  };
+  const copy = (text: string) => {
+    void navigator.clipboard?.writeText(text).catch(() => undefined);
+    setCopied(text);
+    window.setTimeout(() => setCopied(undefined), 1600);
+  };
+  const options = internalModelOptions(models);
+
+  return (
+    <div className="space-y-4">
+      <Field label={t('settings.local.urlLabel')}>
+        <TextInput
+          value={url}
+          // i18n-ignore: URL example
+          placeholder={LOCAL_PRESETS.ollama}
+          onChange={(e) => setUrl(e.target.value)}
+          onBlur={() => saveUrl(url)}
+        />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill className="h-8 text-xs" onClick={() => saveUrl(LOCAL_PRESETS.ollama)}>
+          {t('settings.local.presetOllama')}
+        </Pill>
+        <Pill className="h-8 text-xs" onClick={() => saveUrl(LOCAL_PRESETS.lmstudio)}>
+          {t('settings.local.presetLmstudio')}
+        </Pill>
+      </div>
+      {url.trim() !== '' && !isLoopbackUrl(url.trim()) && <p className="text-xs text-warning">{t('settings.local.remoteWarning')}</p>}
+
+      <div>
+        <span className="label-mono">{t('settings.local.keyLabel')}</span>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          {changingKey || !hasKey ? (
+            <>
+              <TextInput
+                type="password"
+                autoComplete="off"
+                aria-label={t('settings.local.keyNew')}
+                value={newKey}
+                onChange={(e) => setNewKey(e.target.value)}
+                onBlur={saveKey}
+                className="max-w-xs"
+              />
+              {hasKey && (
+                <Pill className="h-8 text-xs" onClick={() => (setNewKey(''), setChangingKey(false))}>
+                  {t('settings.local.keyCancel')}
+                </Pill>
+              )}
+            </>
+          ) : (
+            <>
+              <span aria-label={t('settings.local.keyStored')} className="font-mono text-sm text-text">
+                {LOCAL_API_KEY_MASK}
+              </span>
+              <Pill className="h-8 text-xs" onClick={() => setChangingKey(true)}>
+                {t('settings.local.keyChange')}
+              </Pill>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill variant="cta" disabled={testing || url.trim() === ''} onClick={runTest}>
+          {testing ? t('settings.local.testing') : t('settings.local.test')}
+        </Pill>
+        <Pill onClick={() => send({ c: 'models.refresh' })}>
+          <RefreshCw size={14} />
+          {t('settings.local.refresh')}
+        </Pill>
+      </div>
+
+      {result && !testing && (
+        <p role="status" className={cx('text-sm', result.ok ? 'text-text' : 'text-danger')}>
+          {result.ok
+            ? [
+                t('settings.local.testOk', { count: result.ids.length, ms: result.ms ?? 0 }),
+                result.jsonSchema === undefined ? undefined : t(result.jsonSchema ? 'settings.local.schemaYes' : 'settings.local.schemaNo'),
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : describeMsg(result.msg, '')}
+        </p>
+      )}
+
+      <div className="border-t border-line pt-4">
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-text">{t('settings.local.internalTitle')}</span>
+          <span className="text-xs text-text-muted">{t('settings.local.internalHint')}</span>
+          <Select
+            aria-label={t('settings.local.internalAria')}
+            value={settings.internalModel ?? ''}
+            onChange={(e) => send({ c: 'settings.update', patch: { internalModel: e.target.value || undefined } })}
+          >
+            {options.map((o) => (
+              <option key={o.value} value={o.value} className="bg-panel-solid">
+                {o.value === '' ? t('settings.local.internalCloud') : o.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+      </div>
+
+      {result?.ok && result.machine && (
+        <div className="border-t border-line pt-4">
+          <p className="text-sm font-medium text-text">{t('settings.local.machineTitle')}</p>
+          <p className="mt-1 text-xs text-text-2">
+            {[
+              t('settings.local.machine', { chip: result.machine.chip, total: result.machine.totalRamGb, free: result.machine.freeRamGb }),
+              result.machine.unifiedMemory ? t('settings.local.unified') : undefined,
+              result.machine.diskFreeGb === undefined ? undefined : t('settings.local.disk', { disk: result.machine.diskFreeGb }),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+
+          {!!result.fits?.length && (
+            <ul aria-label={t('settings.local.installed')} className="mt-3 space-y-2">
+              {result.fits.map((f) => (
+                <li key={f.id} className="rounded-xl border border-line p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-sm text-text">{f.id}</span>
+                    {f.cloud && <span className="text-xs text-text-muted">{t('settings.local.cloud')}</span>}
+                  </div>
+                  {!f.cloud && (
+                    <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-2">
+                      {f.sizeGb !== undefined && (
+                        <div className="flex gap-1">
+                          <dt className="text-text-muted">{t('settings.local.colSize')}</dt>
+                          <dd>{`${f.sizeGb.toFixed(1)} GB`}</dd>
+                        </div>
+                      )}
+                      {f.needGb !== undefined && (
+                        <div className="flex gap-1">
+                          <dt className="text-text-muted">{t('settings.local.colNeed')}</dt>
+                          <dd>{`${f.needGb.toFixed(1)} GB`}</dd>
+                        </div>
+                      )}
+                      <div className="flex gap-1">
+                        <dt className="text-text-muted">{t('settings.local.colFit')}</dt>
+                        <dd className={f.fit === 'no' ? 'text-danger' : f.fit === 'tight' ? 'text-warning' : undefined}>{t(fitLabelKey(f.fit))}</dd>
+                      </div>
+                      <div className="flex gap-1">
+                        <dt className="text-text-muted">{t('settings.local.colAgent')}</dt>
+                        <dd>{t(agentLabelKey(f.agent))}</dd>
+                      </div>
+                    </dl>
+                  )}
+                  {f.notes.map((n, i) => (
+                    <p key={i} className="mt-1 text-xs text-text-muted">
+                      {describeMsg(n, n.message)}
+                    </p>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!!result.recommendations?.length && (
+            <div className="mt-4">
+              <p className="text-sm font-medium text-text">{t('settings.local.recommended')}</p>
+              <ul className="mt-2 space-y-2">
+                {result.recommendations.map((r) => (
+                  <li key={r.id} className="rounded-xl border border-line p-3">
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-bg-deep px-3.5 py-2.5">
+                      <code className="font-mono text-xs text-text">{r.pull}</code>
+                      <button
+                        type="button"
+                        onClick={() => copy(r.pull)}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs text-text-2 hover:text-text"
+                      >
+                        {copied === r.pull ? <Check size={13} className="text-gemini" /> : <Copy size={13} />}
+                        <span>{copied === r.pull ? t('common.copied') : t('common.copy')}</span>
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs text-text-2">
+                      {[
+                        r.label,
+                        t('settings.local.recSize', { size: r.sizeGb.toFixed(1), params: r.paramsB }),
+                        t(fitLabelKey(r.fit)),
+                        t(r.fitsDisk ? 'settings.local.recDisk' : 'settings.local.recNoDisk'),
+                      ].join(' · ')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <p className="mt-3 text-xs text-text-muted">{t('settings.local.approx')}</p>
+          <p className="mt-1 text-xs text-text-muted">{t('settings.local.parallelTip')}</p>
+        </div>
+      )}
     </div>
   );
 }
@@ -512,6 +747,10 @@ export function SettingsScreen() {
           hint={t('settings.routing.hint')}
         >
           <PriorityChains table={settings.table} models={models} />
+        </Section>
+
+        <Section title={t('settings.local.title')} hint={t('settings.local.hint')}>
+          <LocalAiSection settings={settings} models={models} />
         </Section>
 
         <Section title={t('settings.switching.title')} hint={t('settings.switching.hint')}>

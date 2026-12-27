@@ -511,6 +511,12 @@ export interface IntegrationSettings {
 }
 
 /** Machine-wide settings of the local OpenAI-compatible model server (Fase 19). */
+/**
+ * Stand-in for a stored local api key in everything sent to the UI (`settings.updated`, snapshot).
+ * A patch whose `local.apiKey` is absent or equals this keeps the stored key.
+ */
+export const LOCAL_API_KEY_MASK = '••••';
+
 export interface LocalSettings {
   /** Root of the OpenAI-compatible API, e.g. http://127.0.0.1:11434/v1. Empty = no local provider. */
   baseUrl?: string;

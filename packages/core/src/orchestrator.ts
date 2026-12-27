@@ -17,6 +17,7 @@ import type {
   Msg,
   PermissionRequest,
   PrDetail,
+  HubSettings,
   PrPanelError,
   PrStateFilter,
   PrSummary,
@@ -42,7 +43,7 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { HubError, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
 import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey } from '@hub/router';
 import { readMachine } from './machine';
@@ -643,7 +644,8 @@ export class Orchestrator {
           await this.refreshCatalog();
           break;
         case 'local.test':
-          await this.testLocal(cmd.baseUrl, cmd.apiKey);
+          // No key (or the mask) from the UI means "use the stored one".
+          await this.testLocal(cmd.baseUrl, cmd.apiKey && cmd.apiKey !== LOCAL_API_KEY_MASK ? cmd.apiKey : this.routing.settings().local?.apiKey);
           break;
         case 'price.update':
           this.repo.setPrice(cmd.price);
@@ -942,7 +944,7 @@ export class Orchestrator {
       game,
       arenas: this.arenas.views(),
       pendingPermissions: [...this.pendingPermissions.values()].map((p) => p.request),
-      settings: this.routing.settings(),
+      settings: this.uiSettings(),
       prices: this.repo.prices(),
       forecasts: this.routing.forecasts(),
       flows: this.library.entries(),
@@ -1044,8 +1046,14 @@ export class Orchestrator {
     this.emit({ t: 'local.testResult', ok: true, ids, fits, machine, recommendations: recommend(machine), ms, ...(jsonSchema !== undefined ? { jsonSchema } : {}) });
   }
 
+  /** Settings as the UI may see them: the local api key is replaced by a mask and never leaves the core. */
+  private uiSettings(): HubSettings {
+    const s = this.routing.settings();
+    return s.local?.apiKey ? { ...s, local: { ...s.local, apiKey: LOCAL_API_KEY_MASK } } : s;
+  }
+
   private emitSettings(): void {
-    this.emit({ t: 'settings.updated', settings: this.routing.settings(), prices: this.repo.prices(), models: this.offeredModels() });
+    this.emit({ t: 'settings.updated', settings: this.uiSettings(), prices: this.repo.prices(), models: this.offeredModels() });
     this.emit({ t: 'forecast.updated', forecasts: this.routing.forecasts() });
     this.emitRoutePreview(true);
   }

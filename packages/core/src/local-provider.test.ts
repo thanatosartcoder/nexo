@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LocalAdapter } from '@hub/adapters';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
-import type { HubEvent } from '@hub/shared';
+import { LOCAL_API_KEY_MASK, type HubEvent } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 
@@ -18,6 +18,7 @@ let now = 1_000_000;
 let ollama = false;
 let hang = false;
 let chatModels: string[] = [];
+let auths: (string | undefined)[] = [];
 const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84 };
 
 beforeEach(async () => {
@@ -25,11 +26,13 @@ beforeEach(async () => {
   ollama = false;
   hang = false;
   chatModels = [];
+  auths = [];
   srv = createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/models') auths.push(req.headers.authorization);
       if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'qwen2.5-coder:14b' }, { id: 'llama3.2' }, ...(ollama ? [{ id: 'gemma4:31b-cloud' }] : [])] }));
       if (ollama && req.url === '/api/tags')
         return res.end(
@@ -94,6 +97,32 @@ async function setup(localRun?: LocalAdapter['run']) {
   await orch.init();
   return { orch, events, local };
 }
+
+describe('local api key redaction', () => {
+  it('never emits the real key and keeps it when a patch omits it or sends the mask', async () => {
+    const { orch, events } = await setup();
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: base, apiKey: 'sk-secret' } } });
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: base } } });
+    expect(orch.routing.settings().local?.apiKey).toBe('sk-secret');
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: base, apiKey: LOCAL_API_KEY_MASK } } });
+    expect(orch.routing.settings().local?.apiKey).toBe('sk-secret');
+    await orch.handle({ c: 'settings.update', patch: { switchAtPct: 91 } });
+    const emitted = JSON.stringify([...events, { snapshot: orch.snapshot().settings }]);
+    expect(emitted).not.toContain('sk-secret');
+    const last = events.findLast((e) => e.t === 'settings.updated') as Extract<HubEvent, { t: 'settings.updated' }>;
+    expect(last.settings.local?.apiKey).toBe(LOCAL_API_KEY_MASK);
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: base, apiKey: 'new-key' } } });
+    expect(orch.routing.settings().local?.apiKey).toBe('new-key');
+  });
+
+  it('local.test without a key falls back to the stored one', async () => {
+    const { orch } = await setup();
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: base, apiKey: 'sk-secret' } } });
+    auths = [];
+    await orch.handle({ c: 'local.test', baseUrl: base });
+    expect(auths).toContain('Bearer sk-secret');
+  });
+});
 
 describe('local provider in the core', () => {
   it('refreshCatalog() picks up the local models and pushes them as settings.updated', async () => {

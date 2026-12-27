@@ -1,4 +1,4 @@
-import { HubError, msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RoutePreview, type RouteStep, type SettingsPatch, type UsageEvent } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RoutePreview, type RouteStep, type SettingsPatch, type UsageEvent } from '@hub/shared';
 import {
   CLASSIFY_SCHEMA,
   DEFAULT_CRITICAL_MODULES,
@@ -92,6 +92,12 @@ export class Routing {
     }
     const current = this.settings();
     const { testCommand: _ignored, ...globalCurrent } = current;
+    // The UI only ever sees a mask for the key, so a patch without it (or with the mask) keeps the stored one.
+    if (globalPatch.local && (globalPatch.local.apiKey === undefined || globalPatch.local.apiKey === LOCAL_API_KEY_MASK)) {
+      const { apiKey: _drop, ...noKey } = globalPatch.local;
+      const stored = globalCurrent.local?.apiKey;
+      globalPatch.local = stored ? { ...noKey, apiKey: stored } : noKey;
+    }
     const nextGlobal = { ...globalCurrent, ...globalPatch };
     this.d.repo.setSetting('router', JSON.stringify(nextGlobal));
     if (globalPatch.table?.defaultChain[0]) this.d.repo.setSetting('default_model', globalPatch.table.defaultChain[0]);
