@@ -256,6 +256,14 @@ describe('local provider in the core', () => {
     expect(events.filter((e) => e.t === 'notice')).toHaveLength(0);
   });
 
+  it('machine.info answers with the machine, with no local server configured', async () => {
+    const { orch, events } = await setup();
+    orch.machineReader = async () => M24;
+    await orch.handle({ c: 'machine.info' });
+    expect(events.findLast((e) => e.t === 'machine.info')).toEqual({ t: 'machine.info', machine: M24 });
+    expect(orch.routing.settings().local).toBeUndefined();
+  });
+
   it('local.test reports models, latency and json_schema support without saving anything', async () => {
     const { orch, events } = await setup();
     orch.machineReader = async () => M24;

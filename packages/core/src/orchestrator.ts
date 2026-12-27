@@ -660,6 +660,9 @@ export class Orchestrator {
         case 'local.test':
           await this.testLocal(cmd.baseUrl, this.localTestKey(cmd.baseUrl, cmd.apiKey));
           break;
+        case 'machine.info':
+          this.emit({ t: 'machine.info', machine: await this.machineReader() });
+          break;
         case 'price.update':
           this.repo.setPrice(cmd.price);
           this.emitSettings();

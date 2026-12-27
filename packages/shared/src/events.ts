@@ -81,6 +81,8 @@ export type HubEvent =
   | { t: 'memory.docs'; candidates: DocCandidate[] }
   | { t: 'task.similar'; taskId: string; matches: SimilarWork[] }
   | { t: 'report.ready'; report: WeeklyReport }
+  /** Answer to `machine.info`: identity is cached by the core, RAM and disk are read fresh. */
+  | { t: 'machine.info'; machine: MachineInfo }
   | {
       t: 'local.testResult';
       ok: boolean;
@@ -209,6 +211,8 @@ export type HubCommand =
   | { c: 'settings.update'; patch: SettingsPatch }
   /** Probe a local OpenAI-compatible server without saving anything; answers with `local.testResult`. */
   | { c: 'local.test'; baseUrl: string; apiKey?: string }
+  /** This computer's RAM, disk and identity for Settings > Local AI, with or without a local server; answers with `machine.info`. */
+  | { c: 'machine.info' }
   /** Re-read the model lists of every installed provider (pushed back as `settings.updated`). */
   | { c: 'models.refresh' }
   | { c: 'price.update'; price: ModelPrice }
