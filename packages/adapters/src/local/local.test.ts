@@ -60,6 +60,13 @@ describe('LocalClient', () => {
     expect(chatBodies).toHaveLength(2);
     expect(chatBodies[1]!.response_format).toBeUndefined();
   });
+  it('does not retry on a 5xx or an auth error', async () => {
+    const f = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch;
+    let calls = 0;
+    const counting = ((...a: Parameters<typeof fetch>) => (calls++, f(...a))) as typeof fetch;
+    await expect(new LocalClient({ baseUrl: base, fetch: counting }).chatJson({ model: 'm', prompt: 'x', schema: {} })).rejects.toThrow();
+    expect(calls).toBe(1);
+  });
   it('times out and reports a dead server', async () => {
     const c = new LocalClient({ baseUrl: 'http://127.0.0.1:9/v1', timeoutMs: 300 });
     expect((await c.ping()).ok).toBe(false);
@@ -87,6 +94,28 @@ describe('LocalAdapter', () => {
     expect(await a.isInstalled()).toBe(false);
     expect(await a.listModels()).toEqual([]);
     expect(calls).toEqual([]);
+  });
+  it('isInstalled means configured, even when the server is down; models come from the cache', async () => {
+    await new Promise<void>((r) => srv.close(() => r()));
+    const a = new LocalAdapter({ settings: () => ({ baseUrl: base, models: [{ id: 'llama3.2', label: 'llama3.2 · Local' }] }) });
+    expect(await a.isInstalled()).toBe(true);
+    expect(a.online()).toBe(false);
+    expect((await a.listModels()).map((m) => m.id)).toEqual(['local/llama3.2']);
+    expect(await new LocalAdapter({ settings: () => ({ baseUrl: base }) }).listModels()).toEqual([]);
+  });
+  it('reports the fresh list through onModels', async () => {
+    const seen: unknown[] = [];
+    const a = new LocalAdapter({ settings: () => ({ baseUrl: base }), onModels: (m) => seen.push(m) });
+    await a.listModels();
+    expect(seen).toEqual([[{ id: 'qwen2.5-coder:14b', label: 'qwen2.5-coder:14b · Local' }, { id: 'llama3.2', label: 'llama3.2 · Local' }]]);
+  });
+  it('drops the health cache when the baseUrl changes', async () => {
+    let url = base;
+    const a = new LocalAdapter({ settings: () => ({ baseUrl: url }) });
+    await a.isInstalled();
+    expect(a.online()).toBe(true);
+    url = 'http://127.0.0.1:9/v1';
+    expect(a.online()).toBe(false);
   });
   it('structured strips the prefix and maps usage', async () => {
     const a = new LocalAdapter({ settings: () => ({ baseUrl: base }) });

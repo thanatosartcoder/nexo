@@ -622,8 +622,10 @@ export class Orchestrator {
           break;
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
-          this.emitSettings();
-          if (cmd.patch.local !== undefined) await this.refreshCatalog();
+          if (cmd.patch.local !== undefined) {
+            // Probe errors must never reject the command; refreshCatalog emits the settings once.
+            await this.refreshCatalog().catch((err) => console.warn(`[local] ${err instanceof Error ? err.message : String(err)}`));
+          } else this.emitSettings();
           // Built-in templates are listed in the UI language (Fase 18 §4.3).
           if (cmd.patch.locale !== undefined) this.emit({ t: 'flows.updated', flows: this.library.entries() });
           break;
@@ -987,17 +989,16 @@ export class Orchestrator {
   /** Probes a server without saving anything; the api key comes from the command and is never logged. */
   private async testLocal(baseUrl: string, apiKey?: string): Promise<void> {
     const client = new LocalClient({ baseUrl, apiKey });
-    const ping = await client.ping();
+    const t0 = Date.now();
     let models: string[] = [];
-    if (ping.ok) {
-      try {
-        models = (await client.listModels()).map((m) => m.id);
-      } catch {
-        // Counted below as unreachable.
-      }
+    try {
+      models = (await client.listModels()).map((m) => m.id);
+    } catch {
+      // Reported below as unreachable.
     }
-    if (!ping.ok || !models.length) {
-      this.emit({ t: 'local.testResult', ok: false, models: [], ms: ping.ms, msg: msg('local.unreachable', { url: baseUrl }) });
+    const ms = Date.now() - t0;
+    if (!models.length) {
+      this.emit({ t: 'local.testResult', ok: false, models: [], ms, msg: msg('local.unreachable', { url: baseUrl }) });
       return;
     }
     // A tiny schema call on the first model tells whether the server honours response_format.
@@ -1007,12 +1008,13 @@ export class Orchestrator {
         model: models[0]!,
         prompt: 'Reply with {"ok": true}.',
         schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+        timeoutMs: 30_000,
       });
       jsonSchema = r.schemaUsed;
     } catch {
       jsonSchema = false;
     }
-    this.emit({ t: 'local.testResult', ok: true, models, ms: ping.ms, jsonSchema });
+    this.emit({ t: 'local.testResult', ok: true, models, ms, jsonSchema });
   }
 
   private emitSettings(): void {

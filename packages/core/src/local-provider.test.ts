@@ -35,6 +35,15 @@ afterEach(() => {
   srv.close();
 });
 
+/** Bounded polling: `cond` is retried every 20 ms for up to 3 s. */
+async function until(cond: () => boolean, ms = 3_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error('timeout');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
 async function setup() {
   // The fake CLI has no one-shot mode: the cloud classifier answers level 2 directly.
   const cloud = {
@@ -55,7 +64,7 @@ async function setup() {
   const events: HubEvent[] = [];
   orch.subscribe((e) => events.push(e));
   await orch.init();
-  return { orch, events };
+  return { orch, events, local };
 }
 
 describe('local provider in the core', () => {
@@ -79,15 +88,15 @@ describe('local provider in the core', () => {
     expect(orch.routing.route(3).chosen?.model).toBe('local/llama3.2');
     await new Promise<void>((r) => srv.close(() => r()));
     now += 31_000;
-    orch.routing.route(3); // kicks the async health refresh
-    await new Promise((r) => setTimeout(r, 400));
+    // Each route() read kicks the async health refresh until it lands.
+    await until(() => orch.routing.route(3).steps[0]?.skipped?.code === 'router.skip.offline');
     const r = orch.routing.route(3);
     expect(r.chosen?.model).toBe('claude-sonnet-5-5');
     expect(r.steps[0]).toMatchObject({ model: 'local/llama3.2', skipped: { code: 'router.skip.offline' } });
   });
 
   it('internalModel failing falls back to the cloud with a single notice', async () => {
-    const { orch, events } = await setup();
+    const { orch, events, local } = await setup();
     orch.routing.updateSettings({ local: { baseUrl: base }, internalModel: 'local/llama3.2' });
     await orch.refreshCatalog();
     // Healthy: the local model answers and nothing is announced.
@@ -96,9 +105,7 @@ describe('local provider in the core', () => {
     expect(events.filter((e) => e.t === 'notice')).toHaveLength(0);
     await new Promise<void>((r) => srv.close(() => r()));
     now += 31_000;
-    orch.routing.settings();
-    await orch.routing.classify('x', undefined, []); // refresh kicks in
-    await new Promise((r) => setTimeout(r, 400));
+    await until(() => !local.online());
     for (let i = 0; i < 2; i++) {
       const a = await orch.routing.classify('Actualizar el README', undefined, []);
       expect(a.model?.provider).toBe('claude');
@@ -106,6 +113,32 @@ describe('local provider in the core', () => {
     const notices = events.filter((e) => e.t === 'notice') as Extract<HubEvent, { t: 'notice' }>[];
     expect(notices).toHaveLength(1);
     expect(notices[0]!.msg.code).toBe('local.internalFallback');
+  });
+
+  it('a configured local model with the server down at startup is skipped as offline, not unknown', async () => {
+    await new Promise<void>((r) => srv.close(() => r()));
+    const { orch } = await setup();
+    orch.routing.updateSettings({ local: { baseUrl: base, models: [{ id: 'llama3.2', label: 'llama3.2 · Local' }] } });
+    await orch.refreshCatalog();
+    const chain = ['local/llama3.2', 'claude-sonnet-5-5'];
+    const t = orch.routing.settings().table;
+    orch.routing.updateSettings({ table: { ...t, defaultChain: chain, rows: t.rows.map((r) => ({ ...r, chain })) } });
+    const r = orch.routing.route(3);
+    expect(r.chosen?.model).toBe('claude-sonnet-5-5');
+    expect(r.steps[0]).toMatchObject({ model: 'local/llama3.2', skipped: { code: 'router.skip.offline' } });
+  });
+
+  it('a failing cloud internalModel does not raise the local fallback notice', async () => {
+    const { orch, events } = await setup();
+    orch.routing.updateSettings({ internalModel: 'claude-sonnet-5-5' });
+    // Sonnet answers with garbage, so Haiku (also cloud) takes over.
+    (orch as unknown as { cfg: { adapters: { structured?: unknown }[] } }).cfg.adapters[0]!.structured = (() => {
+      let n = 0;
+      return async () => ({ output: n++ === 0 ? 'garbage' : '{"level":2}' });
+    })();
+    const r = await orch.routing.classify('Actualizar el README', undefined, []);
+    expect(r.model?.model).toBe('claude-haiku-5-5');
+    expect(events.filter((e) => e.t === 'notice')).toHaveLength(0);
   });
 
   it('local.test reports models, latency and json_schema support without saving anything', async () => {

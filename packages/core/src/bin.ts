@@ -50,7 +50,21 @@ const workspace = new Workspace({
   modelsDir,
   contextHubEntry,
   embedder,
-  adapters: [new ClaudeCodeAdapter(), new AntigravityAdapter(), new OpenCodeAdapter(), new LocalAdapter({ settings: localSettings })],
+  adapters: [new ClaudeCodeAdapter(), new AntigravityAdapter(), new OpenCodeAdapter(), new LocalAdapter({
+      settings: localSettings,
+      // Cache the model list in the global router settings (no event: the orchestrator emits after a refresh).
+      onModels: (models) => {
+        try {
+          const row = globalDb.prepare("SELECT value FROM settings WHERE key = 'router'").get() as { value: string } | undefined;
+          const cur = row ? (JSON.parse(row.value) as Partial<HubSettings>) : {};
+          if (!cur.local?.baseUrl) return;
+          const next = { ...cur, local: { ...cur.local, models, modelsAt: Date.now() } };
+          globalDb.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('router', JSON.stringify(next));
+        } catch {
+          // Cache only.
+        }
+      },
+    })],
 });
 
 await workspace.init();

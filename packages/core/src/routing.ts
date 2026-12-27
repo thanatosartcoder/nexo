@@ -151,7 +151,7 @@ export class Routing {
         const value = parse(output);
         if (value !== undefined) {
           if (isInternal && model!.provider === 'local') this.internalNoticed = false;
-          else if (internalFailed && internal && !this.internalNoticed) {
+          else if (internalFailed && internal && !this.internalNoticed && (this.d.catalog().get(internal)?.provider ?? (internal.startsWith('local/') ? 'local' : undefined)) === 'local') {
             this.internalNoticed = true;
             this.d.notify?.(msg('local.internalFallback', { model: model!.label }));
           }

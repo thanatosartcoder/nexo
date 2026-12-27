@@ -47,6 +47,7 @@ export class LocalClient {
     model: string;
     prompt: string;
     schema: object;
+    timeoutMs?: number;
   }): Promise<{ text: string; schemaUsed: boolean; usage?: { input: number; output: number } }> {
     const call = (withSchema: boolean) =>
       this.req(
@@ -59,11 +60,11 @@ export class LocalClient {
             ...(withSchema ? { response_format: { type: 'json_schema', json_schema: { name: 'result', schema: req.schema } } } : {}),
           }),
         },
-        120_000,
+        req.timeoutMs ?? 120_000,
       );
     let schemaUsed = true;
     let res = await call(true);
-    if (res.status >= 400 && res.status < 500) {
+    if (res.status === 400 || res.status === 422) {
       schemaUsed = false;
       res = await call(false);
     }
