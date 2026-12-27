@@ -2,6 +2,7 @@ import { CheckSquare, GitBranch, GitCompare } from 'lucide-react';
 import { checklistProgress, type Task, type TaskStatus } from '@hub/shared';
 import { color, levelColor, providerColor } from '@hub/ui';
 import { useHub } from '../state/store';
+import { useBuildingTones } from '../city/buildingTones';
 import { Pill, ProviderBadge, cx } from './primitives';
 import { useT, type MessageKey } from '../i18n';
 
@@ -24,18 +25,19 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
 
 /** Tiny isometric building drawn in SVG, like the Realitiez list thumbnails. */
 export function IsoThumb({ height, tint }: { height: number; tint?: string }) {
+  const tn = useBuildingTones();
   const h = 10 + Math.min(height, 8) * 4.5;
   const top = 46 - h;
-  const left = tint ? shade(tint, 0.82) : color.clayLeft;
-  const right = tint ? shade(tint, 0.62) : color.clayRight;
-  const roof = tint ?? color.clayTop;
+  const left = tint ? shade(tint, 0.82) : tn.left;
+  const right = tint ? shade(tint, 0.62) : tn.right;
+  const roof = tint ?? tn.building;
   return (
     <svg width="48" height="56" viewBox="0 0 48 56" aria-hidden>
       <ellipse cx="24" cy="50" rx="18" ry="4" fill="rgb(0 0 0 / 0.35)" />
       <path d={`M6 ${top + 8} L24 ${top + 17} L24 ${50 - 2} L6 ${50 - 11} Z`} fill={left} />
       <path d={`M42 ${top + 8} L24 ${top + 17} L24 ${50 - 2} L42 ${50 - 11} Z`} fill={right} />
       <path d={`M6 ${top + 8} L24 ${top - 1} L42 ${top + 8} L24 ${top + 17} Z`} fill={roof} />
-      <g fill="rgb(28 21 17 / 0.3)">
+      <g fill="rgb(0 0 0 / 0.28)">
         {windows(top).map((d) => (
           <path key={d} d={d} />
         ))}

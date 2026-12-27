@@ -11,7 +11,7 @@ import { CityExtras, cityBounds } from './Cosmetics';
 import { Roads } from './Roads';
 import { THEMES, color } from '@hub/ui';
 import { useHub } from '../state/store';
-import { buildingTones } from './buildingTones';
+import { buildingTones, useBuildingTones } from './buildingTones';
 import { LabelCollider } from './LabelCollider';
 import { BuildingMesh } from './BuildingMesh';
 import { buildingRevealDelay, buildingSize } from '../state/lumiExplore';
@@ -61,15 +61,16 @@ function RotatingWorld({
 }
 
 function Tree({ x, z, s }: { x: number; z: number; s: number }) {
+  const tn = useBuildingTones();
   return (
     <group position={[x, 0, z]} scale={s}>
       <mesh position={[0, 0.12, 0]} castShadow>
         <cylinderGeometry args={[0.03, 0.04, 0.24]} />
-        <meshStandardMaterial color={color.clayRight} />
+        <meshStandardMaterial color={tn.right} />
       </mesh>
       <mesh position={[0, 0.38, 0]} castShadow>
         <sphereGeometry args={[0.17, 12, 10]} />
-        <meshStandardMaterial color={color.clayTop} roughness={1} />
+        <meshStandardMaterial color={tn.building} roughness={1} />
       </mesh>
     </group>
   );

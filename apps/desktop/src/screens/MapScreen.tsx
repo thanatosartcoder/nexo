@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { color, providerColor } from '@hub/ui';
 import { roleLabel } from '../city/roleLabel';
+import { useBuildingTones } from '../city/buildingTones';
 import { Minimap, type CameraViewport, type CityLayer } from '../city/Minimap';
 import { LanguageBar } from '../components/LanguageBar';
 import { TaskList } from '../components/TaskList';
@@ -473,18 +474,19 @@ function BuildingCard() {
 function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boolean }) {
   const hasLocal = useHub((s) => Boolean(s.settings?.local?.baseUrl?.trim()));
   const t = useT();
+  const tn = useBuildingTones();
   const items = impactActive
     ? [
         { c: '#69B3F2', label: t('map.legendTouched') },
         { c: '#4A90D9', label: t('map.legendImpactRoads') },
-        { c: '#5A4D43', label: t('map.legendUnchanged') },
+        { c: tn.trim, label: t('map.legendUnchanged') },
       ]
     : layer === 'churn'
       ? [
-          { c: '#B9AB99', label: t('map.legendChurnNone') },
+          { c: tn.neutral, label: t('map.legendChurnNone') },
           { c: '#E3B25E', label: t('map.legendChurnMid') },
           { c: '#E05A47', label: t('map.legendChurnHot') },
-          { c: color.road, label: t('map.legendRoadsShort') },
+          { c: tn.road, label: t('map.legendRoadsShort') },
         ]
       : layer === 'untested'
         ? [
@@ -500,7 +502,7 @@ function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boole
             ]
           : layer === 'failures'
             ? [
-                { c: '#B9AB99', label: t('map.legendNoFailures') },
+                { c: tn.neutral, label: t('map.legendNoFailures') },
                 { c: '#E3B25E', label: t('map.legendSomeFailures') },
                 { c: '#E05A47', label: t('map.legendHighFailures') },
               ]
@@ -508,8 +510,8 @@ function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boole
                 { c: color.gemini, label: t('map.legendGeminiWorking') },
                 { c: color.claude, label: t('map.legendClaudeWorking') },
                 ...(hasLocal ? [{ c: providerColor.local, label: t('map.legendLocalWorking') }] : []),
-                { c: color.clayTop, label: t('map.legendHeight') },
-                { c: color.road, label: t('map.legendRoads') },
+                { c: tn.building, label: t('map.legendHeight') },
+                { c: tn.road, label: t('map.legendRoads') },
                 { c: color.hardhat, label: t('map.legendWorker') },
               ];
   return (

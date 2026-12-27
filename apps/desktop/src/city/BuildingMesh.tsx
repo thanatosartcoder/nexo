@@ -20,11 +20,9 @@ import { labelRegistry } from './labelRegistry';
 import { roleLabel } from './roleLabel';
 
 const IMPACT_HIT = new Color('#69B3F2');
-const IMPACT_DIM = new Color('#5A4D43');
-const LAYER_NEUTRAL = new Color('#B9AB99');
 
-function layerTint(layer: CityLayer, value: number): Color {
-  if (value < 0) return LAYER_NEUTRAL;
+function layerTint(layer: CityLayer, value: number, neutral: Color): Color {
+  if (value < 0) return neutral;
   const v = Math.max(0, Math.min(1, value));
   if (layer === 'untested') {
     // 0 = well tested (green) → 0.5 = partial (amber) → 1 = no tests (coral-red)
@@ -32,12 +30,12 @@ function layerTint(layer: CityLayer, value: number): Color {
     return new Color('#E3B25E').lerp(new Color('#E05A47'), (v - 0.5) * 2);
   }
   if (layer === 'complexity') {
-    if (v <= 0.01) return LAYER_NEUTRAL;
+    if (v <= 0.01) return neutral;
     if (v < 0.5) return new Color('#8BA4C4').lerp(new Color('#E3B25E'), v * 2);
     return new Color('#E3B25E').lerp(new Color('#E05A47'), (v - 0.5) * 2);
   }
   // churn & failures
-  if (v <= 0.01) return LAYER_NEUTRAL;
+  if (v <= 0.01) return neutral;
   if (v < 0.5) return new Color('#C9B28B').lerp(new Color('#E3B25E'), v * 2);
   return new Color('#E3B25E').lerp(new Color('#E05A47'), (v - 0.5) * 2);
 }
@@ -201,11 +199,13 @@ export const BuildingMesh = memo(function BuildingMesh({
   const pal = THEMES[themeId] ?? THEMES.espresso;
   const tones = buildingTones(themeId);
   const clay = useMemo(() => new Color(tones.building), [tones.building]);
-  const layerColor = useMemo(() => (layer !== 'normal' ? layerTint(layer, layerValue) : clay), [layer, layerValue, clay]);
+  const neutral = useMemo(() => new Color(tones.neutral), [tones.neutral]);
+  const impactDim = useMemo(() => new Color(tones.trim), [tones.trim]);
+  const layerColor = useMemo(() => (layer !== 'normal' ? layerTint(layer, layerValue, neutral) : clay), [layer, layerValue, clay, neutral]);
   const target = impactActive
     ? impactCount > 0
       ? IMPACT_HIT
-      : IMPACT_DIM
+      : impactDim
     : provider
       ? tint[provider]
       : layer !== 'normal'
@@ -315,7 +315,7 @@ export const BuildingMesh = memo(function BuildingMesh({
         {/* Rooftop machine room */}
         <mesh position={[w * 0.18, h + 0.04 + 0.14, -d * 0.15]} castShadow>
           <boxGeometry args={[w * 0.32, 0.28, d * 0.28]} />
-          <meshStandardMaterial color={color.clayLeft} roughness={0.95} />
+          <meshStandardMaterial color={tones.left} roughness={0.95} />
         </mesh>
 
         <StageProps building={building} w={w} d={d} h={h + 0.04} />
@@ -357,7 +357,7 @@ export const BuildingMesh = memo(function BuildingMesh({
                           ? color.gemini
                           : i === building.currentStage!.step - 1
                             ? color.text
-                            : 'rgb(255 236 214 / 0.2)',
+                            : 'rgb(var(--glass-rgb) / 0.2)',
                     }}
                   />
                 ))}

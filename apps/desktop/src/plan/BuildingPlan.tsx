@@ -1,4 +1,5 @@
 import { Suspense, createContext, lazy, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useBuildingTones } from '../city/buildingTones';
 import {
   Background,
   BackgroundVariant,
@@ -226,6 +227,7 @@ const nodeTypes = { room: RoomNode, door: DoorNode, wing: WingNode };
 
 /** Building plan (Fase 17b): the building seen from inside — rooms, wings, corridors and doors. */
 export function BuildingPlan() {
+  const tn = useBuildingTones();
   const t = useT();
   const plan = useHub((s) => s.plan);
   const planModule = useHub((s) => s.planModule);
@@ -499,7 +501,7 @@ export function BuildingPlan() {
   const roomPaths = new Set(plan.rooms.map((r) => r.path));
   const deliveredHere = task?.delivered ? task.delivered.filter((p) => roomPaths.has(p)).length : 0;
   const provider = building?.activeAgents[0]?.provider;
-  const buildingColor = provider ? providerColor[provider] : color.clayTop;
+  const buildingColor = provider ? providerColor[provider] : tn.building;
   return (
     <div className="relative h-full w-full">
       <style>{PLAN_CSS}</style>
