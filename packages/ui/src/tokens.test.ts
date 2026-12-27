@@ -23,7 +23,7 @@ describe('tokens.css mirrors tokens.ts', () => {
 
 describe('per-theme text colours in tokens.css mirror themeText.ts', () => {
   const rule = (id: string) =>
-    id === 'espresso' ? css.match(/@theme \{[\s\S]*?\n\}/)![0] : css.match(new RegExp(`\\[data-theme='${id}'\\] \\{[^}]*\\}`))![0];
+    id === 'espresso' ? css.match(/@theme\s*\{[\s\S]*?\n\s*\}/)![0] : css.match(new RegExp(`\\[data-theme=['"]${id}['"]\\]\\s*\\{[^}]*\\}`))![0];
   for (const t of THEME_LIST) {
     it(t.id, () => {
       const block = rule(t.id).toUpperCase();
@@ -88,14 +88,6 @@ describe('contrast (WCAG AA)', () => {
           expect(contrast(x.textMuted, bg)).toBeGreaterThanOrEqual(4.5);
         });
       }
-    }
-  });
-});
-
-describe('city building tones', () => {
-  it('every theme carries building and buildingLit colours', () => {
-    for (const t of THEME_LIST) {
-      for (const v of [t.building, t.buildingLit]) expect(v).toMatch(/^#[0-9A-Fa-f]{6}$/);
     }
   });
 });

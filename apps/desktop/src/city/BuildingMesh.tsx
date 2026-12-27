@@ -5,6 +5,7 @@ import { Color, InstancedMesh, MeshStandardMaterial, Object3D, type Group } from
 import type { Building } from '@hub/shared';
 import type { Celebration } from '../state/store';
 import { THEMES, color } from '@hub/ui';
+import { buildingTones } from './buildingTones';
 import { useHub } from '../state/store';
 import { WINDOW_ROW, activeProvider, buildingHeight, hash, tint } from './constants';
 import { StageProps } from './StageProps';
@@ -15,6 +16,8 @@ import { xpLabel } from '../state/gameLabels';
 import { t, useT } from '../i18n';
 import type { MessageKey } from '../i18n';
 import { moduleLabel } from './moduleLabel';
+import { labelRegistry } from './labelRegistry';
+import { roleLabel } from './roleLabel';
 
 const IMPACT_HIT = new Color('#69B3F2');
 const IMPACT_DIM = new Color('#5A4D43');
@@ -173,16 +176,31 @@ export const BuildingMesh = memo(function BuildingMesh({
   const reveal = useRef(REVEAL_IDLE);
   const invalidate = useThree((st) => st.invalidate);
   const [hovered, setHovered] = useState(false);
+  const labelRef = useRef<HTMLSpanElement>(null);
   const prevFloors = useRef(building.floorsEarned);
   const popT = useRef(0);
 
   const w = building.footprint.w * 0.86;
   const d = building.footprint.d * 0.86;
   const h = buildingHeight(building);
+  const labelChars = moduleLabel(building.module, t).length + (building.hasChildren && building.childCount ? 3 : 0);
+  const labelAlways = selected || hovered;
+  const labelPriority = building.loc || w * d;
+  // Registers the label anchor so LabelCollider can hide labels that stack on screen.
+  useEffect(() => {
+    const obj = rootRef.current;
+    if (!obj) return;
+    labelRegistry.set(building.module, { obj, el: labelRef.current, anchorY: h + 0.9, chars: labelChars, priority: labelPriority, always: labelAlways });
+    invalidate();
+    return () => {
+      labelRegistry.delete(building.module);
+    };
+  }, [building.module, h, labelChars, labelPriority, labelAlways, invalidate]);
   const provider = activeProvider(building);
   const themeId = useHub((s) => s.theme);
   const pal = THEMES[themeId] ?? THEMES.espresso;
-  const clay = useMemo(() => new Color(pal.building), [pal.building]);
+  const tones = buildingTones(themeId);
+  const clay = useMemo(() => new Color(tones.building), [tones.building]);
   const layerColor = useMemo(() => (layer !== 'normal' ? layerTint(layer, layerValue) : clay), [layer, layerValue, clay]);
   const target = impactActive
     ? impactCount > 0
@@ -194,8 +212,8 @@ export const BuildingMesh = memo(function BuildingMesh({
         ? layerColor
         : clay;
   const glow = useMemo(
-    () => new Color(impactActive && impactCount > 0 ? '#E6F4FF' : provider ? '#FFF3DF' : layer !== 'normal' ? '#FFE5B4' : pal.buildingLit),
-    [impactActive, impactCount, provider, layer, pal.buildingLit],
+    () => new Color(impactActive && impactCount > 0 ? '#E6F4FF' : provider ? '#FFF3DF' : layer !== 'normal' ? '#FFE5B4' : tones.buildingLit),
+    [impactActive, impactCount, provider, layer, tones.buildingLit],
   );
   const edges = useMemo(() => boxEdges(w, h, d), [w, h, d]);
 
@@ -352,7 +370,8 @@ export const BuildingMesh = memo(function BuildingMesh({
             </span>
           )}
           <span
-            style={{ background: 'color-mix(in srgb, var(--color-bg-deep) 78%, transparent)' }}
+            ref={labelRef}
+            style={{ background: 'color-mix(in srgb, var(--color-bg-deep) 78%, transparent)', transition: 'opacity 150ms' }}
             className={`label-mono inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${
               selected ? '!text-text ring-1 ring-cta/60' : impactActive && impactCount > 0 ? '!text-[#DCEFFF] ring-1 ring-[#69B3F2]/70' : '!text-text-2'
             }`}
@@ -369,20 +388,3 @@ export const BuildingMesh = memo(function BuildingMesh({
     </group>
   );
 });
-
-export function roleLabel(role: string): string {
-  const map: Record<string, MessageKey> = {
-    planner: 'city.rolePlanner',
-    investigator: 'city.roleInvestigator',
-    implementer: 'city.roleImplementer',
-    reviewer: 'city.roleReviewer',
-    tester: 'city.roleTester',
-    docs: 'city.roleDocs',
-    arena: 'city.roleArena',
-    approval: 'city.roleApproval',
-    parallel: 'city.roleParallel',
-    custom: 'city.roleCustom',
-  };
-  const key = map[role];
-  return key ? t(key) : role;
-}

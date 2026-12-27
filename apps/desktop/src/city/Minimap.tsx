@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { Building, CityRoad } from '@hub/shared';
-import { THEMES, color, providerColor } from '@hub/ui';
+import { color, providerColor } from '@hub/ui';
+import { buildingTones } from './buildingTones';
 import { useHub } from '../state/store';
 import { activeProvider } from './constants';
 import { fmt, useT } from '../i18n';
@@ -158,7 +159,7 @@ export const Minimap = memo(function Minimap({
       if (layer === 'untested') return v >= 0.7 ? '#E05A47' : v >= 0.3 ? '#E3B25E' : '#5FA67A';
       return v >= 0.65 ? '#E05A47' : v >= 0.25 ? '#E3B25E' : '#B9AB99';
     }
-    return (THEMES[themeId] ?? THEMES.espresso).building;
+    return buildingTones(themeId).building;
   };
 
   return (

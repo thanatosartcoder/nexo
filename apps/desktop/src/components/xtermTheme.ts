@@ -9,7 +9,7 @@ export function xtermTheme(themeId: ThemeId | string) {
     foreground: x.text,
     cursor: x.text,
     cursorAccent: p.bgDeep,
-    selectionBackground: `rgb(${p.glassRgb} / 0.24)`,
+    selectionBackground: `rgba(${p.glassRgb.split(' ').join(', ')}, 0.24)`,
     black: p.bgDeep,
     red: color.danger,
     green: color.gemini,

@@ -11,6 +11,8 @@ import { CityExtras, cityBounds } from './Cosmetics';
 import { Roads } from './Roads';
 import { THEMES, color } from '@hub/ui';
 import { useHub } from '../state/store';
+import { buildingTones } from './buildingTones';
+import { LabelCollider } from './LabelCollider';
 import { BuildingMesh } from './BuildingMesh';
 import { buildingRevealDelay, buildingSize } from '../state/lumiExplore';
 import { useT } from '../i18n';
@@ -372,11 +374,11 @@ export function City({
         emitViewportRef={emitViewportRef}
       />
 
-      <hemisphereLight args={night ? ['#7C86B8', '#1A1420', 0.55] : [palette.building, palette.bgTop, 1.25]} />
+      <hemisphereLight args={night ? ['#7C86B8', '#1A1420', 0.55] : [buildingTones(themeId).building, palette.bgTop, 1.25]} />
       <directionalLight
         position={[-8, 14, 6]}
         intensity={night ? 0.7 : 2.1}
-        color={night ? '#AFC0FF' : palette.building}
+        color={night ? '#AFC0FF' : buildingTones(themeId).building}
         castShadow
         shadow-mapSize={lowGpu ? [1024, 1024] : [1536, 1536]}
         shadow-camera-left={-shadowSpan}
@@ -415,6 +417,7 @@ export function City({
             <Lumi3D buildings={buildings} roads={roads} lowGpu={lowGpu} animate={frameloop === 'always'} />
           </Suspense>
         )}
+        <LabelCollider />
         {buildings.map((x, i) => (
           <BuildingMesh
             key={`${scopeKey}:${x.module}`}

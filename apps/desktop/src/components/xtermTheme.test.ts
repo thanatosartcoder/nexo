@@ -14,6 +14,9 @@ describe('xtermTheme', () => {
       }
     });
   }
+  it('selection uses the comma rgba form xterm parses', () => {
+    expect(xtermTheme('ocean').selectionBackground).toBe('rgba(210, 232, 255, 0.24)');
+  });
   it('falls back to espresso for unknown ids', () => {
     expect(xtermTheme('nope').background).toBe('#140F0C');
   });
