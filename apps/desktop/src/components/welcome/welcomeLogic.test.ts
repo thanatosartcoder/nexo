@@ -48,7 +48,7 @@ describe('flyDelta', () => {
 });
 
 import { vi } from 'vitest';
-import { FLY_MS, createFinisher } from './welcomeLogic';
+import { FLY_MS, createFinisher, type FinisherDeps } from './welcomeLogic';
 import { ONBOARDING_SEEN_KEY } from './welcomeGate';
 
 describe('createFinisher', () => {
@@ -143,9 +143,9 @@ describe('shouldFly', () => {
 });
 
 describe('createFinisher celebrate', () => {
-  const run = (o?: { fly?: boolean }, over: Record<string, unknown> = {}) => {
+  const run = (o?: { fly?: boolean }, over: Partial<FinisherDeps> = {}) => {
     const celebrate = vi.fn();
-    const f = createFinisher({ storage: () => undefined, reducedMotion: () => false, fly: () => true, close: vi.fn(), celebrate, setTimeout: () => 1, clearTimeout: vi.fn(), ...over } as never);
+    const f = createFinisher({ storage: () => undefined, reducedMotion: () => false, fly: () => true, close: vi.fn(), celebrate, setTimeout: () => 1, clearTimeout: vi.fn(), ...over });
     f.finish(o);
     return celebrate;
   };

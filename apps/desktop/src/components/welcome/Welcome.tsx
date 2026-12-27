@@ -238,10 +238,17 @@ export function WelcomeStep({ step, lumi, intro = 'off', ...on }: { step: number
     const node = lumiNode(lumi);
     return (
       <div className={intro === 'off' ? 'nx-wl-scene' : intro === 'play' ? 'nx-wl-scene nx-wl-intro' : 'nx-wl-scene nx-wl-intro nx-wl-intro-skip'}>
-        {node && (
+        {node ? (
           <Hero greet intro={intro === 'play'}>
             {node}
           </Hero>
+        ) : (
+          // Mascot off: the knot still opens the welcome, only Lumi's entrance is missing.
+          intro === 'play' && (
+            <div className="nx-wl-hero">
+              <LogoIntro />
+            </div>
+          )
         )}
         <div className="nx-wl-rise">
           <Tag>{t('welcome.hello.tag')}</Tag>
@@ -299,11 +306,9 @@ export function Welcome() {
   const t = useT();
   const [step, setStep] = useState(0);
   // The opening plays once per welcome, the first time step 1 shows; a click or key skips to its final state.
-  const seenIntro = useRef(false);
-  const [intro, setIntro] = useState<IntroState>(() => (introPlan({ reduced: reducedMotion(), seenIntro: seenIntro.current }) === 'play' ? 'play' : 'off'));
+  const [intro, setIntro] = useState<IntroState>(() => (introPlan({ reduced: reducedMotion(), seenIntro: false }) === 'play' ? 'play' : 'off'));
   const go = (n: number) => {
     if (n !== 0) {
-      seenIntro.current = true;
       setIntro('off');
     }
     setStep(n);
@@ -461,7 +466,7 @@ export function Welcome() {
               key={step}
               step={step}
               lumi={lumi}
-              intro={step === 0 && lumi ? intro : 'off'}
+              intro={step === 0 ? intro : 'off'}
               onConnect={connectAi}
               onSetUpLocal={setUpLocal}
               onPick={pickRepo}

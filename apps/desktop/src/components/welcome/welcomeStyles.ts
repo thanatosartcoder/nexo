@@ -58,7 +58,7 @@ button.nx-wl-pill:hover{background:var(--color-glass-hover)}
 .nx-wl-spark{position:absolute;left:0;top:-5.5px;width:14px;height:14px;pointer-events:none;list-style:none;filter:drop-shadow(0 0 5px var(--logo-a));transition:transform .8s ${EASE}}
 .nx-wl-spark>svg{display:block;width:14px;height:14px}
 .nx-wl-ilogo{position:absolute;inset:0;pointer-events:none;z-index:1}
-.nx-wl-iknot{position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;animation:nx-wl-knotaway .6s 2.3s ease-in forwards}
+.nx-wl-iknot{position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;animation:nx-wl-knotaway .6s 2.3s cubic-bezier(.4,0,1,1) forwards}
 .nx-wl-iknot path{stroke-dasharray:100}
 .nx-wl-k1,.nx-wl-k2,.nx-wl-k3{stroke-dashoffset:100}
 .nx-wl-k1{animation:nx-wl-draw .7s .1s ease-out forwards}
@@ -72,6 +72,7 @@ button.nx-wl-pill:hover{background:var(--color-glass-hover)}
 ${introRise}
 .nx-wl-intro-skip .nx-wl-enter,.nx-wl-intro-skip .nx-wl-rise>*{animation:none}
 .nx-wl-intro-skip .nx-wl-ilogo{display:none}
+.nx-wl-intro-skip .nx-wl-wave .lumi-body>g:nth-child(8)>path{animation-delay:0s}
 .nx-wl-seg{position:relative;width:22px;height:3px;border-radius:2px;overflow:hidden;background:var(--color-line-strong)}
 .nx-wl-seg>i{position:absolute;inset:0;background:var(--color-text);transform-origin:0 50%;transform:scaleX(0);transition:transform .5s ${EASE}}
 .nx-wl-seg[data-on=true]>i{transform:scaleX(1)}

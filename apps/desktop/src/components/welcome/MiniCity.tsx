@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../i18n';
 import { inTauri } from '../../state/core';
 import { useHub } from '../../state/store';
@@ -8,6 +8,8 @@ import { COUNT_MS, cityBars, countAt, reducedMotion, sceneLead } from './sceneTi
 function useCountUp(targets: readonly number[]): number[] {
   const key = targets.join(',');
   const [reduced] = useState(reducedMotion);
+  // The spark only has to be waited for on the first start, not on every data change.
+  const started = useRef(false);
   const [vals, setVals] = useState<number[]>(() => targets.map((n) => (reduced ? n : 0)));
   useEffect(() => {
     const goal = key ? key.split(',').map(Number) : [];
@@ -27,7 +29,8 @@ function useCountUp(targets: readonly number[]): number[] {
     // One-shot wait for the progress spark to arrive, cleared on unmount.
     wait = setTimeout(() => {
       raf = requestAnimationFrame(tick);
-    }, sceneLead(false));
+    }, started.current ? 0 : sceneLead(false));
+    started.current = true;
     return () => {
       if (wait) clearTimeout(wait);
       cancelAnimationFrame(raf);
