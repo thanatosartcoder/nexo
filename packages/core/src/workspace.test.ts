@@ -267,6 +267,21 @@ describe('Workspace multi-repo (Fase 9.4, ADR-0022)', () => {
       }
     });
 
+    it('machine.info is answered by the active repo only', async () => {
+      const { ws, repoA, repoB, globalDb, events } = await twoRepos();
+      try {
+        const m = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, formFactor: 'laptop' as const };
+        ws.orchestratorFor(repoA)!.machineReader = async () => m;
+        ws.orchestratorFor(repoB)!.machineReader = async () => ({ ...m, chip: 'other' });
+        events.length = 0;
+        await ws.handle({ c: 'machine.info' });
+        expect(events.filter((e) => e.t === 'machine.info')).toEqual([{ t: 'machine.info', machine: m }]);
+      } finally {
+        ws.close();
+        globalDb.close();
+      }
+    });
+
     it('does not forward the route preview of an inactive repo', async () => {
       const { ws, repoB, globalDb, events } = await twoRepos();
       try {

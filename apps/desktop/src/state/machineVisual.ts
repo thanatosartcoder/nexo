@@ -1,4 +1,4 @@
-import type { FitVerdict, LocalModelFit, MachineFormFactor, MachineInfo } from '@hub/shared';
+import type { FitVerdict, HubEvent, LocalModelFit, MachineFormFactor, MachineInfo } from '@hub/shared';
 
 /** Pure helpers for the "Your machine and models" visual: bar sizes, colours and the 3D shape. */
 
@@ -39,9 +39,9 @@ export function fitClass(fit: FitVerdict): string {
   return FIT_CLASS[fit];
 }
 
-/** The small bar of a model card: its estimated memory against total RAM, coloured by verdict. */
+/** The small bar of a model card: its estimated memory against total RAM, coloured by verdict; empty without an estimate. */
 export function fitBar(f: LocalModelFit, totalRamGb: number): { className: string; pct: number } {
-  return { className: FIT_CLASS[f.fit], pct: f.needGb === undefined ? 100 : pct(f.needGb, totalRamGb) };
+  return { className: FIT_CLASS[f.fit], pct: f.needGb === undefined ? 0 : pct(f.needGb, totalRamGb) };
 }
 
 export type MachineShape = 'laptop' | 'mini' | 'allInOne' | 'tower' | 'monitor';
@@ -59,4 +59,11 @@ export function machineFinish(vendor: string | undefined): 'aluminum' | 'graphit
 /** The three lines painted on the screen (data, not translated). Brand as text only; never a logo. */
 export function screenLines(m: MachineInfo): string[] {
   return [m.vendor, m.model, m.chip === 'unknown' ? undefined : m.chip].filter((s): s is string => !!s);
+}
+
+/** The machine an event carries for the store: `machine.info`, or a `local.testResult` that has one. */
+export function machineFromEvent(e: HubEvent): MachineInfo | undefined {
+  if (e.t === 'machine.info') return e.machine;
+  if (e.t === 'local.testResult') return e.machine;
+  return undefined;
 }

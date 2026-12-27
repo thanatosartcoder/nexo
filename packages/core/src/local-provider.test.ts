@@ -23,6 +23,8 @@ const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: tr
 /** Cold server: nothing is loaded until the probe's chat lands, and llama3.2 is installed too. */
 let cold = false;
 let chatted = false;
+/** The probe model pins its own num_ctx in its Modelfile. */
+let probeNumCtx = false;
 
 beforeEach(async () => {
   now = 1_000_000;
@@ -30,6 +32,7 @@ beforeEach(async () => {
   hang = false;
   cold = false;
   chatted = false;
+  probeNumCtx = false;
   chatModels = [];
   auths = [];
   srv = createServer((req, res) => {
@@ -49,7 +52,14 @@ beforeEach(async () => {
             ],
           }),
         );
-      if (ollama && req.url === '/api/show') return res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: cold ? { 'general.architecture': 'llama', 'llama.context_length': 131072 } : {} }));
+      if (ollama && req.url === '/api/show')
+        return res.end(
+          JSON.stringify({
+            capabilities: ['completion', 'tools'],
+            ...(probeNumCtx && JSON.parse(body).model === 'qwen2.5-coder:14b' ? { parameters: 'num_ctx                        32768' } : {}),
+            model_info: cold ? { 'general.architecture': 'llama', 'llama.context_length': 131072 } : {},
+          }),
+        );
       if (ollama && req.url === '/api/ps')
         return res.end(JSON.stringify({ models: cold && !chatted ? [] : [{ name: 'qwen2.5-coder:14b', context_length: 32768 }] }));
       if (req.url === '/v1/chat/completions') {
@@ -246,6 +256,14 @@ describe('local provider in the core', () => {
     expect(events.filter((e) => e.t === 'notice')).toHaveLength(0);
   });
 
+  it('machine.info answers with the machine, with no local server configured', async () => {
+    const { orch, events } = await setup();
+    orch.machineReader = async () => M24;
+    await orch.handle({ c: 'machine.info' });
+    expect(events.findLast((e) => e.t === 'machine.info')).toEqual({ t: 'machine.info', machine: M24 });
+    expect(orch.routing.settings().local).toBeUndefined();
+  });
+
   it('local.test reports models, latency and json_schema support without saving anything', async () => {
     const { orch, events } = await setup();
     orch.machineReader = async () => M24;
@@ -287,6 +305,20 @@ describe('local provider in the core', () => {
     expect(res.fits?.find((f) => f.id === 'qwen2.5-coder:14b')).toMatchObject({ agent: 'yes', loadedContext: 32768 });
     expect(res.fits?.find((f) => f.id === 'llama3.2')).toMatchObject({ agent: 'yes', configuredContext: 32768, maxContext: 131072 });
     expect(res.fits?.find((f) => f.id === 'llama3.2')).not.toHaveProperty('loadedContext');
+  });
+
+  it('a probe model with its own num_ctx says nothing about the server default', async () => {
+    ollama = true;
+    cold = true;
+    probeNumCtx = true;
+    const { orch, events } = await setup();
+    orch.machineReader = async () => M24;
+    await orch.handle({ c: 'local.test', baseUrl: base });
+    const res = events.findLast((e) => e.t === 'local.testResult') as Extract<HubEvent, { t: 'local.testResult' }>;
+    expect(res.fits?.find((f) => f.id === 'qwen2.5-coder:14b')).toMatchObject({ agent: 'yes', loadedContext: 32768, configuredContext: 32768 });
+    const other = res.fits?.find((f) => f.id === 'llama3.2');
+    expect(other?.agent).toBe('unknown');
+    expect(other).not.toHaveProperty('configuredContext');
   });
 
   it('a probe that times out marks the model slow, internal-only and leaves jsonSchema unknown', async () => {

@@ -136,8 +136,24 @@ async function availableBytes(platform: string, run: RunProbe, readFile: ReadPro
   return undefined;
 }
 
-/** The identity does not change while the process lives; only the default probes are cached. */
-let cachedIdentity: Promise<MachineIdentity> | undefined;
+/**
+ * The identity does not change while the process lives, so a real answer is kept. An 'unknown' one usually
+ * means a probe failed or timed out (a cold PowerShell can take over 3 s): it is not kept, the next read retries.
+ */
+export function makeIdentityCache(): (load: () => Promise<MachineIdentity>) => Promise<MachineIdentity> {
+  let cached: Promise<MachineIdentity> | undefined;
+  return (load) => {
+    if (cached) return cached;
+    const p = load();
+    cached = p;
+    void p.then((id) => {
+      if (id.formFactor === 'unknown' && cached === p) cached = undefined;
+    });
+    return p;
+  };
+}
+/** Only the default probes are cached; injected ones (tests) always run. */
+const identityCache = makeIdentityCache();
 
 /** RAM, chip, identity and disk of the Ollama models folder. All inputs are injectable for tests. */
 export async function readMachine(
@@ -157,7 +173,7 @@ export async function readMachine(
   const platform = os.platform();
   const injected = deps.run !== undefined || deps.readFile !== undefined;
   const avail = availableBytes(platform, run, readFile);
-  const idPromise = injected ? readMachineIdentity({ platform, run, readFile }) : (cachedIdentity ??= readMachineIdentity({ platform, run, readFile }));
+  const idPromise = injected ? readMachineIdentity({ platform, run, readFile }) : identityCache(() => readMachineIdentity({ platform, run, readFile }));
   const dir = env.OLLAMA_MODELS || join(os.homedir(), '.ollama', 'models');
   let diskFreeGb: number | undefined;
   let diskTotalGb: number | undefined;

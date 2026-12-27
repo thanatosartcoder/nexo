@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { AdapterEvent } from '@hub/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LocalAdapter } from './adapter';
-import { LocalClient } from './client';
+import { LocalClient, modelMaxContext, parseNumCtx } from './client';
 import { opencodeConfig } from '../opencode/adapter';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -129,6 +129,14 @@ describe('LocalClient Ollama details', () => {
       { id: 'gemma4:e4b', sizeGb: 8.8, paramsB: 8.1, loadedContext: 32768, maxContext: 131072, tools: true, cloud: false },
     ]);
     expect(showCalls).not.toContain('gemma4:31b-cloud');
+  });
+  it('modelMaxContext prefers the architecture key and skips vision/clip keys in the fallback', () => {
+    expect(modelMaxContext({ 'general.architecture': 'gemma4', 'gemma4.vision.context_length': 1024, 'gemma4.context_length': 131072 })).toBe(131072);
+    expect(modelMaxContext({ 'mllama.vision.context_length': 1024, 'clip.context_length': 77, 'mllama.context_length': 8192 })).toBe(8192);
+    expect(modelMaxContext({ 'clip.context_length': 77 })).toBeUndefined();
+    expect(modelMaxContext(undefined)).toBeUndefined();
+    expect(parseNumCtx('temperature 1\nnum_ctx                        16384')).toBe(16384);
+    expect(parseNumCtx('temperature 1')).toBeUndefined();
   });
   it('loadedContexts reads /api/ps and is empty when the server is not Ollama', async () => {
     ollama = true;
