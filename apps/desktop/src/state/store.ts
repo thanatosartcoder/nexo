@@ -306,6 +306,8 @@ interface HubState {
   pendingExplore?: string;
   /** Set while the city reveals a repo seen for the first time; the buildings rise one by one. */
   exploring?: { repo: string; startedAt: number };
+  /** Repo to reveal once the welcome closes (its snapshot arrived while the welcome covered the city). */
+  exploreAfterWelcome?: string;
   /** Repo whose starter card (first task / flow / ticket) is on offer. */
   starterFor?: string;
   dismissStarter: () => void;
@@ -337,6 +339,11 @@ const OPEN_FLOW = new Set(['running', 'paused']);
 let toastSeq = 0;
 let lumiSeq = 0;
 let exploreTimer: ReturnType<typeof setTimeout> | undefined;
+function startExploring(repo: string): void {
+  clearTimeout(exploreTimer);
+  useHub.setState({ exploring: { repo, startedAt: Date.now() } });
+  exploreTimer = setTimeout(() => useHub.setState({ exploring: undefined }), REVEAL_MS + 800);
+}
 
 /**
  * Buffers high-frequency `run.output` chunks and flushes them once per frame so
@@ -392,7 +399,13 @@ export const useHub = create<HubState>((set, get) => ({
   lumiUndone: [],
   lumiDock: readLumiDock(),
   welcomeOpen: false,
-  setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
+  setWelcomeOpen: (welcomeOpen) => {
+    const g = get();
+    const repo = g.exploreAfterWelcome;
+    if (welcomeOpen || repo === undefined) return set({ welcomeOpen });
+    set({ welcomeOpen, exploreAfterWelcome: undefined });
+    if (repo === g.repoPath && g.section === 'map') startExploring(repo);
+  },
   setLumiDock: (lumiDock) => {
     writeLumiDock(lumiDock);
     set({ lumiDock });
@@ -751,11 +764,9 @@ export const useHub = create<HubState>((set, get) => ({
             // The snapshot carries the setting: the pre-switch `mascotOn` still reflects the previous state.
             if (s.settings?.mascot !== false) {
               // The reveal only runs while the city is on screen; the bubbles and the card show anyway.
-              if (get().section === 'map') {
-                clearTimeout(exploreTimer);
-                set({ exploring: { repo, startedAt: Date.now() } });
-                exploreTimer = setTimeout(() => set({ exploring: undefined }), REVEAL_MS + 800);
-              }
+              // Behind the welcome nobody would see it: wait until it closes.
+              if (get().welcomeOpen) set({ exploreAfterWelcome: repo });
+              else if (get().section === 'map') startExploring(repo);
               const texts = exploreBubbles({ projectName: s.projectName, buildings: s.buildings, repoLanguages: s.repoLanguages, detectedTestCommand: s.detectedTestCommand });
               let q = get().lumiBubbles;
               texts.forEach((text, i) => {

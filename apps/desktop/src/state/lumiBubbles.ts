@@ -23,8 +23,16 @@ export interface BubbleQueue {
 
 export function enqueue(q: BubbleQueue, b: LumiBubble): BubbleQueue {
   const queue = [...q.queue, b];
-  return { ...q, queue: queue.length > LUMI_QUEUE_MAX ? queue.slice(queue.length - LUMI_QUEUE_MAX) : queue };
+  // Over the cap, the oldest non-explore bubbles go first so the first-visit narration survives a burst of notifications.
+  while (queue.length > LUMI_QUEUE_MAX) {
+    const i = queue.findIndex((x) => x.kind !== 'explore');
+    queue.splice(i === -1 ? 0 : i, 1);
+  }
+  return { ...q, queue };
 }
+
+/** True while an 'explore' bubble is showing or waiting. */
+export const hasExploreBubble = (q: BubbleQueue): boolean => q.current?.kind === 'explore' || q.queue.some((x) => x.kind === 'explore');
 
 export function tick(q: BubbleQueue, now: number): BubbleQueue {
   if (q.pausedAt !== undefined) return q;

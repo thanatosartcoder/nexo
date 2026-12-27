@@ -28,6 +28,19 @@ describe('<StarterCard>', () => {
   });
   it('sits at the bottom right when the mascot is off', () => {
     setState({ settings: { mascot: false } as never, lumiDock: { corner: 'tl', min: false } });
-    expect(renderToString(<StarterCard />)).toContain('bottom:96px');
+    expect(renderToString(<StarterCard />)).toContain('bottom:92px');
+  });
+  it('follows the dock corner and clears the drawer when the mascot is on', () => {
+    setState({ lumiDock: { corner: 'tl', min: false } });
+    expect(renderToString(<StarterCard />)).toContain('top:92px');
+    setState({ lumiDock: { corner: 'br', min: false }, openTaskId: 't1' } as never);
+    expect(renderToString(<StarterCard />)).toContain('right:512px');
+  });
+  it('waits while an explore bubble is showing or queued', () => {
+    const bubble = { id: 1, at: 0, mood: 'working', text: 'x', kind: 'explore' } as never;
+    setState({ lumiBubbles: { queue: [bubble] } });
+    expect(renderToString(<StarterCard />)).toBe('');
+    setState({ lumiBubbles: { current: bubble, queue: [] } });
+    expect(renderToString(<StarterCard />)).toBe('');
   });
 });

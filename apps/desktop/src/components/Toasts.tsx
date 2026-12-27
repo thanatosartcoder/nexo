@@ -4,6 +4,7 @@ import { Pill } from './primitives';
 import { useT } from '../i18n';
 import { uiText } from '../state/uiText';
 import { useMascotEnabled } from './lumi/useMascot';
+import { toastLift } from './lumi/lumiDock';
 
 const LIFETIME: Record<Toast['kind'], number> = { xp: 1800, undo: 8000, info: 5000, warn: 8000, error: 8000 };
 
@@ -61,8 +62,11 @@ export function Toasts() {
   const toasts = useHub((s) => s.toasts);
   const mascot = useMascotEnabled();
   const dock = useHub((s) => s.lumiDock);
-  // Lumi floats in the bottom-right corner by default: lift the stack above her.
-  const lift = mascot && dock.corner === 'br' ? 20 + (dock.min ? 28 + 12 : 64 + 16) : undefined;
+  const drawerOpen = useHub((s) => Boolean(s.openTaskId));
+  const cityVisible = useHub((s) => s.section === 'map' && s.mapView === 'city');
+  const bubble = useHub((s) => Boolean(s.lumiBubbles.current));
+  // Lumi (or her bubble) floats in the bottom-right corner by default: lift the stack above them.
+  const lift = toastLift({ mascot, dock, drawerOpen, cityVisible, bubble });
   return (
     <div aria-live="polite" style={lift ? { bottom: lift } : undefined} className="pointer-events-none fixed bottom-6 right-6 z-50 flex flex-col gap-2 [&>*]:pointer-events-auto">
       {toasts.map((toast) => (

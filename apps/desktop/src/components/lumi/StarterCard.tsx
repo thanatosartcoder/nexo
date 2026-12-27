@@ -1,6 +1,8 @@
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { starterActions } from './starterActions';
+import { dockBox } from './lumiDock';
+import { hasExploreBubble } from '../../state/lumiBubbles';
 
 const focusNewTask = (): void => void setTimeout(() => document.getElementById('new-task')?.focus(), 20);
 
@@ -12,14 +14,16 @@ export default function StarterCard() {
   const dismiss = useHub((s) => s.dismissStarter);
   const dock = useHub((s) => s.lumiDock);
   const mascot = useHub((s) => s.settings?.mascot !== false);
+  const drawerOpen = useHub((s) => Boolean(s.openTaskId));
+  // "After the exploration": Lumi's bubbles come first, the card takes their place once they are gone.
+  const exploring = useHub((s) => hasExploreBubble(s.lumiBubbles));
   const send = useHub((s) => s.send);
   const setSection = useHub((s) => s.setSection);
-  if (!repo || starterFor !== repo) return null;
+  if (!repo || starterFor !== repo || exploring) return null;
 
-  const bottom = !mascot || dock.corner[0] === 'b';
-  const right = !mascot || dock.corner[1] === 'r';
-  // Sits beside Lumi's corner, one Lumi-height further in.
-  const place = { position: 'fixed', zIndex: 45, [bottom ? 'bottom' : 'top']: 96, [right ? 'right' : 'left']: 20, width: 320 } as const;
+  // Same corner, margin and drawer offset as Lumi; one Lumi-height further in so it never covers her.
+  const box = dockBox(mascot ? dock : { corner: 'br', min: false }, drawerOpen);
+  const place = { position: 'fixed', zIndex: 45, [box.edge]: box.edgeOffset + box.px + 8, [box.side]: box.sideOffset, width: 320 } as const;
 
   const act = starterActions({
     send,
@@ -41,7 +45,7 @@ export default function StarterCard() {
   } as const;
 
   return (
-    <div role="dialog" aria-label={t('starter.title')} style={place} className="rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]">
+    <div role="region" aria-label={t('starter.title')} style={place} className="rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]">
       <div className="flex items-start justify-between gap-2 p-2">
         <p className="text-[13px] text-text">{t('starter.title')}</p>
         <button type="button" aria-label={t('starter.close')} onClick={dismiss} className="rounded-full text-[13px] text-text-2 hover:bg-glass-hover">

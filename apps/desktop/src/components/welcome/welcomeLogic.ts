@@ -1,5 +1,5 @@
 import type { CliToolStatus, Provider } from '@hub/shared';
-import type { LumiDock } from '../lumi/lumiDock';
+import { dockBox, type LumiDock } from '../lumi/lumiDock';
 import { ONBOARDING_SEEN_KEY } from './welcomeGate';
 
 export const FLY_MS = 600;
@@ -23,8 +23,6 @@ export function readyProviders(cliTools: CliToolStatus[], localConfigured: boole
   return out;
 }
 
-const MARGIN = 20;
-
 /** Translation and scale that take the big Lumi to the centre of her floating dock (same margin and sizes as LumiFloating). */
 export function flyDelta(
   from: { left: number; top: number; width: number; height: number },
@@ -32,9 +30,10 @@ export function flyDelta(
   vw: number,
   vh: number,
 ): { dx: number; dy: number; scale: number } {
-  const px = dock.min ? 28 : 64;
-  const cx = dock.corner[1] === 'r' ? vw - MARGIN - px / 2 : MARGIN + px / 2;
-  const cy = dock.corner[0] === 'b' ? vh - MARGIN - px / 2 : MARGIN + px / 2;
+  // The welcome covers the task drawer, so it is never open here.
+  const { px, edge, side, edgeOffset, sideOffset } = dockBox(dock, false);
+  const cx = side === 'right' ? vw - sideOffset - px / 2 : sideOffset + px / 2;
+  const cy = edge === 'bottom' ? vh - edgeOffset - px / 2 : edgeOffset + px / 2;
   return { dx: cx - (from.left + from.width / 2), dy: cy - (from.top + from.height / 2), scale: px / from.width };
 }
 

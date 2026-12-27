@@ -34,7 +34,7 @@ describe('Lumi first-visit exploration', () => {
     vi.useFakeTimers();
     store = mem();
     vi.stubGlobal('localStorage', store);
-    useHub.setState({ lumiBubbles: { queue: [] }, exploring: undefined, starterFor: undefined, pendingExplore: undefined, welcomeOpen: false, section: 'map', repoPath: undefined, tasks: [] });
+    useHub.setState({ lumiBubbles: { queue: [] }, exploring: undefined, exploreAfterWelcome: undefined, starterFor: undefined, pendingExplore: undefined, welcomeOpen: false, section: 'map', repoPath: undefined, tasks: [] });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -55,6 +55,27 @@ describe('Lumi first-visit exploration', () => {
     useHub.getState().apply(snap('/new'));
     expect(useHub.getState().lumiBubbles.queue).toHaveLength(0);
     expect(useHub.getState().starterFor).toBeUndefined();
+  });
+  it('with the welcome open, explores only once it closes', () => {
+    seed([]);
+    useHub.setState({ welcomeOpen: true });
+    useHub.getState().apply(snap('/new'));
+    expect(useHub.getState().exploring).toBeUndefined();
+    expect(useHub.getState().lumiBubbles.queue.length).toBeGreaterThan(0);
+    useHub.getState().setWelcomeOpen(false);
+    expect(useHub.getState().exploring?.repo).toBe('/new');
+    expect(useHub.getState().exploreAfterWelcome).toBeUndefined();
+    vi.advanceTimersByTime(4500);
+    expect(useHub.getState().exploring).toBeUndefined();
+  });
+  it('closing the welcome on another repo or section does not explore', () => {
+    seed([]);
+    useHub.setState({ welcomeOpen: true });
+    useHub.getState().apply(snap('/new'));
+    useHub.setState({ section: 'tasks' } as never);
+    useHub.getState().setWelcomeOpen(false);
+    expect(useHub.getState().exploring).toBeUndefined();
+    expect(useHub.getState().exploreAfterWelcome).toBeUndefined();
   });
   it('clears exploring after the reveal', () => {
     seed([]);

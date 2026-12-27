@@ -45,7 +45,14 @@ describe('<LumiFloating>', () => {
   });
   it('keeps the bubble above the z-50 modals and toasts', () => {
     setState({ lumiBubbles: { current: { id: 1, mood: 'success', kind: 'taskReady', at: 0, text: 'hi' } as never, shownAt: 0, queue: [] } });
-    expect(renderToString(<LumiFloating />)).toMatch(/role="status"[^>]*style="z-index:55[;"]/);
+    const out = renderToString(<LumiFloating />);
+    expect(out).toMatch(/role="status"[^>]*style="position:fixed;z-index:55;bottom:92px;right:20px"/);
+    // A sibling of the z-40 wrapper, not a child (a child would be capped at z-40 by its stacking context).
+    expect(out).toContain('</div><div role="status"');
+  });
+  it('puts the bubble beside the drawer-shifted Lumi', () => {
+    setState({ openTaskId: 't1', lumiBubbles: { current: { id: 1, mood: 'success', kind: 'taskReady', at: 0, text: 'hi' } as never, shownAt: 0, queue: [] } } as never);
+    expect(renderToString(<LumiFloating />)).toContain('bottom:92px;right:512px');
   });
   it('uses the singular for one agent and drops the quota part when there is none', () => {
     setState({ tasks: [running('a', 'claude')], quotas: [] });

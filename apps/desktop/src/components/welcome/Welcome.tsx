@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Lumi } from '../lumi/Lumi';
+import { Lumi, useMascotEnabled } from '../lumi/Lumi';
 import { Pill } from '../primitives';
 import { useT } from '../../i18n';
 import { inTauri, pickAndAddRepo } from '../../state/core';
@@ -83,7 +83,7 @@ export function Welcome() {
   const [flying, setFlying] = useState<CSSProperties | undefined>();
   const lumiRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const doneRef = useRef(false);
+  const mascot = useMascotEnabled();
   const send = useHub((s) => s.send);
   const cliTools = useHub((s) => s.cliTools);
   const localConfigured = useHub((s) => Boolean(s.settings?.local?.baseUrl));
@@ -111,7 +111,9 @@ export function Welcome() {
       reducedMotion: () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       fly: () => {
         const el = lumiRef.current;
-        if (!el) return false;
+        // No flight when there is nowhere to land: mascot off, or the city on screen hides her.
+        const st = useHub.getState();
+        if (!el || st.settings?.mascot === false || (st.section === 'map' && st.mapView === 'city')) return false;
         const d = flyDelta(el.getBoundingClientRect(), useHub.getState().lumiDock, window.innerWidth, window.innerHeight);
         setFlying({ transform: `translate(${d.dx}px, ${d.dy}px) scale(${d.scale})`, transition: `transform ${FLY_MS}ms ease-in-out` });
       },
@@ -125,7 +127,8 @@ export function Welcome() {
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      // Another layer (e.g. the command palette) already took this Escape.
+      if (e.key !== 'Escape' || e.defaultPrevented || useHub.getState().paletteOpen) return;
       e.preventDefault();
       finish();
     };
@@ -146,9 +149,11 @@ export function Welcome() {
   return (
     <div ref={rootRef} role="dialog" aria-modal="true" aria-labelledby="welcome-title" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 p-4 text-center">
       <div aria-hidden className="absolute inset-0 bg-panel-solid" style={{ ...(flying ? { opacity: 0, transition: `opacity ${FLY_MS}ms` } : null), zIndex: -1 }} />
-      <div ref={lumiRef} style={{ display: 'inline-flex', transformOrigin: 'center', ...flying }}>
-        <Lumi size="lg" mood={step === 2 ? 'working' : 'idle'} agents={step === 2 ? ready : undefined} label={t('welcome.hello.title')} />
-      </div>
+      {mascot && (
+        <div ref={lumiRef} style={{ display: 'inline-flex', transformOrigin: 'center', ...flying }}>
+          <Lumi size="lg" mood={step === 2 ? 'working' : 'idle'} agents={step === 2 ? ready : undefined} label={t('welcome.hello.title')} />
+        </div>
+      )}
       <div className="flex flex-col items-center gap-3" style={fading}>
         <WelcomeStep step={step} />
         <div style={{ ...row, marginTop: 8 }}>
@@ -198,5 +203,3 @@ export function Welcome() {
     </div>
   );
 }
-
-export default Welcome;

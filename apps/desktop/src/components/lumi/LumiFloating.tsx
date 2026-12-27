@@ -1,17 +1,13 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Lumi, useMascotEnabled } from './Lumi';
 import { useLumiState } from './useLumiState';
-import { isDrag, nearestCorner, type LumiCorner } from './lumiDock';
+import { BUBBLE_GAP, dockBox, isDrag, nearestCorner, type LumiCorner } from './lumiDock';
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
 
 // Only opens on click, so it stays out of the main chunk.
 const LumiPanel = lazy(() => import('./LumiPanel').then((m) => ({ default: m.LumiPanel })));
-
-const MARGIN = 20;
-const DRAWER = 480;
-const GAP = 12;
 
 export function LumiFloating() {
   const enabled = useMascotEnabled();
@@ -74,13 +70,14 @@ function Floating() {
 
   if (cityVisible && !current) return null;
 
+  const box = dockBox(dock, drawerOpen);
   const place: CSSProperties = {
     position: 'fixed',
     zIndex: 40,
     width: px,
     height: px,
-    [bottom ? 'bottom' : 'top']: MARGIN,
-    [right ? 'right' : 'left']: right && drawerOpen ? MARGIN + DRAWER + GAP : MARGIN,
+    [box.edge]: box.edgeOffset,
+    [box.side]: box.sideOffset,
     ...(cityVisible ? { pointerEvents: 'none' } : null),
   };
 
@@ -119,6 +116,7 @@ function Floating() {
   };
 
   return (
+    <>
     <div
       ref={wrap}
       style={place}
@@ -169,6 +167,12 @@ function Floating() {
           </button>
         </>
       )}
+      {open && !cityVisible && (
+        <Suspense fallback={null}>
+          <LumiPanel onClose={close} anchor={wrap} placement={bottom ? 'up' : 'down'} align={right ? 'right' : 'left'} />
+        </Suspense>
+      )}
+    </div>
       {current && !open && (
         <div
           role="status"
@@ -181,24 +185,19 @@ function Floating() {
             setOverBubble(false);
             lumiDismiss();
           }}
-          // Above the z-50 modals and toasts, so a bubble is never shown (and expired) behind them.
+          // Its own fixed sibling (not inside Lumi's stacking-context wrapper) so its zIndex of 55 really clears the modals and toasts.
           style={{
+            position: 'fixed',
             zIndex: 55,
-            pointerEvents: 'auto',
-            [bottom ? 'bottom' : 'top']: 'calc(100% + 8px)',
-            [right ? 'right' : 'left']: 0,
+            [box.edge]: box.edgeOffset + px + BUBBLE_GAP,
+            [box.side]: box.sideOffset,
           }}
-          className="absolute flex w-max max-w-[340px] cursor-pointer items-center gap-2 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
+          className="flex w-max max-w-[340px] cursor-pointer items-center gap-2 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           <Lumi size="md" mood={current.mood} label={label} />
           <span className="pr-2 text-[13px] text-text-2">{uiText(current.text)}</span>
         </div>
       )}
-      {open && !cityVisible && (
-        <Suspense fallback={null}>
-          <LumiPanel onClose={close} anchor={wrap} placement={bottom ? 'up' : 'down'} align={right ? 'right' : 'left'} />
-        </Suspense>
-      )}
-    </div>
+    </>
   );
 }

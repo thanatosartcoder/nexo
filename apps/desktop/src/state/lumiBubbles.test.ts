@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LUMI_BUBBLE_MS, LUMI_QUEUE_MAX, dismiss, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
+import { LUMI_BUBBLE_MS, LUMI_QUEUE_MAX, dismiss, enqueue, hasExploreBubble, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
 
 const b = (id: number): LumiBubble => ({ id, mood: 'success', text: `b${id}`, kind: 'workflowFinished', at: 0 });
 const empty: BubbleQueue = { queue: [] };
@@ -31,6 +31,23 @@ describe('bubble queue', () => {
     let q: BubbleQueue = empty;
     for (let i = 1; i <= LUMI_QUEUE_MAX + 2; i++) q = enqueue(q, b(i));
     expect(q.queue.map((x) => x.id)).toEqual([3, 4, 5, 6, 7]);
+  });
+  it('over the cap, evicts non-explore bubbles before explore ones', () => {
+    const ex = (id: number): LumiBubble => ({ ...b(id), kind: 'explore' });
+    let q: BubbleQueue = empty;
+    for (let i = 1; i <= 3; i++) q = enqueue(q, ex(i));
+    for (let i = 4; i <= 8; i++) q = enqueue(q, b(i));
+    expect(q.queue.map((x) => x.id)).toEqual([1, 2, 3, 7, 8]);
+    for (let i = 9; i <= 10; i++) q = enqueue(q, ex(i));
+    expect(q.queue.map((x) => x.id)).toEqual([1, 2, 3, 9, 10]);
+    q = enqueue(q, ex(11));
+    expect(q.queue.map((x) => x.id)).toEqual([2, 3, 9, 10, 11]);
+  });
+  it('hasExploreBubble sees the current and the queued ones', () => {
+    expect(hasExploreBubble(empty)).toBe(false);
+    expect(hasExploreBubble({ queue: [b(1)] })).toBe(false);
+    expect(hasExploreBubble({ queue: [{ ...b(1), kind: 'explore' }] })).toBe(true);
+    expect(hasExploreBubble({ current: { ...b(1), kind: 'explore' }, queue: [] })).toBe(true);
   });
   it('resume without pause returns the same queue', () => {
     const q = tick(enqueue(empty, b(1)), 0);
