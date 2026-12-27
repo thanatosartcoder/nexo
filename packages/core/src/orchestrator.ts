@@ -12,10 +12,12 @@ import type {
   CommandApprovalRequest,
   HubCommand,
   HubEvent,
+  LocalSettings,
   ModelRef,
   Msg,
   PermissionRequest,
   PrDetail,
+  HubSettings,
   PrPanelError,
   PrStateFilter,
   PrSummary,
@@ -41,8 +43,10 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { HubError, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
-import { RUN_CANCELLED } from '@hub/adapters';
+import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
+import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
+import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey, withServerContext } from '@hub/router';
+import { readMachine } from './machine';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
@@ -59,7 +63,7 @@ import { findSimilarWork, reusePrompt } from './similar';
 import { importDocuments, listDocCandidates, listMemoryEntries, searchMemoryEntries } from './memory-explorer';
 import { weeklyReport } from './report';
 import { probeCliTools } from './cli-status';
-import { installClaudeStatusLine, runDoctor } from './doctor';
+import { installClaudeStatusLine, runDoctor, type DoctorOptions } from './doctor';
 import { gatherRepoFlowContext } from './repo-flow-assistant';
 import { ShellManager } from './shell';
 import { importTicket } from './ticket-import';
@@ -166,6 +170,10 @@ interface ActiveRun {
  */
 export class Orchestrator {
   private readonly repo: CoreRepo;
+  /** Timeout of the `local.test` schema probe; above SLOW_FIRST_TOKEN_MS so a slow model is diagnosable. */
+  localProbeTimeoutMs = 90_000;
+  /** Reads RAM, chip and disk for `local.test`; tests inject a fixed machine. */
+  machineReader: typeof readMachine = readMachine;
   readonly store: ContextStore;
   private readonly memory: Memory;
   private readonly listeners = new Set<(e: HubEvent) => void>();
@@ -246,7 +254,10 @@ export class Orchestrator {
       repo: this.repo,
       catalog: () => this.catalog,
       adapterFor: (p) => this.cfg.adapters.find((a) => a.provider === p && this.installed.has(a)),
+      hasAdapter: (p) => this.cfg.adapters.some((a) => a.provider === p),
       repoPath: cfg.repoPath,
+      localOnline: () => (this.cfg.adapters.find((a) => a.provider === 'local') as LocalAdapter | undefined)?.online() ?? false,
+      notify: (m) => this.emit(noticeEvent('info', m)),
     });
     this.city = new CityService(cfg.db, cfg.repoPath, () => {
       if (this.cityScope.length) {
@@ -348,12 +359,44 @@ export class Orchestrator {
 
   private readonly installed = new Set<ProviderAdapter>();
 
-  async init(): Promise<void> {
+  /**
+   * Re-reads which providers are installed and their model lists (local servers come and go),
+   * then pushes the result through `settings.updated`, which already carries `models`.
+   */
+  async refreshCatalog(): Promise<void> {
+    await this.loadCatalog();
+    this.emitSettings();
+  }
+
+  /**
+   * Same reload without emitting anything. The Workspace uses it for inactive repos: the adapters are
+   * shared, so their catalog must follow the active repo's, but only the active repo talks to the UI.
+   */
+  async reloadCatalog(): Promise<void> {
+    await this.loadCatalog();
+  }
+
+  /** Bumped by every load; a load that finishes after a newer one started keeps its result to itself. */
+  private catalogGen = 0;
+
+  private async loadCatalog(): Promise<void> {
+    const gen = ++this.catalogGen;
+    const installed = new Set<ProviderAdapter>();
+    const catalog = new Map<string, ModelRef>();
     for (const a of this.cfg.adapters) {
       if (!(await a.isInstalled())) continue;
-      this.installed.add(a);
-      for (const m of await a.listModels()) this.catalog.set(m.id, { provider: m.provider, model: m.id, label: m.label });
+      installed.add(a);
+      for (const m of await a.listModels()) catalog.set(m.id, { provider: m.provider, model: m.id, label: m.label });
     }
+    if (gen !== this.catalogGen) return;
+    // Swapped at the end so readers never see a half-filled catalog.
+    this.installed.clear();
+    for (const a of installed) this.installed.add(a);
+    this.catalog = catalog;
+  }
+
+  async init(): Promise<void> {
+    await this.loadCatalog();
     const git = await isGitRepo(this.cfg.repoPath);
     this.useWorktrees = (this.cfg.worktrees ?? true) && git;
     if (git) {
@@ -439,7 +482,9 @@ export class Orchestrator {
 
   async checkQuotaResets(): Promise<void> {
     const at = Date.now();
-    for (const window of this.repo.expiredQuotas(this.lastQuotaCheck, at)) this.emit({ t: 'quota.updated', window });
+    const expired = this.repo.expiredQuotas(this.lastQuotaCheck, at);
+    for (const window of expired) this.emit({ t: 'quota.updated', window });
+    if (expired.length) this.emitRoutePreview();
     this.lastQuotaCheck = at;
     // Local quota sources (the Claude status line file) are free to read.
     for (const a of this.installed) {
@@ -479,7 +524,7 @@ export class Orchestrator {
   /** The model a queued task would run on now, if it has quota: its own if chosen by hand, else the router's. */
   private queuedModel(row: Record<string, any>): string | undefined {
     if (row.manual_override) return this.routing.hasQuota(this.modelRef(row.assigned_model).provider) ? row.assigned_model : undefined;
-    return this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined })?.model;
+    return this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined }).chosen?.model;
   }
 
   private queueRun(taskId: string, queued: boolean): void {
@@ -601,9 +646,19 @@ export class Orchestrator {
           break;
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
-          this.emitSettings();
+          if (cmd.patch.local !== undefined) {
+            // Probe errors must never reject the command; refreshCatalog emits the settings once.
+            await this.refreshCatalog().catch((err) => console.warn(`[local] ${err instanceof Error ? err.message : String(err)}`));
+          } else this.emitSettings();
           // Built-in templates are listed in the UI language (Fase 18 §4.3).
           if (cmd.patch.locale !== undefined) this.emit({ t: 'flows.updated', flows: this.library.entries() });
+          break;
+        case 'models.refresh':
+          for (const a of this.cfg.adapters) a.clearModelCache?.();
+          await this.refreshCatalog();
+          break;
+        case 'local.test':
+          await this.testLocal(cmd.baseUrl, this.localTestKey(cmd.baseUrl, cmd.apiKey));
           break;
         case 'price.update':
           this.repo.setPrice(cmd.price);
@@ -902,7 +957,7 @@ export class Orchestrator {
       game,
       arenas: this.arenas.views(),
       pendingPermissions: [...this.pendingPermissions.values()].map((p) => p.request),
-      settings: this.routing.settings(),
+      settings: this.uiSettings(),
       prices: this.repo.prices(),
       forecasts: this.routing.forecasts(),
       flows: this.library.entries(),
@@ -956,9 +1011,96 @@ export class Orchestrator {
     return { text };
   }
 
+  /** Probes a server without saving anything; the api key comes from the command and is never logged. */
+  /**
+   * Key for `local.test`. No key (or the mask) from the UI means "use the stored one", but only for the
+   * stored server: the saved key is never sent to a different host.
+   */
+  private localTestKey(baseUrl: string, sent?: string): string | undefined {
+    if (sent && sent !== LOCAL_API_KEY_MASK) return sent;
+    const stored = this.routing.settings().local;
+    return stored?.baseUrl && sameUrl(stored.baseUrl, baseUrl) ? stored.apiKey : undefined;
+  }
+
+  private async testLocal(baseUrl: string, apiKey?: string): Promise<void> {
+    const client = new LocalClient({ baseUrl, apiKey });
+    const t0 = Date.now();
+    let ids: string[] = [];
+    try {
+      ids = (await client.listModels()).map((m) => m.id);
+    } catch {
+      // Reported below as unreachable.
+    }
+    const ms = Date.now() - t0;
+    if (!ids.length) {
+      this.emit({ t: 'local.testResult', ok: false, ids: [], ms, msg: msg('local.unreachable', { url: baseUrl }) });
+      return;
+    }
+    const details = await client.ollamaDetails();
+    // The probe runs on the first model that really runs here (not Ollama cloud); it also times the first answer.
+    const probeModel = details ? details.find((d) => !d.cloud)?.id : ids[0];
+    let jsonSchema: boolean | undefined = false;
+    let firstMs: number | undefined;
+    if (probeModel) {
+      const p0 = Date.now();
+      try {
+        const r = await client.chatJson({
+          model: probeModel,
+          prompt: 'Reply with {"ok": true}.',
+          schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+          timeoutMs: this.localProbeTimeoutMs,
+        });
+        jsonSchema = r.schemaUsed;
+        // Includes the plain-JSON retry when the server rejected json_schema (chatJson cannot split the two).
+        firstMs = Date.now() - p0;
+      } catch (e) {
+        if (e instanceof Error && e.name === 'TimeoutError') {
+          // The model never answered in time: slow-first-token, and json_schema support is unknown.
+          // max() keeps the verdict independent of a lowered test timeout.
+          firstMs = Math.max(Date.now() - p0, SLOW_FIRST_TOKEN_MS);
+          jsonSchema = undefined;
+        } else {
+          jsonSchema = false;
+        }
+      }
+    }
+    const machine = await this.machineReader();
+    // The probe loaded its model, so /api/ps now shows the context this server really loads with
+    // (OLLAMA_CONTEXT_LENGTH is not visible remotely). Models that are not loaded are judged with it.
+    let resolved = details;
+    if (details && probeModel) {
+      const observed = (await client.loadedContexts()).get(probeModel);
+      const withProbe = details.map((d) => (d.id === probeModel && d.loadedContext === undefined && observed !== undefined ? { ...d, loadedContext: observed } : d));
+      resolved = withServerContext(withProbe, observed ?? withProbe.find((d) => d.id === probeModel)?.loadedContext);
+    }
+    const fits = (resolved ?? ids.map((id) => ({ id, cloud: false }))).map((d) => fitModel(d, machine, d.id === probeModel ? firstMs : undefined));
+    this.emit({ t: 'local.testResult', ok: true, ids, fits, machine, recommendations: recommend(machine), ms, ...(jsonSchema !== undefined ? { jsonSchema } : {}) });
+  }
+
+  /** Settings as the UI may see them: the local api key is replaced by a mask and never leaves the core. */
+  private uiSettings(): HubSettings {
+    const s = this.routing.settings();
+    return s.local?.apiKey ? { ...s, local: { ...s.local, apiKey: LOCAL_API_KEY_MASK } } : s;
+  }
+
   private emitSettings(): void {
-    this.emit({ t: 'settings.updated', settings: this.routing.settings(), prices: this.repo.prices(), models: this.offeredModels() });
+    this.emit({ t: 'settings.updated', settings: this.uiSettings(), prices: this.repo.prices(), models: this.offeredModels() });
     this.emit({ t: 'forecast.updated', forecasts: this.routing.forecasts() });
+    this.emitRoutePreview(true);
+  }
+
+  private lastPreviewJson = '';
+
+  /**
+   * Small dedicated event: quota changes re-emit only this, not the whole settings. Quota paths dedupe against the
+   * last emission (a quota_hint that changes no choice sends nothing); settings and catalog changes force it.
+   */
+  private emitRoutePreview(force = false): void {
+    const preview = this.routing.routePreview();
+    const json = JSON.stringify(preview);
+    if (!force && json === this.lastPreviewJson) return;
+    this.lastPreviewJson = json;
+    this.emit({ t: 'routing.preview', preview });
   }
 
   /**
@@ -968,10 +1110,11 @@ export class Orchestrator {
   createTask(title: string, description?: string, model?: string, opts: { skipTriggers?: boolean; baseBranch?: string; ruleSlugs?: string[]; module?: string } = {}) {
     const id = newId('task');
     const h = this.routing.heuristic(title, description, this.moduleNames());
-    const chosen = model ?? this.routing.route(h.level, { estimatedTokens: h.estimatedTokens })?.model ?? this.defaultModel().model;
+    const routed = model ? undefined : this.routing.route(h.level, { estimatedTokens: h.estimatedTokens });
+    const chosen = model ?? routed?.chosen?.model ?? this.defaultModel().model;
     const baseBranch = opts.baseBranch?.trim() || undefined;
     this.repo.insertTask({ id, projectId: this.projectId, title, description, baseBranch, model: chosen, manual: !!model, ruleSlugs: opts.ruleSlugs });
-    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, reasonMsgs: h.reasonMsgs, estimatedTokens: h.estimatedTokens });
+    this.repo.updateTask(id, { level: h.level, reasons: h.reasons, reasonMsgs: h.reasonMsgs, estimatedTokens: h.estimatedTokens, routeSteps: routed ? routed.steps : [{ model: chosen }] });
     const explicit = opts.module?.trim();
     const module = (explicit && this.moduleNames().includes(explicit) ? explicit : undefined) ?? inferTaskModule([title, description].filter(Boolean).join('\n'), this.moduleNames(), (p) => this.city.moduleFor(p));
     if (module) this.repo.updateTask(id, { module });
@@ -997,8 +1140,9 @@ export class Orchestrator {
     };
     // Re-route only if nobody picked a model and it hasn't started.
     if (!now.manual_override && now.status === 'todo') {
-      const routed = this.routing.route(result.level, { estimatedTokens: result.estimatedTokens });
-      if (routed) patch.model = routed.model;
+      const r = this.routing.route(result.level, { estimatedTokens: result.estimatedTokens });
+      if (r.chosen) patch.model = r.chosen.model;
+      patch.routeSteps = r.steps;
     }
     this.repo.updateTask(taskId, patch);
     this.emit({ t: 'task.classified', taskId, level: result.level, reasons: result.reasons, ...(result.reasonMsgs ? { reasonMsgs: result.reasonMsgs } : {}) });
@@ -1033,10 +1177,11 @@ export class Orchestrator {
       if (status === 'done') this.onTaskDone(taskId);
     }
     if (model === null) {
-      const routed = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined });
-      this.repo.updateTask(taskId, { manual: false, model: routed?.model });
+      const r = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined });
+      this.repo.updateTask(taskId, { manual: false, model: r.chosen?.model, routeSteps: r.steps });
     } else if (model) {
-      this.repo.updateTask(taskId, { manual: true, model: this.modelRef(model).model });
+      const id = this.modelRef(model).model;
+      this.repo.updateTask(taskId, { manual: true, model: id, routeSteps: [{ model: id }] });
     }
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
   }
@@ -1062,11 +1207,11 @@ export class Orchestrator {
     }
 
     // Without an explicit model, the router decides again: quotas may have moved.
-    const routed =
+    const r =
       !opts.model && !row.manual_override
         ? this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined })
         : undefined;
-    const model = this.modelRef(opts.model ?? routed?.model ?? row.assigned_model);
+    const model = this.modelRef(opts.model ?? r?.chosen?.model ?? row.assigned_model);
     const adapter = this.adapterFor(model.provider);
     const worktree = this.useWorktrees && step?.worktree !== false;
     if ((opts.arena || opts.worktreeKey) && !this.useWorktrees) throw new HubError(msg('task.parallelNeedsWorktrees'));
@@ -1091,7 +1236,7 @@ export class Orchestrator {
       budgetTokens: step ? step.maxTokens : this.routing.settings().runBudgetTokens || undefined,
       arenaId: opts.arena?.id,
     });
-    this.repo.updateTask(taskId, { status: 'running', model: model.model });
+    this.repo.updateTask(taskId, { status: 'running', model: model.model, ...(r ? { routeSteps: r.steps } : {}) });
     const run = this.repo.run(runId)!;
 
     const prompt =
@@ -1315,6 +1460,7 @@ export class Orchestrator {
     let error: string | undefined;
     let cancelled = false;
     let quotaExhausted = false;
+    let localUnreachable = false;
 
     const out = (chunk: string) => {
       this.repo.appendOutput(run.id, chunk);
@@ -1331,9 +1477,11 @@ export class Orchestrator {
           error = ev.message;
           cancelled = ev.message === RUN_CANCELLED;
           quotaExhausted ||= !!ev.quotaExhausted;
+          localUnreachable ||= !!ev.unreachable;
         }
       }
     } catch (err) {
+      localUnreachable ||= err instanceof HubError && err.msg.code === 'local.unreachable';
       error = err instanceof Error ? err.message : String(err);
       out(`\n\x1b[31m✖ ${error}\x1b[0m\n`);
     }
@@ -1410,7 +1558,9 @@ export class Orchestrator {
     this.emit({ t: 'run.finished', runId: run.id, ok, underBudget: !budget || finished.tokens <= budget });
     this.emit({ t: 'task.updated', task: this.repo.task(run.taskId)! });
     this.emitCity();
-    if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, msg('quota.switch.exhausted', { model: run.model.label }));
+    if (localUnreachable && !cancelled && !run.arenaId) {
+      this.proposeSwitch(run.taskId, run.model, msg('local.unreachable', { url: this.routing.settings().local?.baseUrl ?? '' }));
+    } else if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, msg('quota.switch.exhausted', { model: run.model.label }));
   }
 
   private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void): void {
@@ -1501,6 +1651,7 @@ export class Orchestrator {
     if (ev.overage) this.warnOverage(provider, ev.resetsAt);
     this.emit({ t: 'quota.updated', window });
     this.emit({ t: 'forecast.updated', forecasts: this.routing.forecasts() });
+    this.emitRoutePreview();
     if (ev.window === '5h' && ev.usedPct >= this.routing.settings().switchAtPct) {
       for (const a of this.active.values()) {
         if (a.run.model.provider !== provider || this.declined.has(a.run.id)) continue;
@@ -1539,9 +1690,8 @@ export class Orchestrator {
     const row = this.repo.taskRow(taskId);
     if (!row) return;
     // Inside a flow the step's fallback comes first; then the router.
-    const to =
-      this.workflows.switchTarget(taskId, from) ??
-      this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined, exclude: [from.provider] });
+    const r = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined, exclude: [from.provider], after: from.model });
+    const to = this.workflows.switchTarget(taskId, from) ?? r.chosen;
     if (!to) {
       this.emit(errorEvent(new HubError(msg('quota.noProvider', nestMsg('reason', reasonMsg)))));
       this.workflows.onStuck(taskId, reasonMsg);
@@ -1788,7 +1938,7 @@ export class Orchestrator {
   modelRef(id: string): ModelRef {
     return (
       this.catalog.get(id) ?? {
-        provider: id.startsWith('gemini') ? 'gemini' : id.startsWith('claude') ? 'claude' : 'opencode',
+        provider: id.startsWith('local/') ? 'local' : id.startsWith('gemini') ? 'gemini' : id.startsWith('claude') ? 'claude' : 'opencode',
         model: id,
         label: id,
       }
@@ -2069,6 +2219,10 @@ export class Orchestrator {
       await this.refreshCliTools();
     }
     const worktrees = await this.worktrees();
+    const settings = this.routing.settings();
+    const staleSteps: { row: string; model: string }[] = [];
+    for (const m of settings.table.defaultChain) if (!this.catalog.has(m)) staleSteps.push({ row: 'default', model: m });
+    for (const r of settings.table.rows) for (const m of r.chain) if (!this.catalog.has(m)) staleSteps.push({ row: rowKey(r.levels), model: m });
     const report = await runDoctor({
       repoPath: this.cfg.repoPath,
       db: this.cfg.db,
@@ -2076,8 +2230,22 @@ export class Orchestrator {
       globalDb: this.cfg.globalDb,
       cliTools: this.cachedCliTools,
       worktrees,
+      local: await this.localDoctorState(settings.local),
+      opencodeInstalled: this.cachedCliTools.some((t) => t.id === 'opencode' && t.installed),
+      staleSteps,
     });
     this.emit({ t: 'doctor.report', report });
+  }
+
+  /** One quick look at the local server for Doctor: health, model count and the smallest loaded context. */
+  private async localDoctorState(local: LocalSettings | undefined): Promise<NonNullable<DoctorOptions['local']>> {
+    const url = local?.baseUrl ?? '';
+    if (!url) return { configured: false, ok: false, models: 0, url };
+    const client = new LocalClient({ baseUrl: url, apiKey: local?.apiKey });
+    const ids = await client.listModels().then((l) => l.map((m) => m.id), () => undefined);
+    if (!ids) return { configured: true, ok: false, models: 0, url };
+    const contexts = ((await client.ollamaDetails().catch(() => undefined)) ?? []).flatMap((d) => (d.loadedContext !== undefined ? [d.loadedContext] : []));
+    return { configured: true, ok: true, models: ids.length, url, ...(contexts.length ? { loadedContext: Math.min(...contexts) } : {}) };
   }
 
   private async applyDoctorFix(action: 'install-statusline' | 'clean-orphans' | 'refresh-cli'): Promise<void> {
@@ -2627,4 +2795,17 @@ export class Orchestrator {
       await Promise.all([...[...this.active.values()].map((a) => a.finished), ...this.background]);
     }
   }
+}
+
+/** Compares server URLs ignoring case in the scheme/host, surrounding spaces and trailing slashes. */
+function sameUrl(a: string, b: string): boolean {
+  const norm = (u: string) => {
+    const t = u.trim();
+    try {
+      return new URL(t).href.replace(/\/+$/, '');
+    } catch {
+      return t.replace(/\/+$/, '');
+    }
+  };
+  return norm(a) === norm(b);
 }

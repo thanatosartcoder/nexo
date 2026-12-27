@@ -94,6 +94,17 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 |---|---|
 | ![Aviso de cambio: Claude Sonnet al 95 % de la sesión, la tarea pasará a Gemini 4 Neon y el contexto viaja por el Context Hub (orquestador simulado)](docs/images/es/cambio-de-suscripcion.png) | ![Tabla de asignación del router: modelo de Claude y de Gemini para cada nivel de tarea](docs/images/es/router.png) |
 
+### Prioridad de modelos e IA local
+
+- **Cadenas de prioridad**: cada nivel de complejidad (1–5) tiene una lista ordenada de 1 a 5 modelos, de cualquier proveedor. El router los prueba en orden estricto y toma el primero que esté instalado y tenga cuota. **Restaurar valores por defecto** recupera la tabla original, y una vista previa en vivo, **«usaría ahora»**, muestra qué modelo elegiría cada nivel en este momento.
+- **IA local**: apunta Nexo a cualquier servidor compatible con OpenAI por URL (Ollama, LM Studio). Un modelo local funciona como **agente** a través de OpenCode y para el **trabajo interno** (clasificar, resumir) por `/chat/completions`, sin gastar cuota.
+- Una **prueba de conexión** lista los modelos del servidor y comprueba que el modelo responde y sigue un esquema.
+- **Estimaciones según tu equipo**: Nexo lee tu RAM y tu disco, dice si cada modelo cabe y sugiere **modelos recomendados** con su comando `ollama pull`.
+- **Aviso de privacidad**: si la URL no es local, Nexo avisa de que tus prompts y tu código saldrán de tu equipo.
+- Consejo: el contexto por defecto de Ollama (4096 tokens) se queda corto para usarlo como agente. Arráncalo con uno mayor, por ejemplo `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
+- **Modelos de Gemini dinámicos**: la lista sale de `agy models`, con una lista de respaldo cuando la CLI no está disponible.
+- **Doctor** añade comprobaciones del servidor local, de OpenCode, del contexto local y de los escalones de la cadena que apuntan a modelos que ya no existen.
+
 ### Cuotas y uso
 
 Porcentaje usado de cada ventana, cuándo se reinicia y si llegas con el ritmo actual; informe semanal con lo que habría costado por API, éxito al primer intento y desperdicio; comparativa de calidad y costo por modelo y rol. Con el icono de la **barra de menús** ves las cuotas sin abrir la ventana.
@@ -143,7 +154,7 @@ Un servidor MCP local que Nexo conecta a cada agente, con 11 herramientas (`get_
 - **Varios repos** a la vez, con perfiles de workspace y cuotas compartidas.
 - **Aprobación de comandos en vivo**: si un agente pide algo fuera de la lista de comandos seguros, decides tú (una vez, siempre en este repo o denegar).
 - Paleta de comandos **⌘K**, captura rápida de tareas con un atajo global, notificaciones nativas accionables.
-- **Doctor**: comprueba CLIs, sesión, statusline, SQLite y worktrees, y repara en un clic.
+- **Doctor**: comprueba CLIs, sesión, statusline, SQLite, worktrees, el servidor de IA local y los escalones de prioridad obsoletos, y repara en un clic.
 - **Logros**: la XP premia la eficiencia (flujos terminados, tareas bajo presupuesto, revisiones cruzadas), nunca gastar tokens. Desbloquea estatuas, parques y otros adornos para la ciudad.
 
 ![Pantalla de Logros con el nivel, los objetivos de la semana y los logros por desbloquear](docs/images/es/logros.png)

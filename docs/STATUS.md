@@ -48,6 +48,7 @@ A phase list for Nexo (formerly "Hub IA") and what was verified when each one wa
 - [x] Phase 17 · Code graph per building: key files for agents and the `key_files`, `find_files`, `related_files` MCP tools ([design](superpowers/specs/2026-12-17-code-graph-design.md))
 - [x] Phase 17b · Building plan: Constellation and Floor plan views ([design](superpowers/specs/2026-12-17-building-plan-design.md))
 - [x] Phase 18 · English UI: the whole interface, the tray and menu, and every core message in English and Spanish; follows the system language and can be changed in Settings → Language. Built-in workflow templates follow the UI language, text written for agents is in English, and a strict `check:i18n` keeps untranslated text out ([design](superpowers/specs/2026-12-18-i18n-english-design.md))
+- [x] Phase 19 · Model priority and local AI: ordered priority chains per level (1–5 models, strict order, restore defaults, live "would use now" preview), local OpenAI-compatible provider (Ollama, LM Studio) as an OpenCode agent and for internal work, connection test with machine-aware estimates and recommended models, dynamic Gemini models from `agy models`, and new Doctor checks ([design](superpowers/specs/2026-12-26-model-priority-and-local-ai-design.md))
 
 ## Pending
 

@@ -6,6 +6,11 @@ import { probe } from '../process';
 import { AcpAgentAdapter, inside, type Json, type ToolInfo, type Verdict } from '../acp/agent';
 import { parseAgyUsage } from './usage';
 import { AGENT } from '../agent-text';
+import { FALLBACK_MODELS, agyModelId, parseAgyModels } from './models';
+
+export { agyModelId };
+
+const MODELS_TTL_MS = 60 * 60 * 1000;
 
 export interface AntigravityOptions {
   /** Path to the official `agy` binary (tests point this at fake-acp). */
@@ -13,19 +18,8 @@ export interface AntigravityOptions {
   env?: NodeJS.ProcessEnv;
   /** Read the real quota with `agy -p /usage` after each run. Default true. */
   quotaCheck?: boolean;
-}
-
-const MODELS: ModelInfo[] = [
-  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'gemini' },
-  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', provider: 'gemini' },
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'gemini' },
-];
-
-const LEVEL = /-(low|medium|high|xhigh)$/;
-
-/** The agy model id carries the effort level: gemini-4-neon + medium → gemini-4-neon-medium. */
-export function agyModelId(model: string, effort?: string): string {
-  return LEVEL.test(model) ? model : `${model}-${effort ?? 'medium'}`;
+  /** Clock for the model-list cache (tests). */
+  now?: () => number;
 }
 
 /** Built-in Antigravity progress/planning tools that never touch the filesystem or network. */
@@ -66,10 +60,16 @@ export class AntigravityAdapter extends AcpAgentAdapter {
   readonly id = 'antigravity' as const;
   readonly provider = 'gemini' as const;
   private readonly quotaCheck: boolean;
+  private readonly now: () => number;
+  private cache?: { at: number; models: ModelInfo[] };
+  /** Effort variants of the last successful parse; independent of the TTL. */
+  private variants?: Map<string, string[]>;
+  private inflight?: Promise<ModelInfo[]>;
 
   constructor(opts: AntigravityOptions = {}) {
     super(opts.bin ?? 'agy', opts.env);
     this.quotaCheck = opts.quotaCheck ?? true;
+    this.now = opts.now ?? Date.now;
   }
 
   async isInstalled(): Promise<boolean> {
@@ -81,12 +81,32 @@ export class AntigravityAdapter extends AcpAgentAdapter {
     return this.isInstalled();
   }
 
-  async listModels(): Promise<ModelInfo[]> {
-    return MODELS;
+  /**
+   * Gemini models from `agy models`, cached for 1 h. A failed or empty answer returns FALLBACK_MODELS
+   * without caching it, so the next call asks agy again. Concurrent cold calls share one probe.
+   */
+  listModels(): Promise<ModelInfo[]> {
+    if (this.cache && this.now() - this.cache.at < MODELS_TTL_MS) return Promise.resolve(this.cache.models);
+    this.inflight ??= this.fetchModels().finally(() => (this.inflight = undefined));
+    return this.inflight;
+  }
+
+  private async fetchModels(): Promise<ModelInfo[]> {
+    const res = await probe(this.bin, ['models'], 20_000, undefined, this.env);
+    const parsed = res.ok ? parseAgyModels(res.stdout) : undefined;
+    if (!parsed?.models.length) return FALLBACK_MODELS;
+    this.variants = parsed.variants;
+    this.cache = { at: this.now(), models: parsed.models };
+    return parsed.models;
+  }
+
+  /** Expires the cached list so the next listModels() asks agy again (`models.refresh`). The last good variants are kept. */
+  clearModelCache(): void {
+    this.cache = undefined;
   }
 
   protected modelIdFor(input: RunInput): string {
-    return agyModelId(input.model, input.effort);
+    return agyModelId(input.model, input.effort, this.variants);
   }
 
   protected decide(tool: ToolInfo, rawInput: Json, input: RunInput): Verdict {
@@ -104,7 +124,7 @@ export class AntigravityAdapter extends AcpAgentAdapter {
 
   /** `agy -p --json-schema` may wrap the object in prose: the router parses the text. */
   async structured(req: StructuredRequest): Promise<{ output: unknown; usage?: UsageEvent }> {
-    const args = ['-p', req.prompt, '--model', agyModelId(req.model, 'low'), '--output-format', 'json', '--json-schema', JSON.stringify(req.schema)];
+    const args = ['-p', req.prompt, '--model', agyModelId(req.model, 'low', this.variants), '--output-format', 'json', '--json-schema', JSON.stringify(req.schema)];
     const res = await probe(this.bin, args, 90_000, req.cwd, this.env);
     if (!res.ok) throw new Error('agy did not answer the classification');
     const d = JSON.parse(res.stdout) as {

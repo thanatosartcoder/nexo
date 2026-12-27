@@ -50,6 +50,8 @@ export const providerColor = {
   claude: color.claude,
   gemini: color.gemini,
   opencode: color.blueprint,
+  // Its own existing token (amber), so local workers never read as OpenCode ones.
+  local: color.levelMid,
 } as const;
 
 export function levelColor(level: number): string {

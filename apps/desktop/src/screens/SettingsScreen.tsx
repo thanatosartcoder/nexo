@@ -1,15 +1,20 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Check, Compass, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, Trash2, Volume2 } from 'lucide-react';
-import type { AssignmentTable, ModelPrice, ModelRef, NotificationPrefs, Provider, WorkspaceProfile } from '@hub/shared';
+import { Check, ChevronLeft, ChevronRight, Compass, Copy, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, Trash2, Volume2, X } from 'lucide-react';
+import { LOCAL_API_KEY_MASK, type AssignmentTable, type HubSettings, type ModelPrice, type ModelRef, type NotificationPrefs, type Provider, type WorkspaceProfile } from '@hub/shared';
 import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
+import { LOCAL_PRESETS, agentLabelKey, fitLabelKey, internalModelOptions, isLoopbackUrl } from '../state/localAi';
 import { routingRowLabel } from '../state/routingRows';
+import { MachineOverview, ModelFitBar } from '../components/MachineOverview';
+import { addStep, canAdd, moveStep, removeStep, stepStatus } from '../state/priorityChain';
+import { providerLabel } from '../components/providerMeta';
 import { themeText } from '../state/themeLabel';
 import { askNotificationPermission, notificationPermission } from '../state/notifications';
 import { playSound } from '../state/sounds';
 import { describeMsg, useT, setLocale, useLocale } from '../i18n';
 import { useHub } from '../state/store';
+import { Field, TextInput, Select } from '../components/fields';
 import { Glass, Pill, ProviderBadge, ProviderIcon, Toggle, cx } from '../components/primitives';
 
 const CodeGraphCard = lazy(() => import('../components/CodeGraphCard').then((m) => ({ default: m.CodeGraphCard })));
@@ -54,6 +59,396 @@ function ModelSelect({
   );
 }
 
+
+type ChainRow = { key: string; title: string; chain: string[] };
+
+/** Editor of the priority chains: the default one and one per level band. Every change sends the whole table. */
+function PriorityChains({ table, models }: { table: AssignmentTable; models: ModelRef[] }) {
+  const t = useT();
+  const send = useHub((s) => s.send);
+  const preview = useHub((s) => s.routePreview);
+  const byId = useMemo(() => new Map(models.map((m) => [m.model, m])), [models]);
+  const rows = useMemo<ChainRow[]>(
+    () => [
+      { key: 'default', title: t('settings.routing.default'), chain: table.defaultChain },
+      ...table.rows.map((r) => ({ key: r.levels.join(','), title: `${r.levels.join('–')} · ${routingRowLabel(r, t)}`, chain: r.chain })),
+    ],
+    [table, t],
+  );
+  const setChain = (key: string, chain: string[]) =>
+    send({
+      c: 'settings.update',
+      patch: {
+        table: key === 'default' ? { ...table, defaultChain: chain } : { ...table, rows: table.rows.map((r) => (r.levels.join(',') === key ? { ...r, chain } : r)) },
+      },
+    });
+  const nameOf = (id: string) => byId.get(id)?.label ?? id;
+
+  return (
+    <div className="space-y-4">
+      {rows.map((row) => {
+        const pv = preview.find((p) => p.key === row.key);
+        const skipped = pv?.steps.filter((st) => st.skipped) ?? [];
+        const addable = models.filter((m) => !row.chain.includes(m.model));
+        return (
+          <div key={row.key} role="group" aria-label={t('settings.routing.chainAria', { row: row.title })} className="rounded-xl border border-line p-3">
+            <p className="text-sm text-text">{row.title}</p>
+            <ul className="mt-2 flex flex-wrap items-center gap-2">
+              {row.chain.map((id, i) => {
+                const ref = byId.get(id);
+                const step = pv?.steps.find((st) => st.model === id);
+                const status = stepStatus(step, pv?.chosen, id);
+                return (
+                  <li key={id} className="flex items-center gap-1.5 rounded-full border border-line px-2 py-1 text-xs text-text-2">
+                    <span className="font-mono text-text-muted">{i + 1}</span>
+                    {ref && <ProviderIcon provider={ref.provider} size={14} />}
+                    <span className={status === 'chosen' ? 'text-text' : undefined}>{nameOf(id)}</span>
+                    {!ref && <span className="text-warning">{t('settings.routing.unavailable')}</span>}
+                    {status === 'chosen' && <Check size={12} className="text-gemini" />}
+                    {status === 'skipped' && <span className="text-text-muted">{describeMsg(step?.skipped, '')}</span>}
+                    <button
+                      type="button"
+                      aria-label={t('settings.routing.moveEarlier')}
+                      disabled={i === 0}
+                      onClick={() => setChain(row.key, moveStep(row.chain, i, -1))}
+                      className="grid h-8 w-8 place-items-center rounded-full border border-line text-text-muted hover:bg-glass-hover hover:text-text"
+                    >
+                      <ChevronLeft size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('settings.routing.moveLater')}
+                      disabled={i === row.chain.length - 1}
+                      onClick={() => setChain(row.key, moveStep(row.chain, i, 1))}
+                      className="grid h-8 w-8 place-items-center rounded-full border border-line text-text-muted hover:bg-glass-hover hover:text-text"
+                    >
+                      <ChevronRight size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('settings.routing.remove')}
+                      disabled={row.chain.length <= 1}
+                      onClick={() => setChain(row.key, removeStep(row.chain, i))}
+                      className="grid h-8 w-8 place-items-center rounded-full border border-line text-text-muted hover:border-danger/50 hover:text-danger"
+                    >
+                      <X size={13} />
+                    </button>
+                  </li>
+                );
+              })}
+              <li className="w-48">
+                <select
+                  aria-label={t('settings.routing.addStep')}
+                  value=""
+                  disabled={!canAdd(row.chain)}
+                  onChange={(e) => e.target.value && setChain(row.key, addStep(row.chain, e.target.value))}
+                  className="h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm text-text focus:border-line-strong focus:outline-none"
+                >
+                  <option value="">{`+ ${t('settings.routing.addStep')}`}</option>
+                  {(['gemini', 'claude', 'local'] as const).map((p) => {
+                    const group = addable.filter((m) => m.provider === p);
+                    return group.length ? (
+                      <optgroup key={p} label={providerLabel(p, t)}>
+                        {group.map((m) => (
+                          <option key={m.model} value={m.model}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null;
+                  })}
+                  {addable
+                    .filter((m) => m.provider !== 'gemini' && m.provider !== 'claude' && m.provider !== 'local')
+                    .map((m) => (
+                      <option key={m.model} value={m.model}>
+                        {m.label}
+                      </option>
+                    ))}
+                </select>
+              </li>
+            </ul>
+            {pv && (
+              <p className="mt-2 text-sm text-text-2">
+                {pv.chosen ? t('settings.routing.nowUses', { model: nameOf(pv.chosen) }) : t('settings.routing.noneAvailable')}
+                {skipped.map((st) => ` · ${t('tasks.route.skipped', { model: nameOf(st.model), reason: describeMsg(st.skipped, '') })}`).join('')}
+              </p>
+            )}
+          </div>
+        );
+      })}
+      <Pill className="h-9 text-xs" onClick={() => send({ c: 'settings.update', patch: { table: null } })}>
+        {t('settings.routing.restoreDefaults')}
+      </Pill>
+    </div>
+  );
+}
+
+const TEST_TIMEOUT_MS = 100_000;
+
+function LocalAiSection({ settings, models }: { settings: HubSettings; models: ModelRef[] }) {
+  const t = useT();
+  const send = useHub((s) => s.send);
+  const result = useHub((s) => s.localTest);
+  const local = settings.local;
+  const [url, setUrl] = useState(local?.baseUrl ?? '');
+  useEffect(() => setUrl(local?.baseUrl ?? ''), [local?.baseUrl]);
+  // The stored key never reaches the UI (the core sends a mask); a new one is typed into an empty field.
+  const hasKey = !!local?.apiKey;
+  const [changingKey, setChangingKey] = useState(false);
+  const [newKey, setNewKey] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const [copied, setCopied] = useState<string>();
+  useEffect(() => {
+    setTesting(false);
+    setTimedOut(false);
+  }, [result]);
+  useEffect(() => {
+    if (!testing) return;
+    const id = window.setTimeout(() => {
+      setTesting(false);
+      setTimedOut(true);
+    }, TEST_TIMEOUT_MS);
+    return () => window.clearTimeout(id);
+  }, [testing]);
+
+  const saveLocal = (patch: { baseUrl?: string; apiKey?: string }) => send({ c: 'settings.update', patch: { local: { ...local, ...patch } } });
+  const saveUrl = (value: string) => {
+    const baseUrl = value.trim();
+    setUrl(baseUrl);
+    if (baseUrl !== (local?.baseUrl ?? '')) saveLocal({ baseUrl });
+  };
+  const saveKey = () => {
+    // The mask is reserved (the core reads it as "keep the stored key"), so it is never saved as a key.
+    if (newKey && newKey !== LOCAL_API_KEY_MASK) saveLocal({ apiKey: newKey });
+    setNewKey('');
+    setChangingKey(false);
+  };
+  const cancelKey = () => {
+    setNewKey('');
+    setChangingKey(false);
+  };
+  const clearKey = () => {
+    saveLocal({ apiKey: '' });
+    cancelKey();
+  };
+  const runTest = () => {
+    setTesting(true);
+    setTimedOut(false);
+    send({ c: 'local.test', baseUrl: url.trim(), ...(newKey ? { apiKey: newKey } : {}) });
+  };
+  const copy = (text: string) => {
+    void navigator.clipboard?.writeText(text).catch(() => undefined);
+    setCopied(text);
+    window.setTimeout(() => setCopied(undefined), 1600);
+  };
+  const options = internalModelOptions(models);
+
+  return (
+    <div className="space-y-4">
+      <Field label={t('settings.local.urlLabel')}>
+        <TextInput
+          value={url}
+          // i18n-ignore: URL example
+          placeholder={LOCAL_PRESETS.ollama}
+          onChange={(e) => setUrl(e.target.value)}
+          onBlur={() => saveUrl(url)}
+        />
+      </Field>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill className="h-8 text-xs" onClick={() => saveUrl(LOCAL_PRESETS.ollama)}>
+          {t('settings.local.presetOllama')}
+        </Pill>
+        <Pill className="h-8 text-xs" onClick={() => saveUrl(LOCAL_PRESETS.lmstudio)}>
+          {t('settings.local.presetLmstudio')}
+        </Pill>
+      </div>
+      {url.trim() !== '' && !isLoopbackUrl(url.trim()) && <p className="text-xs text-warning">{t('settings.local.remoteWarning')}</p>}
+
+      <div>
+        <span className="label-mono">{t('settings.local.keyLabel')}</span>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          {changingKey || !hasKey ? (
+            <>
+              <TextInput
+                type="password"
+                autoComplete="off"
+                aria-label={t('settings.local.keyNew')}
+                value={newKey}
+                onChange={(e) => setNewKey(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') saveKey();
+                  if (e.key === 'Escape') cancelKey();
+                }}
+                className="max-w-xs"
+              />
+              <Pill className="h-8 text-xs" disabled={!newKey || newKey === LOCAL_API_KEY_MASK} onClick={saveKey}>
+                {t('settings.local.keySave')}
+              </Pill>
+              {hasKey && (
+                <Pill className="h-8 text-xs" onClick={cancelKey}>
+                  {t('settings.local.keyCancel')}
+                </Pill>
+              )}
+            </>
+          ) : (
+            <>
+              <span aria-label={t('settings.local.keyStored')} className="font-mono text-sm text-text">
+                {LOCAL_API_KEY_MASK}
+              </span>
+              <Pill className="h-8 text-xs" onClick={() => setChangingKey(true)}>
+                {t('settings.local.keyChange')}
+              </Pill>
+              <Pill className="h-8 text-xs" onClick={clearKey}>
+                {t('settings.local.keyRemove')}
+              </Pill>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill variant="cta" disabled={testing || url.trim() === ''} onClick={runTest}>
+          {testing ? t('settings.local.testing') : t('settings.local.test')}
+        </Pill>
+        <Pill onClick={() => send({ c: 'models.refresh' })}>
+          <RefreshCw size={14} />
+          {t('settings.local.refresh')}
+        </Pill>
+      </div>
+
+      {timedOut && !testing && (
+        <p role="status" className="text-sm text-danger">
+          {t('settings.local.testTimeout')}
+        </p>
+      )}
+      {result && !testing && !timedOut && (
+        <p role="status" className={cx('text-sm', result.ok ? 'text-text' : 'text-danger')}>
+          {result.ok
+            ? [
+                t('settings.local.testOk', { count: result.ids.length, ms: result.ms ?? 0 }),
+                result.jsonSchema === undefined ? undefined : t(result.jsonSchema ? 'settings.local.schemaYes' : 'settings.local.schemaNo'),
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : describeMsg(result.msg, '')}
+        </p>
+      )}
+
+      <div className="border-t border-line pt-4">
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-text">{t('settings.local.internalTitle')}</span>
+          <span className="text-xs text-text-muted">{t('settings.local.internalHint')}</span>
+          <Select
+            aria-label={t('settings.local.internalAria')}
+            value={settings.internalModel ?? ''}
+            onChange={(e) => send({ c: 'settings.update', patch: { internalModel: e.target.value } })}
+          >
+            {options.map((o) => (
+              <option key={o.value} value={o.value} className="bg-panel-solid">
+                {o.value === '' ? t('settings.local.internalCloud') : o.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+      </div>
+
+      {result?.ok && result.machine && (
+        <div className="border-t border-line pt-4">
+          <p className="text-sm font-medium text-text">{t('settings.local.machineTitle')}</p>
+          <MachineOverview
+            machine={result.machine}
+            fits={result.fits}
+            summary={[
+              t('settings.local.machine', { chip: result.machine.chip, total: result.machine.totalRamGb, free: result.machine.freeRamGb }),
+              result.machine.unifiedMemory ? t('settings.local.unified') : undefined,
+              result.machine.diskFreeGb === undefined ? undefined : t('settings.local.disk', { disk: result.machine.diskFreeGb }),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          />
+
+          {!!result.fits?.length && (
+            <ul aria-label={t('settings.local.installed')} className="mt-3 space-y-2">
+              {result.fits.map((f) => (
+                <li key={f.id} className="rounded-xl border border-line p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-sm text-text">{f.id}</span>
+                    {f.cloud && <span className="text-xs text-text-muted">{t('settings.local.cloud')}</span>}
+                  </div>
+                  {!f.cloud && (
+                    <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-2">
+                      {f.sizeGb !== undefined && (
+                        <div className="flex gap-1">
+                          <dt className="text-text-muted">{t('settings.local.colSize')}</dt>
+                          <dd>{`${f.sizeGb.toFixed(1)} GB`}</dd>
+                        </div>
+                      )}
+                      {f.needGb !== undefined && (
+                        <div className="flex gap-1">
+                          <dt className="text-text-muted">{t('settings.local.colNeed')}</dt>
+                          <dd>{`${f.needGb.toFixed(1)} GB`}</dd>
+                        </div>
+                      )}
+                      <div className="flex gap-1">
+                        <dt className="text-text-muted">{t('settings.local.colFit')}</dt>
+                        <dd className={f.fit === 'no' ? 'text-danger' : f.fit === 'tight' ? 'text-warning' : undefined}>{t(fitLabelKey(f.fit))}</dd>
+                      </div>
+                      <div className="flex gap-1">
+                        <dt className="text-text-muted">{t('settings.local.colAgent')}</dt>
+                        <dd>{t(agentLabelKey(f.agent))}</dd>
+                      </div>
+                    </dl>
+                  )}
+                  {!f.cloud && <ModelFitBar fit={f} totalRamGb={result.machine!.totalRamGb} />}
+                  {f.notes.map((n, i) => (
+                    <p key={i} className="mt-1 text-xs text-text-muted">
+                      {describeMsg(n, n.message)}
+                    </p>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!!result.recommendations?.length && (
+            <div className="mt-4">
+              <p className="text-sm font-medium text-text">{t('settings.local.recommended')}</p>
+              <ul className="mt-2 space-y-2">
+                {result.recommendations.map((r) => (
+                  <li key={r.id} className="rounded-xl border border-line p-3">
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-bg-deep px-3.5 py-2.5">
+                      <code className="font-mono text-xs text-text">{r.pull}</code>
+                      <button
+                        type="button"
+                        onClick={() => copy(r.pull)}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-xs text-text-2 hover:text-text"
+                      >
+                        {copied === r.pull ? <Check size={13} className="text-gemini" /> : <Copy size={13} />}
+                        <span>{copied === r.pull ? t('common.copied') : t('common.copy')}</span>
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs text-text-2">
+                      {[
+                        r.label,
+                        t('settings.local.recSize', { size: r.sizeGb.toFixed(1), params: r.paramsB }),
+                        t(fitLabelKey(r.fit)),
+                        t(r.fitsDisk ? 'settings.local.recDisk' : 'settings.local.recNoDisk'),
+                      ].join(' · ')}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <p className="mt-3 text-xs text-text-muted">{t('settings.local.approx')}</p>
+          <p className="mt-1 text-xs text-text-muted">{t('settings.local.parallelTip')}</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function PriceRow({ model, price }: { model: ModelRef; price?: ModelPrice }) {
   const t = useT();
@@ -236,11 +631,6 @@ export function SettingsScreen() {
     );
   }
 
-  const byProvider = (p: Provider) => models.filter((m) => m.provider === p);
-  const setTable = (table: AssignmentTable) => send({ c: 'settings.update', patch: { table } });
-  const setRow = (i: number, provider: 'claude' | 'gemini', model: string) =>
-    setTable({ ...settings.table, rows: settings.table.rows.map((r, j) => (j === i ? { ...r, [provider]: model } : r)) });
-
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl space-y-4 pb-8">
@@ -391,55 +781,11 @@ export function SettingsScreen() {
           title={t('settings.routing.title')}
           hint={t('settings.routing.hint')}
         >
-          <table className="w-full text-left">
-            <thead>
-              <tr className="label-mono">
-                <th className="pb-2 pr-4 font-normal">{t('settings.routing.level')}</th>
-                <th className="pb-2 pr-4 font-normal">{t('settings.routing.taskType')}</th>
-                {/* i18n-ignore: product name */}
-                <th className="pb-2 pr-4 font-normal">Claude</th>
-                {/* i18n-ignore: product name */}
-                <th className="pb-2 font-normal">Gemini 4</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="border-t border-line">
-                <td className="py-2 pr-4 font-mono text-sm text-text">{t('settings.routing.default')}</td>
-                <td className="py-2 pr-4 text-sm text-text-2">{t('settings.routing.defaultTask')}</td>
-                <td className="py-2 pr-4">
-                  <ModelSelect
-                    label={t('settings.routing.defaultClaudeAria')}
-                    value={settings.table.defaultClaude}
-                    models={byProvider('claude')}
-                    onChange={(m) => setTable({ ...settings.table, defaultClaude: m })}
-                  />
-                </td>
-                <td className="py-2">
-                  <ModelSelect
-                    label={t('settings.routing.defaultModelAria')}
-                    value={settings.table.defaultModel}
-                    models={models}
-                    onChange={(m) => setTable({ ...settings.table, defaultModel: m })}
-                  />
-                </td>
-              </tr>
-              {settings.table.rows.map((r, i) => (
-                <tr key={r.label} className="border-t border-line">
-                  <td className="py-2 pr-4 font-mono text-sm text-text">{r.levels.join('–')}</td>
-                  <td className="py-2 pr-4 text-sm text-text-2">{routingRowLabel(r, t)}</td>
-                  <td className="py-2 pr-4">
-                    <ModelSelect label={t('settings.routing.claudeAria', { levels: r.levels.join('–') })} value={r.claude} models={byProvider('claude')} onChange={(m) => setRow(i, 'claude', m)} />
-                  </td>
-                  <td className="py-2">
-                    <ModelSelect label={t('settings.routing.geminiAria', { levels: r.levels.join('–') })} value={r.gemini} models={byProvider('gemini')} onChange={(m) => setRow(i, 'gemini', m)} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-3 text-xs text-text-muted">
-            {t('settings.routing.neonNote')}
-          </p>
+          <PriorityChains table={settings.table} models={models} />
+        </Section>
+
+        <Section title={t('settings.local.title')} hint={t('settings.local.hint')}>
+          <LocalAiSection settings={settings} models={models} />
         </Section>
 
         <Section title={t('settings.switching.title')} hint={t('settings.switching.hint')}>

@@ -1,6 +1,6 @@
 import type { Msg } from './messages';
 
-export type Provider = 'claude' | 'gemini' | 'opencode';
+export type Provider = 'claude' | 'gemini' | 'opencode' | 'local';
 
 export type Role =
   | 'planner'
@@ -98,6 +98,8 @@ export interface Task {
   /** Heuristic reasons as codes (`router.reason.*`, Fase 18); absent for LLM labels and older rows. */
   reasonMsgs?: Msg[];
   estimatedTokens?: number;
+  /** The router's priority chain walk for this task: which steps were skipped and why (Fase 19). */
+  routeSteps?: RouteStep[];
   /** Waiting for quota: starts by itself when its model's provider has quota again (ADR-0017). */
   queuedAt?: string;
   /** Local PR review draft written by a Reviewer step (Fase 7.5). */
@@ -437,20 +439,28 @@ export interface GameView {
   recent: XpEventView[];
 }
 
-/** One row of the editable assignment table (SPEC §7.2). */
-export interface AssignmentRow {
+/** One row of the editable priority table (SPEC §7.2, Fase 19): an ordered chain of model ids. */
+export interface PriorityRow {
   levels: number[];
   label: string;
-  claude: string;
-  gemini: string;
+  chain: string[];
 }
 
+/** Kept as an alias so existing imports keep working. */
+export type AssignmentRow = PriorityRow;
+
 export interface AssignmentTable {
-  /** Model for every task without a manual assignment (Gemini 4 Neon). */
+  version: 2;
+  /** Chain for every task whose level has no row. */
+  defaultChain: string[];
+  rows: PriorityRow[];
+}
+
+/** Legacy shape, read-only (Fase 19 migrates it). */
+export interface AssignmentTableV1 {
   defaultModel: string;
-  /** Claude fallback for the default row (agreed: Sonnet 5.5). */
   defaultClaude: string;
-  rows: AssignmentRow[];
+  rows: { levels: number[]; label: string; claude: string; gemini: string }[];
 }
 
 export type ThemeId = 'espresso' | 'ocean' | 'forest' | 'amethyst' | 'sunset' | 'obsidian';
@@ -500,6 +510,30 @@ export interface IntegrationSettings {
   linear?: { apiKey?: string };
 }
 
+/**
+ * Stand-in for a stored local api key in everything sent to the UI (`settings.updated`, snapshot).
+ * A patch whose `local.apiKey` is absent or equals this keeps the stored key; `''` clears it.
+ * Because of that, the mask itself cannot be used as a real key: the UI ignores it and the core reads it as "keep".
+ */
+export const LOCAL_API_KEY_MASK = '••••';
+
+/** Machine-wide settings of the local OpenAI-compatible model server (Fase 19). */
+export interface LocalSettings {
+  /** Root of the OpenAI-compatible API, e.g. http://127.0.0.1:11434/v1. Empty = no local provider. */
+  baseUrl?: string;
+  /** Optional bearer token. Stored like the integration credentials; never logged. */
+  apiKey?: string;
+  /** Last model list the user saw (cache for the settings screen). */
+  models?: { id: string; label: string }[];
+  modelsAt?: number;
+}
+
+/** One step of a priority chain as the router saw it; `skipped` says why it was passed over. */
+export interface RouteStep {
+  model: string;
+  skipped?: Msg;
+}
+
 /** Router and quota settings, editable in Ajustes. */
 export interface HubSettings {
   table: AssignmentTable;
@@ -540,6 +574,10 @@ export interface HubSettings {
   integrations?: IntegrationSettings;
   /** System-wide quick capture shortcut (Plan 4, Fase 14.1). Undefined = 'CommandOrControl+Alt+N', '' = disabled. */
   quickCaptureShortcut?: string;
+  /** Local model server (Fase 19). Global, per machine. */
+  local?: LocalSettings;
+  /** Model for the app's own work (classifier, flow generation, city organizing); cloud fallback when it fails. */
+  internalModel?: string;
 }
 
 /** Diagnostic check status for Nexo Doctor (Plan 4, Fase 14.3). */
@@ -551,11 +589,21 @@ export type DoctorFixAction = 'install-statusline' | 'clean-orphans' | 'refresh-
  * Stable codes of the Doctor checks (Fase 18 §4.2). CLI checks use `cli.<toolId>` (e.g. `cli.claude-code`);
  * the desktop titles them with `name` (a proper name), the rest with `doctor.<code>.title`.
  */
-export type DoctorCheckCode = 'git' | 'claudeQuotaMonitor' | 'folderPermissions' | 'sqlite' | 'repoWorktrees' | `cli.${string}`;
+export type DoctorCheckCode =
+  | 'git'
+  | 'claudeQuotaMonitor'
+  | 'folderPermissions'
+  | 'sqlite'
+  | 'repoWorktrees'
+  | 'local.server'
+  | 'local.opencode'
+  | 'local.context'
+  | 'routing.staleModels'
+  | `cli.${string}`;
 
 export interface DoctorCheck {
   id: string;
-  category: 'cli' | 'quota' | 'storage' | 'git';
+  category: 'cli' | 'quota' | 'storage' | 'git' | 'ai';
   /** Stable check code (Fase 18): the desktop picks the title by it. */
   code: DoctorCheckCode;
   /** Proper name for checks titled by data (CLI tools: "Claude Code", "GitHub CLI"). */
@@ -841,6 +889,8 @@ export interface DailyUsagePoint {
   claude: number;
   gemini: number;
   opencode: number;
+  /** Local models: no quota, but their tokens still count as activity. */
+  local: number;
   equivUsd: number;
 }
 
@@ -984,4 +1034,52 @@ export interface PrPanelError {
   message: string;
   /** `pr.noGh`, `pr.noAuth`, `pr.noRemote`, `pr.ghFailed`, … or `error.raw` with gh's output (Fase 18). */
   msg?: Msg;
+}
+
+/** This computer, as far as local AI is concerned. */
+export type MachineFormFactor = 'laptop' | 'desktop' | 'mini' | 'tower' | 'unknown';
+export interface MachineInfo {
+  totalRamGb: number;
+  /** Memory the OS can hand out now, reclaimable cache included (not just `os.freemem()`). */
+  freeRamGb: number;
+  chip: string;
+  unifiedMemory: boolean;
+  diskFreeGb?: number;
+  diskTotalGb?: number;
+  /** Hardware maker, e.g. "Apple" or "Lenovo". Omitted when it cannot be read. */
+  vendor?: string;
+  /** Marketing model name, e.g. "MacBook Air". Omitted when it cannot be read. */
+  model?: string;
+  formFactor: MachineFormFactor;
+}
+export interface LocalModelDetails {
+  id: string;
+  sizeGb?: number;
+  paramsB?: number;
+  loadedContext?: number;
+  /**
+   * Context the server will use when it loads this model: the model's `num_ctx`, or else the context seen on
+   * a model loaded by this server, capped at `maxContext`. Only used while the model is not loaded.
+   */
+  configuredContext?: number;
+  /** The model's trained maximum context (`<arch>.context_length` in `/api/show`). */
+  maxContext?: number;
+  tools?: boolean;
+  cloud: boolean;
+}
+export type FitVerdict = 'good' | 'tight' | 'no' | 'unknown';
+export interface LocalModelFit extends LocalModelDetails {
+  fit: FitVerdict;
+  needGb?: number;
+  agent: 'yes' | 'internalOnly' | 'unknown';
+  notes: Msg[];
+}
+export interface LocalRecommendation {
+  id: string;
+  label: string;
+  pull: string;
+  sizeGb: number;
+  paramsB: number;
+  fit: FitVerdict;
+  fitsDisk: boolean;
 }

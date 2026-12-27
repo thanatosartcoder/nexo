@@ -10,8 +10,8 @@ Medido sobre `apps/desktop` y `@hub/core` (commit `bb13a24`):
 
 | Métrica | Presupuesto máximo | Baseline actual |
 |---|---|---|
-| Bundle principal `dist/assets/index-*.js` | `<= 450 kB` (`<= 140 kB` gzip) | `355.92 kB` (`108.98 kB` gzip) |
-| CSS inicial `dist/assets/index-*.css` | `<= 90 kB` | `76.82 kB` |
+| Bundle principal `dist/assets/index-*.js` | `<= 450 kB` (`<= 140 kB` gzip) | `153.52 kB` |
+| CSS inicial `dist/assets/index-*.css` | `<= 90 kB` | `89.22 kB` |
 | Chunks pesados (`vendor-xterm`, `vendor-flow`, pantallas secundarias) | **Diferidos** (no en el arranque del Mapa) | Lazy via `React.lazy` + `vite.config.ts` |
 | `computeCity` en repo mediano (~260 archivos) | `<= 50 ms` | `~12 ms` |
 | `computeSubCity` (drill-down) | `<= 20 ms` | `~3.5 ms` |

@@ -4,8 +4,8 @@ import { color } from '@hub/ui';
 import { fmt, describeMsg, intlLocale, useT, type MessageKey } from '../i18n';
 import { useHub } from '../state/store';
 import { ProviderBadge, cx } from './primitives';
+import { providerLabel, quotaCards } from './providerMeta';
 
-const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode' };
 const WINDOW_LABEL = { '5h': 'quotas.window.5h', '7d': 'quotas.window.7d' } as const satisfies Record<string, MessageKey>;
 const EFFORTS = [
   { value: 'low', label: 'quotas.effortLow' },
@@ -83,6 +83,21 @@ function WindowBar({ q, now }: { q?: QuotaWindow; now: number }) {
   );
 }
 
+/** Local models have no quota: no bars, only that they are unlimited and where the server lives. */
+const LocalCard = memo(function LocalCard({ baseUrl }: { baseUrl: string }) {
+  const t = useT();
+  return (
+    <section className="rounded-2xl border border-line bg-surface/60 p-4" aria-label={t('quotas.providerAria', { name: providerLabel('local', t) })}>
+      <header className="flex items-center gap-2.5">
+        <ProviderBadge provider="local" size={24} />
+        <h3 className="text-[15px] font-medium text-text">{providerLabel('local', t)}</h3>
+        <span className="ml-auto font-mono text-[11px] text-text-muted">{t('quotas.localUnlimited')}</span>
+      </header>
+      <p className="mt-3 break-all font-mono text-[12px] text-text-2">{baseUrl}</p>
+    </section>
+  );
+});
+
 const ProviderCard = memo(function ProviderCard({ provider, now }: { provider: Provider; now: number }) {
   const t = useT();
   const quotas = useHub((s) => s.quotas);
@@ -105,10 +120,10 @@ const ProviderCard = memo(function ProviderCard({ provider, now }: { provider: P
   }, [runs, provider, now]);
 
   return (
-    <section className="rounded-2xl border border-line bg-surface/60 p-4" aria-label={t('quotas.providerAria', { name: NAMES[provider] })}>
+    <section className="rounded-2xl border border-line bg-surface/60 p-4" aria-label={t('quotas.providerAria', { name: providerLabel(provider, t) })}>
       <header className="flex items-center gap-2.5">
         <ProviderBadge provider={provider} size={24} />
-        <h3 className="text-[15px] font-medium text-text">{NAMES[provider]}</h3>
+        <h3 className="text-[15px] font-medium text-text">{providerLabel(provider, t)}</h3>
         <span className="ml-auto font-mono text-[11px] text-text-muted">
           {t('quotas.usage24h', {
             tokens: tokens >= 1000 ? `${fmt.number(Math.round(tokens / 100) / 10)}k` : fmt.number(tokens),
@@ -148,10 +163,13 @@ export function QuotasPanel({ className }: { className?: string }) {
   const settings = useHub((s) => s.settings);
   const send = useHub((s) => s.send);
   const mode = useHub((s) => s.mode);
+  const local = settings?.local;
+  const cards = useMemo(() => quotaCards(local), [local]);
   return (
     <div className={cx('space-y-3', className)}>
-      <ProviderCard provider="gemini" now={now} />
-      <ProviderCard provider="claude" now={now} />
+      {cards.map((p) =>
+        p === 'local' ? <LocalCard key={p} baseUrl={local?.baseUrl?.trim() ?? ''} /> : <ProviderCard key={p} provider={p} now={now} />,
+      )}
       {settings && (
         <div className="flex items-center justify-between gap-3 px-1">
           <span className="label-mono">{t('quotas.effort')}</span>

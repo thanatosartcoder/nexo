@@ -1,5 +1,8 @@
 import type { Msg } from './messages';
 import type {
+  LocalModelFit,
+  LocalRecommendation,
+  MachineInfo,
   FlowIssueView,
   WorktreeView,
   SimilarWork,
@@ -20,7 +23,9 @@ import type {
   CityRoad,
   FlowEntry,
   TaskDiff,
+  AssignmentTable,
   HubSettings,
+  RouteStep,
   ImportedTicket,
   LanguageSlice,
   MemoryEntry,
@@ -47,6 +52,16 @@ import type {
 } from './types';
 
 /** Events from core to UI (SPEC §14, plus snapshot/task.updated/workflow.updated for state sync). */
+/** One row of the priority table as the router would walk it now (`key` is 'default' or the row's levels). */
+export interface RoutePreview {
+  key: string;
+  steps: RouteStep[];
+  chosen?: string;
+}
+
+/** `table: null` asks the core to restore the built-in table (the desktop does not import the router). */
+export type SettingsPatch = Omit<Partial<HubSettings>, 'table'> & { table?: AssignmentTable | null };
+
 export type HubEvent =
   | { t: 'snapshot'; snapshot: Snapshot }
   | { t: 'task.created'; task: Task }
@@ -66,6 +81,19 @@ export type HubEvent =
   | { t: 'memory.docs'; candidates: DocCandidate[] }
   | { t: 'task.similar'; taskId: string; matches: SimilarWork[] }
   | { t: 'report.ready'; report: WeeklyReport }
+  | {
+      t: 'local.testResult';
+      ok: boolean;
+      ids: string[];
+      fits?: LocalModelFit[];
+      machine?: MachineInfo;
+      recommendations?: LocalRecommendation[];
+      ms?: number;
+      jsonSchema?: boolean;
+      msg?: Msg;
+    }
+  /** What each row of the priority table would pick now; pushed after settings, catalog and quota changes. */
+  | { t: 'routing.preview'; preview: RoutePreview[] }
   | { t: 'settings.updated'; settings: HubSettings; prices: ModelPrice[]; models?: ModelRef[] }
   | {
       t: 'switch.proposed';
@@ -177,7 +205,12 @@ export type HubCommand =
   | { c: 'run.queue'; taskId: string; queued: boolean }
   /** Kanban moves, title/description/baseBranch edits and manual model choice; model null = back to the router. */
   | { c: 'task.update'; taskId: string; status?: Task['status']; model?: string | null; title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null }
-  | { c: 'settings.update'; patch: Partial<HubSettings> }
+  /** `table: null` restores the built-in priority table. */
+  | { c: 'settings.update'; patch: SettingsPatch }
+  /** Probe a local OpenAI-compatible server without saving anything; answers with `local.testResult`. */
+  | { c: 'local.test'; baseUrl: string; apiKey?: string }
+  /** Re-read the model lists of every installed provider (pushed back as `settings.updated`). */
+  | { c: 'models.refresh' }
   | { c: 'price.update'; price: ModelPrice }
   | { c: 'run.cancel'; runId: string }
   | { c: 'run.backlog'; runId: string }

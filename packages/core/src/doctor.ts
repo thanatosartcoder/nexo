@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { GlobalDb, HubDb } from '@hub/db';
 import { msg, type CliToolStatus, type DoctorCheck, type DoctorReport, type WorktreeView } from '@hub/shared';
+import { AGENT_MIN_CONTEXT } from '@hub/router';
 import { isGitRepo } from './git';
 
 const run = promisify(execFile);
@@ -134,7 +135,7 @@ export function installClaudeStatusLine(homeDir = homedir()): { scriptPath: stri
 }
 
 /** Codes of the fixed Doctor checks; CLI checks use `cli.<toolId>` (Fase 18 §4.2). */
-export const DOCTOR_CHECK_CODES = ['git', 'claudeQuotaMonitor', 'folderPermissions', 'sqlite', 'repoWorktrees'] as const;
+export const DOCTOR_CHECK_CODES = ['git', 'claudeQuotaMonitor', 'folderPermissions', 'sqlite', 'repoWorktrees', 'local.server', 'local.opencode', 'local.context', 'routing.staleModels'] as const;
 
 export interface DoctorOptions {
   repoPath: string;
@@ -146,6 +147,12 @@ export interface DoctorOptions {
   homeDir?: string;
   hubHome?: string;
   probe?: ProbeFn;
+  /** Local model server state (Fase 19). Without `configured`, no `local.*` check is shown. */
+  local?: { configured: boolean; ok: boolean; models: number; url: string; loadedContext?: number };
+  /** OpenCode is on the PATH (it runs agent tasks on local models). */
+  opencodeInstalled?: boolean;
+  /** Priority table steps whose model is no longer in the catalog; `row` is `default` or the row key. */
+  staleSteps?: { row: string; model: string }[];
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -204,6 +211,49 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
         detail: `${t.version ? `v${t.version} · ` : ''}${t.note ?? 'Listo'}`,
       });
     }
+  }
+
+  // 1b. Local AI and the priority table (Fase 19). Category `ai` is titled by the desktop.
+  const local = opts.local;
+  if (local?.configured) {
+    const ai = { category: 'ai' as const };
+    checks.push({
+      ...ai,
+      id: 'local:server',
+      code: 'local.server',
+      status: local.ok ? 'ok' : 'warn',
+      detailMsg: local.ok ? msg('doctor.local.serverOk', { models: local.models, url: local.url }) : msg('doctor.local.serverDown', { url: local.url }),
+    });
+    const hasOpencode = opts.opencodeInstalled ?? false;
+    checks.push({
+      ...ai,
+      id: 'local:opencode',
+      code: 'local.opencode',
+      status: hasOpencode ? 'ok' : 'warn',
+      detailMsg: hasOpencode ? msg('doctor.local.opencodeOk') : msg('doctor.local.needsOpencode'),
+    });
+    if (local.loadedContext !== undefined) {
+      const small = local.loadedContext < AGENT_MIN_CONTEXT;
+      checks.push({
+        ...ai,
+        id: 'local:context',
+        code: 'local.context',
+        status: small ? 'warn' : 'ok',
+        detailMsg: small ? msg('local.smallContext', { context: local.loadedContext }) : msg('doctor.local.contextOk', { context: local.loadedContext }),
+      });
+    }
+  }
+  if (opts.staleSteps) {
+    const stale = opts.staleSteps;
+    checks.push({
+      id: 'routing:stale',
+      category: 'ai',
+      code: 'routing.staleModels',
+      status: stale.length ? 'warn' : 'ok',
+      detailMsg: stale.length
+        ? msg('doctor.routing.stale', { count: stale.length, models: [...new Set(stale.map((s) => s.model))].join(', ') })
+        : msg('doctor.routing.ok'),
+    });
   }
 
   const [gitProbe, jqProbe, gitRepo] = await Promise.all([

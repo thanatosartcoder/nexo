@@ -41,7 +41,8 @@ export async function probeCliTools(
   modelCountByProvider: ReadonlyMap<string, number>,
   ghBin = 'gh',
 ): Promise<CliToolStatus[]> {
-  const adapterChecks = adapters.map(async (a): Promise<CliToolStatus> => {
+  // The local adapter is not a CLI: Doctor shows it under its own `local.*` checks.
+  const adapterChecks = adapters.filter((a) => a.id !== 'local').map(async (a): Promise<CliToolStatus> => {
     const meta = ADAPTER_META[a.id] ?? { label: a.id, bin: a.id };
     const isInst = installed.has(a) || (await a.isInstalled().catch(() => false));
     if (!isInst) {

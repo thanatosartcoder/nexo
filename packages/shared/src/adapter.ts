@@ -2,7 +2,7 @@ import type { Msg } from './messages';
 import type { Provider } from './types';
 
 /** 'antigravity' replaces 'gemini-cli' for individual Google plans (antigravity/NOTES.md). */
-export type AdapterId = 'claude-code' | 'antigravity' | 'gemini-cli' | 'opencode';
+export type AdapterId = 'claude-code' | 'antigravity' | 'gemini-cli' | 'opencode' | 'local';
 export type Effort = 'low' | 'medium' | 'high';
 
 export interface ModelInfo {
@@ -66,7 +66,7 @@ export type AdapterEvent =
       overage?: boolean;
     }
   | { type: 'done'; ok: boolean; summary?: string }
-  | { type: 'error'; message: string; retryable: boolean; quotaExhausted?: boolean };
+  | { type: 'error'; message: string; retryable: boolean; quotaExhausted?: boolean; /** The local server stopped answering: the run can switch to the next model. */ unreachable?: boolean };
 
 export type UsageEvent = Extract<AdapterEvent, { type: 'usage' }>;
 
@@ -84,6 +84,8 @@ export interface ProviderAdapter {
   isInstalled(): Promise<boolean>;
   isAuthenticated(): Promise<boolean>;
   listModels(): Promise<ModelInfo[]>;
+  /** Optional: forget a cached model list so the next listModels() is fresh (`models.refresh`). */
+  clearModelCache?(): void;
   run(input: RunInput): AsyncIterable<AdapterEvent>;
   cancel(runId: string): Promise<void>;
   /** Optional: structured answer from a cheap model, no tools. */

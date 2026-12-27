@@ -56,6 +56,7 @@ import type {
   CodeGraphStats,
   CodeIndexStatus,
   BuildingPlan,
+  RoutePreview,
 } from '@hub/shared';
 
 /** Max output chunks kept per run in memory (the core keeps the full log). */
@@ -151,6 +152,10 @@ interface HubState {
   settings?: HubSettings;
   prices: ModelPrice[];
   forecasts: QuotaForecast[];
+  /** What each priority-table row would pick now (`routing.preview`); replaced wholesale, never rebuilt in a selector. */
+  routePreview: RoutePreview[];
+  /** Last `local.test` answer (Settings > Local AI); replaced wholesale, never mutated. */
+  localTest?: Extract<HubEvent, { t: 'local.testResult' }>;
   /** Fase 3: flow library, flow executions and the editor draft. */
   flows: FlowEntry[];
   workflows: WorkflowView[];
@@ -343,6 +348,7 @@ export const useHub = create<HubState>((set, get) => ({
   quotas: [],
   prices: [],
   forecasts: [],
+  routePreview: [],
   flows: [],
   workflows: [],
   pendingPermissions: [],
@@ -992,6 +998,12 @@ export const useHub = create<HubState>((set, get) => ({
           ...(e.models ? { models: e.models } : {}),
           ...(isThemeId(e.settings.theme) ? { theme: e.settings.theme } : {}),
         });
+        break;
+      case 'local.testResult':
+        set({ localTest: e });
+        break;
+      case 'routing.preview':
+        set({ routePreview: e.preview });
         break;
       case 'forecast.updated':
         set({ forecasts: e.forecasts });

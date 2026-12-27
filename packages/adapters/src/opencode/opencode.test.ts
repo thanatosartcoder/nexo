@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { AdapterEvent } from '@hub/shared';
-import { OPENCODE_PERMISSIONS, OpenCodeAdapter, decideOpencode, opencodeLabel, parseOpencodeModels } from './adapter';
+import { LOCAL_PROVIDER_ID, OPENCODE_PERMISSIONS, opencodeConfig, OpenCodeAdapter, decideOpencode, opencodeLabel, parseOpencodeModels } from './adapter';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const FAKE = join(root, 'bin', 'fake-acp.mjs');
@@ -24,6 +24,24 @@ describe('OpenCode models', () => {
       ['minimax-coding-plan/MiniMax-M3.1-Flash', 'MiniMax M3.1 Flash · MiniMax', 'opencode'],
     ]);
     expect(opencodeLabel('acme/x')).toBe('X · acme');
+  });
+});
+
+describe('opencodeConfig', () => {
+  it('keeps the ask-everything policy and injects the local provider', () => {
+    expect(opencodeConfig()).toBe(OPENCODE_PERMISSIONS);
+    expect(JSON.parse(opencodeConfig())).toEqual({ permission: { '*': 'ask' } });
+    const c = JSON.parse(opencodeConfig({ baseUrl: 'http://localhost:11434/v1', models: ['qwen2.5-coder:14b'] }));
+    expect(c.permission).toEqual({ '*': 'ask' });
+    expect(c.provider[LOCAL_PROVIDER_ID]).toEqual({
+      npm: '@ai-sdk/openai-compatible',
+      name: 'Local',
+      options: { baseURL: 'http://localhost:11434/v1' },
+      models: { 'qwen2.5-coder:14b': { name: 'qwen2.5-coder:14b', tool_call: true } },
+    });
+  });
+  it('passes the api key only when set', () => {
+    expect(JSON.parse(opencodeConfig({ baseUrl: 'u', apiKey: 'k', models: [] })).provider[LOCAL_PROVIDER_ID].options).toEqual({ baseURL: 'u', apiKey: 'k' });
   });
 });
 

@@ -212,6 +212,8 @@ export const MIGRATIONS: string[] = [
   `ALTER TABLE run_metrics ADD COLUMN graph_paths TEXT;`,
   // 17 · Fase 18: flow notes as a coded message (JSON Msg); `note` keeps the English text for older readers.
   `ALTER TABLE workflow_runs ADD COLUMN note_msg TEXT;`,
+  // 18 · Fase 19: why the router chose a model (JSON RouteStep[]).
+  `ALTER TABLE tasks ADD COLUMN route_steps TEXT;`,
 ];
 
 /** Created separately: vec0 needs the sqlite-vec extension loaded. */

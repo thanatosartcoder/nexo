@@ -1,17 +1,21 @@
-import { msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type UsageEvent } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RoutePreview, type RouteStep, type SettingsPatch, type UsageEvent } from '@hub/shared';
 import {
   CLASSIFY_SCHEMA,
   DEFAULT_CRITICAL_MODULES,
   DEFAULT_TABLE,
-  candidatesFor,
+  chainFor,
   classifyHeuristic,
   classifyPrompt,
   forecast,
+  normalizeTable,
   parseClassification,
+  pick,
   project,
-  select,
-  type CandidateState,
+  providerOf,
+  rowKey,
+  validateTable,
   type Classification,
+  type StepState,
 } from '@hub/router';
 import { DEFAULT_ALLOWED_COMMANDS } from '@hub/adapters';
 import type { CoreRepo } from './repo';
@@ -33,13 +37,23 @@ const CLASSIFIERS = ['claude-haiku-5-5', 'gemini-4-hydrogen'];
 export interface RoutingDeps {
   repo: CoreRepo;
   catalog: () => Map<string, ModelRef>;
+  /** Installed adapter of a provider (undefined when it is missing or not installed). */
   adapterFor: (provider: Provider) => ProviderAdapter | undefined;
+  /** Whether an adapter for the provider is configured at all, installed or not. */
+  hasAdapter?: (provider: Provider) => boolean;
   repoPath: string;
   now?: () => number;
+  /** Whether the local model server answers (wired in Fase 19 task 5); undefined counts as offline. */
+  localOnline?: () => boolean;
+  /** One-time notices (e.g. the internal local model did not answer). */
+  notify?: (m: Msg) => void;
 }
 
 /** Fase 2: classification, quota-aware model choice and quota forecasts (SPEC §7–§8). */
 export class Routing {
+  /** The `local.internalFallback` notice was shown and no local answer has come back since. */
+  private internalNoticed = false;
+
   constructor(private readonly d: RoutingDeps) {}
 
   private now(): number {
@@ -57,6 +71,12 @@ export class Routing {
         base = DEFAULT_SETTINGS;
       }
     }
+    base = { ...base, table: normalizeTable(base.table) };
+    // An empty internal model means "use the cloud order"; it is never kept as a value.
+    if (base.internalModel === '') {
+      const { internalModel: _unset, ...rest } = base;
+      base = rest;
+    }
     // Repo-specific testCommand overrides any global value (ADR-0022).
     if (localTestCmd !== undefined) {
       return { ...base, testCommand: localTestCmd || undefined };
@@ -64,16 +84,38 @@ export class Routing {
     return base;
   }
 
-  updateSettings(patch: Partial<HubSettings>): HubSettings {
-    const { testCommand, ...globalPatch } = patch;
+  updateSettings(patch: SettingsPatch): HubSettings {
+    const { testCommand, table: sentTable, ...rest } = patch;
+    // `table: null` restores the built-in table.
+    const globalPatch: Partial<HubSettings> = { ...rest, ...(sentTable === null ? { table: DEFAULT_TABLE } : sentTable ? { table: sentTable } : {}) };
+    // Validate before touching anything, so a bad table saves nothing.
+    if (globalPatch.table) {
+      // normalizeTable repairs bad chains silently, so the patch is validated as sent and stored normalized.
+      const sent = globalPatch.table;
+      const bad = sent.version === 2 && Array.isArray(sent.rows) && Array.isArray(sent.defaultChain) ? validateTable(sent) : undefined;
+      if (bad) throw new HubError(bad);
+      globalPatch.table = normalizeTable(sent);
+    }
     if ('testCommand' in patch) {
       this.d.repo.setSetting('test_command', testCommand ?? '');
     }
     const current = this.settings();
     const { testCommand: _ignored, ...globalCurrent } = current;
-    const nextGlobal = { ...globalCurrent, ...globalPatch };
+    // The UI only ever sees a mask for the key, so a patch without it (or with the mask) keeps the stored one.
+    if (globalPatch.local && (globalPatch.local.apiKey === undefined || globalPatch.local.apiKey === LOCAL_API_KEY_MASK)) {
+      const { apiKey: _drop, ...noKey } = globalPatch.local;
+      const stored = globalCurrent.local?.apiKey;
+      globalPatch.local = stored ? { ...noKey, apiKey: stored } : noKey;
+    } else if (globalPatch.local?.apiKey === '') {
+      // An empty key clears the stored one.
+      const { apiKey: _clear, ...noKey } = globalPatch.local;
+      globalPatch.local = noKey;
+    }
+    const nextGlobal: Partial<HubSettings> = { ...globalCurrent, ...globalPatch };
+    // `internalModel: ''` unsets it (JSON drops `undefined`, so the UI cannot send that).
+    if (globalPatch.internalModel === '') delete nextGlobal.internalModel;
     this.d.repo.setSetting('router', JSON.stringify(nextGlobal));
-    if (patch.table?.defaultModel) this.d.repo.setSetting('default_model', patch.table.defaultModel);
+    if (globalPatch.table?.defaultChain[0]) this.d.repo.setSetting('default_model', globalPatch.table.defaultChain[0]);
     return this.settings();
   }
 
@@ -104,6 +146,9 @@ export class Routing {
   /**
    * One-shot structured answer from the cheapest model with quota (Haiku, then
    * Hydrogen). `parse` returns undefined to try the next model.
+   * When `internalModel` is set it goes first for every caller (classifier, flow generation,
+   * city organizing). If that model is local and does not answer, the next one is used and a
+   * single `local.internalFallback` notice is raised until a local model answers again.
    */
   async structured<T>(
     prompt: string,
@@ -111,17 +156,34 @@ export class Routing {
     parse: (output: unknown) => T | undefined,
     models: string[] = CLASSIFIERS,
   ): Promise<{ value: T; usage?: UsageEvent; model: ModelRef } | undefined> {
-    for (const id of models) {
+    const internal = this.settings().internalModel;
+    const order = internal ? [internal, ...models.filter((m) => m !== internal)] : models;
+    let internalFailed = false;
+    for (const id of order) {
+      const isInternal = id === internal;
       const model = this.d.catalog().get(id);
       const adapter = model && this.d.adapterFor(model.provider);
-      if (!model || !adapter?.structured || !this.hasQuota(model.provider)) continue;
+      const usable =
+        !!model && !!adapter?.structured && this.hasQuota(model.provider) && (model.provider !== 'local' || !!this.d.localOnline?.());
+      if (!usable) {
+        if (isInternal) internalFailed = true;
+        continue;
+      }
       try {
-        const { output, usage } = await adapter.structured({ prompt, model: id, schema, cwd: this.d.repoPath });
+        const { output, usage } = await adapter!.structured!({ prompt, model: id, schema, cwd: this.d.repoPath });
         const value = parse(output);
-        if (value !== undefined) return { value, usage, model };
+        if (value !== undefined) {
+          if (isInternal && model!.provider === 'local') this.internalNoticed = false;
+          else if (internalFailed && internal && !this.internalNoticed && (this.d.catalog().get(internal)?.provider ?? (internal.startsWith('local/') ? 'local' : undefined)) === 'local') {
+            this.internalNoticed = true;
+            this.d.notify?.(msg('local.internalFallback', { model: model!.label }));
+          }
+          return { value, usage, model: model! };
+        }
       } catch {
         // Try the next model.
       }
+      if (isInternal) internalFailed = true;
     }
     return undefined;
   }
@@ -177,36 +239,47 @@ export class Routing {
     return projections.find((p) => !p.taskFits) ?? projections.sort((a, b) => (b.minutesBeforeReset ?? 0) - (a.minutesBeforeReset ?? 0))[0];
   }
 
-  private price(model: string, tokens: number): number | undefined {
-    const p = this.d.repo.prices().find((x) => x.model === model);
-    // Rough split for an agent run: 80 % input, 20 % output.
-    return p ? (tokens * 0.8 * p.inputPerMtok + tokens * 0.2 * p.outputPerMtok) / 1e6 : undefined;
+  /** Fase 19: strict priority over the level's chain (or the default chain). `after` keeps only the steps past that id. */
+  route(
+    level: number | undefined,
+    opts: { estimatedTokens?: number; manual?: string; exclude?: Provider[]; after?: string } = {},
+  ): { chosen?: ModelRef; steps: RouteStep[] } {
+    const s = this.settings();
+    let chain = chainFor(s.table, level);
+    if (opts.after) {
+      const i = chain.indexOf(opts.after);
+      chain = i >= 0 ? chain.slice(i + 1) : chain;
+    }
+    const states = new Map<string, StepState>();
+    for (const id of new Set([...chain, ...(opts.manual ? [opts.manual] : [])])) states.set(id, this.stepState(id, opts.estimatedTokens));
+    return pick({ chain, manual: opts.manual, states, exclude: opts.exclude, switchAtPct: s.switchAtPct });
   }
 
-  /** SPEC §7.3: best installed candidate for a level, or undefined if none has quota. */
-  route(level: number, opts: { estimatedTokens?: number; manual?: string; exclude?: Provider[] } = {}): ModelRef | undefined {
+  private stepState(id: string, estimatedTokens?: number): StepState {
+    const model = this.d.catalog().get(id);
+    if (!model) {
+      // Only installed adapters fill the catalog, so a missing CLI shows up here: infer the provider from the id.
+      const p = providerOf(id);
+      return p && !this.d.adapterFor(p) && this.d.hasAdapter?.(p) ? { notInstalled: true } : {};
+    }
+    if (!this.d.adapterFor(model.provider)) return { model, notInstalled: true };
+    if (model.provider === 'local') return { model, offline: !this.d.localOnline?.() };
+    return {
+      model,
+      used5h: this.window(model.provider, '5h')?.usedPct,
+      used7d: this.window(model.provider, '7d')?.usedPct,
+      projection: this.projectionFor(model.provider, estimatedTokens),
+    };
+  }
+
+  /** What each row of the table would pick right now (`key` = 'default' or the row's levels). */
+  routePreview(): RoutePreview[] {
     const s = this.settings();
-    const catalog = this.d.catalog();
-    const ids = candidatesFor(s.table, level).filter((id) => catalog.has(id));
-    if (opts.manual && catalog.has(opts.manual) && !ids.includes(opts.manual)) ids.push(opts.manual);
-    const candidates: CandidateState[] = ids.map((id) => {
-      const model = catalog.get(id)!;
-      return {
-        model,
-        used5h: this.window(model.provider, '5h')?.usedPct,
-        used7d: this.window(model.provider, '7d')?.usedPct,
-        projection: this.projectionFor(model.provider, opts.estimatedTokens),
-        costUsd: opts.estimatedTokens ? this.price(id, opts.estimatedTokens) : undefined,
-      };
-    });
-    return select({
-      level,
-      candidates,
-      defaultModel: s.table.defaultModel,
-      manual: opts.manual,
-      exclude: opts.exclude,
-      switchAtPct: s.switchAtPct,
-    }).chosen;
+    const one = (key: string, chain: string[]) => {
+      const r = pick({ chain, states: new Map(chain.map((id) => [id, this.stepState(id)])), switchAtPct: s.switchAtPct });
+      return { key, steps: r.steps, chosen: r.chosen?.model };
+    };
+    return [one('default', s.table.defaultChain), ...s.table.rows.map((r) => one(rowKey(r.levels), r.chain))];
   }
 
   /** Popover messages for every provider with quota data (SPEC §8.4). */

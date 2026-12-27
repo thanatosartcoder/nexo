@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Lightbulb, RefreshCw } from 'lucide-react';
-import type { DailyUsagePoint, Provider, ReportTip, RoleStat } from '@hub/shared';
-import { color } from '@hub/ui';
+import type { DailyUsagePoint, ReportTip, RoleStat } from '@hub/shared';
+import { color, providerColor } from '@hub/ui';
 import { useHub } from '../state/store';
 import { fmt, t as tNow, useT, type MessageKey } from '../i18n';
 import { Glass, Pill, ProviderBadge, cx } from './primitives';
+import { providerLabel } from './providerMeta';
 
-const NAMES: Record<Provider, string> = { claude: 'Claude', gemini: 'Gemini', opencode: 'OpenCode' };
 const ROLE: Record<string, MessageKey> = {
   planner: 'roles.planner',
   investigator: 'roles.investigator',
@@ -61,9 +61,10 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
 function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
   const t = useT();
   const [hovered, setHovered] = useState<number>();
-  const totals = useMemo(() => daily.map((d) => d.claude + d.gemini + d.opencode), [daily]);
+  const totals = useMemo(() => daily.map((d) => d.claude + d.gemini + d.opencode + d.local), [daily]);
   const max = Math.max(1, ...totals);
   const hasAny = totals.some((n) => n > 0);
+  const hasLocal = daily.some((d) => d.local > 0);
   const active = hovered !== undefined ? daily[hovered] : undefined;
 
   const W = 620;
@@ -82,7 +83,7 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
         <div className="flex items-center gap-3 font-mono text-[11px] text-text-muted">
           {active ? (
             <span className="text-text">
-              {t('weekly.dailyActive', { date: active.date, tokens: fmtK(active.claude + active.gemini + active.opencode), usd: usd(active.equivUsd) })}
+              {t('weekly.dailyActive', { date: active.date, tokens: fmtK(active.claude + active.gemini + active.opencode + active.local), usd: usd(active.equivUsd) })}
             </span>
           ) : (
             <>
@@ -95,6 +96,11 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
               <span className="inline-flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full" style={{ background: color.blueprint }} /> OpenCode
               </span>
+              {hasLocal && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full" style={{ background: providerColor.local }} /> {providerLabel('local', t)}
+                </span>
+              )}
             </>
           )}
         </div>
@@ -122,6 +128,7 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
             const hG = (d.gemini / max) * plotH;
             const hC = (d.claude / max) * plotH;
             const hO = (d.opencode / max) * plotH;
+            const hL = (d.local / max) * plotH;
             let y = padTop + plotH;
             const showLabel = daily.length <= 7 || i === 0 || i === daily.length - 1 || i % 5 === 0;
             const label = d.date.slice(5);
@@ -167,6 +174,17 @@ function DailyUsageChart({ daily }: { daily: DailyUsagePoint[] }) {
                         height={Math.max(1.5, hO)}
                         rx={2}
                         fill={color.blueprint}
+                        opacity={hovered === undefined || hovered === i ? 0.95 : 0.45}
+                      />
+                    )}
+                    {hL > 0 && (
+                      <rect
+                        x={x}
+                        y={(y -= hL)}
+                        width={barW}
+                        height={Math.max(1.5, hL)}
+                        rx={2}
+                        fill={providerColor.local}
                         opacity={hovered === undefined || hovered === i ? 0.95 : 0.45}
                       />
                     )}
@@ -307,7 +325,7 @@ export function WeeklyReport() {
         {report.providers.map((p) => (
           <div key={p.provider} className="flex items-center gap-3 text-[13px]">
             <ProviderBadge provider={p.provider} size={22} />
-            <span className="w-24 text-text">{NAMES[p.provider]}</span>
+            <span className="w-24 text-text">{providerLabel(p.provider)}</span>
             <span className="flex-1 font-mono text-text-2">
               {t('weekly.providerRow', { tokens: fmtK(p.tokens), runs: p.runs, usd: usd(p.equivUsd) })}
             </span>

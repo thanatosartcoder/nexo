@@ -46,7 +46,7 @@ export function Glass({ className, children }: { className?: string; children: R
   return <div className={cx('glass rounded-[var(--radius-card)]', className)}>{children}</div>;
 }
 
-/** Recognizable vector glyph per AI provider (Claude starburst, Gemini 4-point star, OpenCode nested square). */
+/** Recognizable vector glyph per AI provider (Claude starburst, Gemini 4-point star, OpenCode nested square, Local chip). */
 export function ProviderIcon({
   provider,
   size = 16,
@@ -89,6 +89,25 @@ export function ProviderIcon({
           d="M12 2C12.55 7.55 16.45 11.45 22 12C16.45 12.55 12.55 16.45 12 22C11.45 16.45 7.55 12.55 2 12C7.55 11.45 11.45 7.55 12 2Z"
           fill={fill}
         />
+      </svg>
+    );
+  }
+  if (provider === 'local') {
+    // Local models: a chip with pins.
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden className={cx('shrink-0', className)}>
+        <rect x="6" y="6" width="12" height="12" rx="2.4" stroke={fill} strokeWidth="2.1" />
+        <rect x="10" y="10" width="4" height="4" rx="0.8" fill={fill} />
+        <g stroke={fill} strokeWidth="2" strokeLinecap="round">
+          <line x1="10" y1="2.8" x2="10" y2="6" />
+          <line x1="14" y1="2.8" x2="14" y2="6" />
+          <line x1="10" y1="18" x2="10" y2="21.2" />
+          <line x1="14" y1="18" x2="14" y2="21.2" />
+          <line x1="2.8" y1="10" x2="6" y2="10" />
+          <line x1="2.8" y1="14" x2="6" y2="14" />
+          <line x1="18" y1="10" x2="21.2" y2="10" />
+          <line x1="18" y1="14" x2="21.2" y2="14" />
+        </g>
       </svg>
     );
   }

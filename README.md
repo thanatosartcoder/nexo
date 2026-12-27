@@ -94,6 +94,17 @@ The same index gives agents a building's **key files** when they start a task, p
 |---|---|
 | ![Switch notice: Claude Sonnet at 95% of the session, the task will move to Gemini 4 Neon and the context travels through the Context Hub (simulated orchestrator)](docs/images/subscription-switch.png) | ![Model routing table: a Claude model and a Gemini model for each task level](docs/images/router.png) |
 
+### Model priority and local AI
+
+- **Priority chains**: each complexity level (1–5) has an ordered list of 1 to 5 models, from any provider. The router tries them in strict order and takes the first one that is installed and has quota left. **Restore defaults** brings back the built-in table, and a live **"would use now"** preview shows which model each level would pick at this moment.
+- **Local AI**: point Nexo at any OpenAI-compatible server by URL (Ollama, LM Studio). A local model works as an **agent** through OpenCode and for **internal work** (classifying, summarising) through `/chat/completions`, so it can cost no quota at all.
+- A **connection test** lists the server's models and checks that the model answers and follows a schema.
+- **Machine-aware estimates**: Nexo reads your RAM and disk and tells you whether each model fits, and suggests **recommended models** with the matching `ollama pull` command.
+- **Privacy warning**: if the URL is not local, Nexo warns that your prompts and code will leave your machine.
+- Tip: Ollama's default context (4096 tokens) is too small for agent use. Start it with a larger one, for example `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`.
+- **Gemini models are dynamic**: the list comes from `agy models`, with a built-in fallback list when the CLI is not available.
+- **Doctor** adds checks for the local server, OpenCode, the local context size and chain steps that point to models that no longer exist.
+
 ### Quotas and usage
 
 Percentage used in each window, when it resets and whether you will make it at the current pace; a weekly report with what it would have cost through the API, first-attempt success and waste; and a quality and cost comparison by model and role. The **menu bar** icon shows your quotas without opening the window.
@@ -143,7 +154,7 @@ A local MCP server that Nexo connects to every agent, with 11 tools (`get_projec
 - **Several repos** at once, with workspace profiles and shared quotas.
 - **Live command approval**: if an agent asks for something outside the safe-command list, you decide (once, always in this repo, or deny).
 - **⌘K** command palette, quick task capture with a global shortcut, and actionable native notifications.
-- **Doctor**: checks CLIs, sessions, the status line, SQLite and worktrees, and repairs them in one click.
+- **Doctor**: checks CLIs, sessions, the status line, SQLite, worktrees, the local AI server and stale priority steps, and repairs them in one click.
 - **Achievements**: XP rewards efficiency (finished workflows, tasks under budget, cross-reviews), never spending tokens. Unlock statues, parks and other decorations for the city.
 
 ![Achievements screen with the level, the weekly goals and achievements still to unlock](docs/images/achievements.png)

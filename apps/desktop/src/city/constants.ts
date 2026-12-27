@@ -1,6 +1,6 @@
 import { Color } from 'three';
 import type { Building, Provider } from '@hub/shared';
-import { color } from '@hub/ui';
+import { color, providerColor } from '@hub/ui';
 
 /** World units per earned floor (SPEC §10.1: height = log(LOC) + earned floors). */
 export const FLOOR_HEIGHT = 0.55;
@@ -20,6 +20,7 @@ export const tint = {
   claude: new Color(color.claude),
   gemini: new Color(color.gemini),
   opencode: new Color(color.blueprint),
+  local: new Color(providerColor.local),
 };
 
 /** Deterministic 0..1 noise so windows don't flicker between renders. */

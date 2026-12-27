@@ -7,3 +7,4 @@ export * from './markdown';
 export * from './prompts';
 export * from './format';
 export * from './messages';
+export * from './local-models';
