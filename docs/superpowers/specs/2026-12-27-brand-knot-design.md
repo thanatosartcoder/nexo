@@ -100,5 +100,5 @@ Después siguen el título y el texto actuales del paso 1. Un clic o una tecla d
 - **Tercera ronda** (555f948): el usuario vio que aún había cosas marrones (calles y lo que está sobre el edificio). Techos, calles y miniaturas de tareas siguen el tema; eager 138912 B. Las calles de espresso quedan algo más claras.
 - **Cuarta ronda** (b2d042a): minimapa neutro, instancias de tareas, visor, brillos y `roadDim` temáticos, verificado por grep.
 - **Panel de Lumi** (30a8f5a): el usuario vio el modal quedar por detrás y a Lumi demasiado estática; el panel ahora mide su ancla, elige el lado con más espacio y limita `maxHeight` para caber siempre en la ventana.
-- Idea aprobada pero fuera de esta fase: que Lumi comente lo que pasa en pantalla (PR, CI, errores) con un modelo pequeño, con los errores enviables a un agente y un modo automático configurable.
+- Fuera de esta fase (Fase 22): que Lumi comente lo que pasa en cada pantalla con reglas, que los errores (CI, tareas, tests, conflictos) se puedan mandar a un agente y un modo automático configurable que se para en «esperando tu aprobación».
 
