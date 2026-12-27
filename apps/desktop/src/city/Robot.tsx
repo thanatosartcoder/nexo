@@ -77,7 +77,7 @@ export function Robot({ agent, index, w, d, h, golden }: { agent: ActiveAgent; i
       </mesh>
       <mesh position={[0, 0.445, 0.072]}>
         <planeGeometry args={[0.11, 0.045]} />
-        <meshStandardMaterial color="#1C1511" emissive="#7B9BD1" emissiveIntensity={0.4} />
+        <meshStandardMaterial color={tn.ink} emissive="#7B9BD1" emissiveIntensity={0.4} />
       </mesh>
       {/* hard hat */}
       <mesh position={[0, 0.51, 0]} castShadow>
@@ -100,7 +100,7 @@ export function Robot({ agent, index, w, d, h, golden }: { agent: ActiveAgent; i
         </mesh>
         <mesh ref={spark} position={[0, 0, 0.23]} visible={false}>
           <octahedronGeometry args={[0.035]} />
-          <meshBasicMaterial color="#FFD58A" toneMapped={false} />
+          <meshBasicMaterial color={tn.glow} toneMapped={false} />
         </mesh>
       </group>
 

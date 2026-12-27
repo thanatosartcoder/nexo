@@ -35,6 +35,12 @@ function derive(id: ThemeId) {
     neutral: mix(building, '#000000', 0.2),
     /** Streets: ground lifted toward the building tone so they stay visible (contrast >= 1.5). */
     road: mix(p.ground, building, 0.22),
+    /** Non-impacted streets while Impact X-Ray is on (40% toward the ground). */
+    roadDim: mix(mix(p.ground, building, 0.22), p.ground, 0.4),
+    /** Warm-light accent for lamps, visor glow and beacons (lit tone, a touch lighter). */
+    glow: mix(buildingLit, '#FFFFFF', 0.35),
+    /** Dark tone for visors and screens. */
+    ink: mix(p.bgDeep, '#000000', 0.3),
   };
 }
 

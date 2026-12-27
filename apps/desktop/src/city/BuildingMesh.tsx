@@ -212,7 +212,7 @@ export const BuildingMesh = memo(function BuildingMesh({
         ? layerColor
         : clay;
   const glow = useMemo(
-    () => new Color(impactActive && impactCount > 0 ? '#E6F4FF' : provider ? '#FFF3DF' : layer !== 'normal' ? '#FFE5B4' : tones.buildingLit),
+    () => new Color(impactActive && impactCount > 0 ? '#E6F4FF' : provider || layer !== 'normal' ? tones.glow : tones.buildingLit),
     [impactActive, impactCount, provider, layer, tones.buildingLit],
   );
   const edges = useMemo(() => boxEdges(w, h, d), [w, h, d]);

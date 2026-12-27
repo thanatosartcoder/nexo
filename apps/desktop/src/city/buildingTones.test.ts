@@ -6,7 +6,7 @@ describe('buildingTones', () => {
   it('every theme has all tones as hex', () => {
     for (const t of THEME_LIST) {
       const tone = BUILDING_TONES[t.id];
-      for (const k of ['building', 'buildingLit', 'left', 'right', 'trim', 'neutral', 'road'] as const) {
+      for (const k of ['building', 'buildingLit', 'left', 'right', 'trim', 'neutral', 'road', 'roadDim', 'glow', 'ink'] as const) {
         expect(tone[k], `${t.id}.${k}`).toMatch(/^#[0-9A-Fa-f]{6}$/);
       }
     }

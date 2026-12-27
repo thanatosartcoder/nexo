@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import type { CityRoad } from '@hub/shared';
 import { useBuildingTones } from './buildingTones';
-import { color } from '@hub/ui';
 
 export interface Segment {
   x: number;
@@ -58,7 +57,7 @@ export function Roads({ roads, lamps, impactModules }: { roads: CityRoad[]; lamp
               {lit ? (
                 <meshStandardMaterial color="#69B3F2" emissive="#4A90D9" emissiveIntensity={0.55} roughness={0.65} />
               ) : (
-                <meshStandardMaterial color={tn.road} roughness={1} />
+                <meshStandardMaterial color={hasImpact ? tn.roadDim : tn.road} roughness={1} />
               )}
             </mesh>
             {lamps && <Lamp x={s.x + (s.horizontal ? 0 : width / 2 + 0.12)} z={s.z + (s.horizontal ? width / 2 + 0.12 : 0)} />}

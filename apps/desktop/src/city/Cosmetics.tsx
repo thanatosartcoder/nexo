@@ -126,7 +126,7 @@ function Watchtower() {
       <group ref={light} position={[0, 2.3, 0]}>
         <mesh position={[0.42, 0, 0]}>
           <boxGeometry args={[0.1, 0.12, 0.12]} />
-          <meshStandardMaterial color="#FFF1C9" emissive="#FFE29A" emissiveIntensity={1.6} toneMapped={false} />
+          <meshStandardMaterial color={tn.glow} emissive={tn.buildingLit} emissiveIntensity={1.6} toneMapped={false} />
         </mesh>
       </group>
     </group>

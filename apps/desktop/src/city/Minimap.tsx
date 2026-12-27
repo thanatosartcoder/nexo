@@ -157,7 +157,7 @@ export const Minimap = memo(function Minimap({
       const v = layerValues.get(b.module) ?? -1;
       if (v < 0) return 'rgb(var(--glass-rgb) / 0.26)';
       if (layer === 'untested') return v >= 0.7 ? '#E05A47' : v >= 0.3 ? '#E3B25E' : '#5FA67A';
-      return v >= 0.65 ? '#E05A47' : v >= 0.25 ? '#E3B25E' : '#B9AB99';
+      return v >= 0.65 ? '#E05A47' : v >= 0.25 ? '#E3B25E' : buildingTones(themeId).neutral;
     }
     return buildingTones(themeId).building;
   };
