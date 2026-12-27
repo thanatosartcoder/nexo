@@ -16,13 +16,18 @@ let srv: Server;
 let base = '';
 let now = 1_000_000;
 let ollama = false;
+let hang = false;
+let chatModels: string[] = [];
 const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84 };
 
 beforeEach(async () => {
   now = 1_000_000;
   ollama = false;
+  hang = false;
+  chatModels = [];
   srv = createServer((req, res) => {
-    req.resume();
+    let body = '';
+    req.on('data', (c) => (body += c));
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'qwen2.5-coder:14b' }, { id: 'llama3.2' }, ...(ollama ? [{ id: 'gemma4:31b-cloud' }] : [])] }));
@@ -37,6 +42,14 @@ beforeEach(async () => {
         );
       if (ollama && req.url === '/api/show') return res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: {} }));
       if (ollama && req.url === '/api/ps') return res.end(JSON.stringify({ models: [{ name: 'qwen2.5-coder:14b', context_length: 32768 }] }));
+      if (req.url === '/v1/chat/completions') {
+        try {
+          chatModels.push(JSON.parse(body).model);
+        } catch {
+          /* ignore */
+        }
+        if (hang) return; // never answers; the client times out
+      }
       if (req.url === '/v1/chat/completions') return res.end(JSON.stringify({ choices: [{ message: { content: '{"level":1}' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }));
       res.statusCode = 404;
       res.end('{}');
@@ -182,6 +195,23 @@ describe('local provider in the core', () => {
     expect(res.recommendations).toHaveLength(4);
     expect(res.fits?.find((f) => f.id === 'gemma4:31b-cloud')).toMatchObject({ cloud: true, fit: 'unknown' });
     expect(res.fits?.find((f) => f.id === 'qwen2.5-coder:14b')).toMatchObject({ cloud: false, agent: 'yes', loadedContext: 32768 });
+    // The cloud model is listed first by Ollama; the probe must skip it.
+    expect(chatModels).toEqual(['qwen2.5-coder:14b']);
+  });
+
+  it('a probe that times out marks the model slow, internal-only and leaves jsonSchema unknown', async () => {
+    ollama = true;
+    hang = true;
+    const { orch, events } = await setup();
+    orch.machineReader = async () => M24;
+    orch.localProbeTimeoutMs = 150;
+    await orch.handle({ c: 'local.test', baseUrl: base });
+    const res = events.findLast((e) => e.t === 'local.testResult') as Extract<HubEvent, { t: 'local.testResult' }>;
+    const f = res.fits?.find((x) => x.id === 'qwen2.5-coder:14b');
+    expect(f?.agent).toBe('internalOnly');
+    expect(f?.notes.map((n) => n.code)).toContain('local.slowFirstToken');
+    expect(res.jsonSchema).toBeUndefined();
+    expect(res.ok).toBe(true);
   });
 
   it('a local agent run that loses its server proposes a switch to the next model', async () => {

@@ -43,7 +43,7 @@ import {
 import { budgetLevel, type FlowStep } from '@hub/workflows';
 import { HubError, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
-import { fitModel, recommend } from '@hub/router';
+import { SLOW_FIRST_TOKEN_MS, fitModel, recommend } from '@hub/router';
 import { readMachine } from './machine';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
@@ -169,6 +169,8 @@ interface ActiveRun {
 export class Orchestrator {
   private readonly repo: CoreRepo;
   /** Reads RAM, chip and disk for `local.test`; tests inject a fixed machine. */
+  /** Timeout of the `local.test` schema probe; above SLOW_FIRST_TOKEN_MS so a slow model is diagnosable. */
+  localProbeTimeoutMs = 90_000;
   machineReader: typeof readMachine = readMachine;
   readonly store: ContextStore;
   private readonly memory: Memory;
@@ -1008,7 +1010,7 @@ export class Orchestrator {
     const details = await client.ollamaDetails();
     // The probe runs on the first model that really runs here (not Ollama cloud); it also times the first answer.
     const probeModel = details ? details.find((d) => !d.cloud)?.id : ids[0];
-    let jsonSchema = false;
+    let jsonSchema: boolean | undefined = false;
     let firstMs: number | undefined;
     if (probeModel) {
       const p0 = Date.now();
@@ -1017,17 +1019,25 @@ export class Orchestrator {
           model: probeModel,
           prompt: 'Reply with {"ok": true}.',
           schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
-          timeoutMs: 30_000,
+          timeoutMs: this.localProbeTimeoutMs,
         });
         jsonSchema = r.schemaUsed;
+        // Includes the plain-JSON retry when the server rejected json_schema (chatJson cannot split the two).
         firstMs = Date.now() - p0;
-      } catch {
-        jsonSchema = false;
+      } catch (e) {
+        if (e instanceof Error && e.name === 'TimeoutError') {
+          // The model never answered in time: slow-first-token, and json_schema support is unknown.
+          // max() keeps the verdict independent of a lowered test timeout.
+          firstMs = Math.max(Date.now() - p0, SLOW_FIRST_TOKEN_MS);
+          jsonSchema = undefined;
+        } else {
+          jsonSchema = false;
+        }
       }
     }
     const machine = await this.machineReader();
     const fits = (details ?? ids.map((id) => ({ id, cloud: false }))).map((d) => fitModel(d, machine, d.id === probeModel ? firstMs : undefined));
-    this.emit({ t: 'local.testResult', ok: true, ids, fits, machine, recommendations: recommend(machine), ms, jsonSchema });
+    this.emit({ t: 'local.testResult', ok: true, ids, fits, machine, recommendations: recommend(machine), ms, ...(jsonSchema !== undefined ? { jsonSchema } : {}) });
   }
 
   private emitSettings(): void {

@@ -1,4 +1,4 @@
-import { msg, type FitVerdict, type LocalModelDetails, type LocalModelFit, type LocalRecommendation, type MachineInfo, type Msg } from '@hub/shared';
+import { isCloudModel, msg, type FitVerdict, type LocalModelDetails, type LocalModelFit, type LocalRecommendation, type MachineInfo, type Msg } from '@hub/shared';
 
 export const AGENT_MIN_CONTEXT = 32768;
 export const SLOW_FIRST_TOKEN_MS = 60_000;
@@ -9,8 +9,7 @@ export const LOCAL_RECOMMENDATIONS = [
   { id: 'qwen2.5-coder:14b', label: 'Qwen2.5 Coder 14B', sizeGb: 9, paramsB: 14 },
   { id: 'qwen2.5-coder:32b', label: 'Qwen2.5 Coder 32B', sizeGb: 20, paramsB: 32 },
 ];
-const CLOUD = /[-:]cloud$/;
-export const isCloudModel = (id: string, sizeBytes?: number): boolean => CLOUD.test(id) || (sizeBytes !== undefined && sizeBytes < 1_000_000);
+export { isCloudModel };
 export const contextGb = (paramsB: number, ctx: number): number => 0.125 * (ctx / 1024) * (paramsB / 10);
 const budgetGb = (m: MachineInfo) => m.totalRamGb * (m.unifiedMemory ? 0.75 : 0.6);
 

@@ -1,11 +1,9 @@
-import type { LocalModelDetails } from '@hub/shared';
+import { isCloudModel, type LocalModelDetails } from '@hub/shared';
 
 /**
  * Minimal OpenAI-compatible client for a local model server (Ollama, LM Studio, llama.cpp…).
  * `baseUrl` points at the `/v1` root. The api key is only ever sent as a bearer token; never log it.
  */
-const CLOUD = /[-:]cloud$/;
-
 export class LocalClient {
   private readonly base: string;
   /** Ollama's own API lives at the server root, without the `/v1` suffix. */
@@ -123,7 +121,7 @@ export class LocalClient {
       if (typeof t.name !== 'string') continue;
       const id = t.name;
       const size = typeof t.size === 'number' ? t.size : undefined;
-      if (CLOUD.test(id) || (size !== undefined && size < 1_000_000)) {
+      if (isCloudModel(id, size)) {
         out.push({ id, cloud: true });
         continue;
       }
@@ -151,18 +149,5 @@ export class LocalClient {
       });
     }
     return out;
-  }
-
-  /** Time of a 1-token chat call: how long the first answer takes (includes loading the model). */
-  async firstTokenMs(model: string): Promise<number> {
-    const t0 = Date.now();
-    const res = await this.req(
-      '/chat/completions',
-      { method: 'POST', body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] }) },
-      120_000,
-    );
-    if (!res.ok) throw new Error(`local chat ${res.status}`);
-    await res.text();
-    return Date.now() - t0;
   }
 }

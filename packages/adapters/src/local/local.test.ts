@@ -133,11 +133,6 @@ describe('LocalClient Ollama details', () => {
   it('returns undefined for a server that is not Ollama', async () => {
     expect(await new LocalClient({ baseUrl: base }).ollamaDetails()).toBeUndefined();
   });
-  it('times a 1-token chat call', async () => {
-    const ms = await new LocalClient({ baseUrl: base }).firstTokenMs('llama3.2');
-    expect(ms).toBeGreaterThanOrEqual(0);
-    expect(chatBodies.at(-1)).toMatchObject({ model: 'llama3.2', max_tokens: 1 });
-  });
 });
 
 describe('LocalAdapter', () => {
