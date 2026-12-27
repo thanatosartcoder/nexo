@@ -27,6 +27,7 @@ export function enqueue(q: BubbleQueue, b: LumiBubble): BubbleQueue {
 
 export function tick(q: BubbleQueue, now: number): BubbleQueue {
   if (q.pausedAt !== undefined) return q;
+  if (!q.current && q.queue.length === 0) return q;
   if (q.current && q.shownAt !== undefined && now - q.shownAt < LUMI_BUBBLE_MS) return q;
   const [next, ...rest] = q.queue;
   return next ? { current: next, shownAt: now, queue: rest } : { queue: [] };

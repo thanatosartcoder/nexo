@@ -552,7 +552,11 @@ export const useHub = create<HubState>((set, get) => ({
       ...(shown && (shown.mood === 'success' || shown.mood === 'error') ? { lumiFlash: { mood: shown.mood, until: now + LUMI_FLASH_MS } } : {}),
     });
   },
-  lumiHover: (on, now) => set({ lumiBubbles: on ? pause(get().lumiBubbles, now) : resume(get().lumiBubbles, now) }),
+  lumiHover: (on, now) => {
+    const before = get().lumiBubbles;
+    const next = on ? pause(before, now) : resume(before, now);
+    if (next !== before) set({ lumiBubbles: next });
+  },
   lumiOpenTarget: (b) => {
     if (b.target?.type === 'task') get().openTask(b.target.taskId);
     else if (b.target?.type === 'pr') {
@@ -1087,6 +1091,7 @@ export const useHub = create<HubState>((set, get) => ({
         });
         break;
       case 'switch.confirmed': {
+        // Keeps its undo toast on purpose, even when a Lumi bubble exists: undo must never be lost.
         const p = get().proposal;
         set({ proposal: undefined });
         pushToast({

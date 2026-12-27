@@ -46,4 +46,8 @@ describe('bubble queue', () => {
     expect(q.pausedAt).toBe(10);
     expect(q.queue.map((x) => x.id)).toEqual([2]);
   });
+  it('tick on an empty queue returns the same reference', () => {
+    const q: BubbleQueue = { queue: [] };
+    expect(tick(q, 1000)).toBe(q);
+  });
 });

@@ -52,4 +52,27 @@ describe('Lumi store wiring', () => {
     useHub.getState().lumiOpenTarget({ id: 1, mood: 'success', text: 'x' as never, kind: 'workflowFinished', at: 0, target: { type: 'task', taskId: 't1' } });
     expect(useHub.getState().openTaskId).toBe('t1');
   });
+  it('idle lumiTick and lumiHover keep the same queue reference', () => {
+    const q = useHub.getState().lumiBubbles;
+    useHub.getState().lumiTick(1);
+    useHub.getState().lumiTick(2);
+    useHub.getState().lumiHover(true, 3);
+    useHub.getState().lumiHover(false, 4);
+    expect(useHub.getState().lumiBubbles).toBe(q);
+  });
+  it('merge ok gives a bubble and no toast; merge failure still toasts', () => {
+    useHub.getState().apply({ t: 'pr.actionResult', action: 'merge', ok: true, number: 7, msg: { code: 'x', message: 'merged' } } as never);
+    expect(useHub.getState().lumiBubbles.queue).toHaveLength(1);
+    expect(useHub.getState().toasts).toHaveLength(0);
+    useHub.getState().apply({ t: 'pr.actionResult', action: 'merge', ok: false, number: 7, msg: { code: 'x', message: 'failed' } } as never);
+    expect(useHub.getState().toasts).toHaveLength(1);
+  });
+  it('lumiOpenTarget goes to prs and selects the PR, or to quotas', () => {
+    useHub.setState({ section: 'tasks' });
+    useHub.getState().lumiOpenTarget({ id: 2, mood: 'success', text: 'x' as never, kind: 'prOrCi', at: 0, target: { type: 'pr', number: 9 } });
+    expect(useHub.getState().section).toBe('prs');
+    expect(useHub.getState().prSelectedNumber).toBe(9);
+    useHub.getState().lumiOpenTarget({ id: 3, mood: 'sleeping', text: 'x' as never, kind: 'quotaExhausted', at: 0, target: { type: 'quotas' } });
+    expect(useHub.getState().section).toBe('quotas');
+  });
 });
