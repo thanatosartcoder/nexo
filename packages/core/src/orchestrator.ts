@@ -1065,13 +1065,17 @@ export class Orchestrator {
       }
     }
     const machine = await this.machineReader();
-    // The probe loaded its model, so /api/ps now shows the context this server really loads with
-    // (OLLAMA_CONTEXT_LENGTH is not visible remotely). Models that are not loaded are judged with it.
+    // The probe loaded its model, so /api/ps now shows the context it really runs with. That is the server
+    // default (OLLAMA_CONTEXT_LENGTH, not visible remotely) only when the probe has no num_ctx of its own and
+    // was not capped by its trained maximum; otherwise models that are not loaded stay 'unknown'.
     let resolved = details;
     if (details && probeModel) {
-      const observed = (await client.loadedContexts()).get(probeModel);
+      const probe = details.find((d) => d.id === probeModel);
+      const observed = (await client.loadedContexts()).get(probeModel) ?? probe?.loadedContext;
       const withProbe = details.map((d) => (d.id === probeModel && d.loadedContext === undefined && observed !== undefined ? { ...d, loadedContext: observed } : d));
-      resolved = withServerContext(withProbe, observed ?? withProbe.find((d) => d.id === probeModel)?.loadedContext);
+      const serverDefault =
+        observed !== undefined && probe?.configuredContext === undefined && probe?.maxContext !== undefined && observed < probe.maxContext ? observed : undefined;
+      resolved = withServerContext(withProbe, serverDefault);
     }
     const fits = (resolved ?? ids.map((id) => ({ id, cloud: false }))).map((d) => fitModel(d, machine, d.id === probeModel ? firstMs : undefined));
     this.emit({ t: 'local.testResult', ok: true, ids, fits, machine, recommendations: recommend(machine), ms, ...(jsonSchema !== undefined ? { jsonSchema } : {}) });

@@ -83,10 +83,6 @@ export class LocalClient {
     return usage ? { text, schemaUsed, usage } : { text, schemaUsed };
   }
 
-  /**
-   * Model details from Ollama's own API (`/api/tags`, `/api/show`, `/api/ps`).
-   * `undefined` means the server is not Ollama. Per-model lookups that fail only leave fields out.
-   */
   /** Context length of each model Ollama has loaded right now (`/api/ps`). Empty on any failure. */
   async loadedContexts(): Promise<Map<string, number>> {
     const loaded = new Map<string, number>();
@@ -103,6 +99,10 @@ export class LocalClient {
     return loaded;
   }
 
+  /**
+   * Model details from Ollama's own API (`/api/tags`, `/api/show`, `/api/ps`).
+   * `undefined` means the server is not Ollama. Per-model lookups that fail only leave fields out.
+   */
   async ollamaDetails(): Promise<LocalModelDetails[] | undefined> {
     const root = (path: string, init?: RequestInit) => this.req(path, init, this.timeoutMs, this.root);
     let tags: { name?: unknown; size?: unknown; details?: { parameter_size?: unknown } }[];
@@ -172,12 +172,17 @@ export function parseNumCtx(parameters: unknown): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-/** The trained maximum context: `<general.architecture>.context_length`, or any `*.context_length` key. */
+/**
+ * The trained maximum context: `<general.architecture>.context_length`, or else any `*.context_length` key
+ * that is not a vision tower or CLIP encoder (those describe the image side, not the text context).
+ */
 export function modelMaxContext(info: Record<string, unknown> | undefined): number | undefined {
   if (!info) return undefined;
   const arch = info['general.architecture'];
   const direct = typeof arch === 'string' ? info[`${arch}.context_length`] : undefined;
   if (typeof direct === 'number') return direct;
-  for (const [k, v] of Object.entries(info)) if (k.endsWith('.context_length') && typeof v === 'number') return v;
+  for (const [k, v] of Object.entries(info)) {
+    if (k.endsWith('.context_length') && !/vision|clip/i.test(k) && typeof v === 'number') return v;
+  }
   return undefined;
 }

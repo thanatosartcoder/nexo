@@ -17,7 +17,20 @@ const FINISH = {
 } as const;
 type Finish = (typeof FINISH)[keyof typeof FINISH];
 
-const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+
+/** Follows the OS setting live, so turning reduced motion on stops the auto-rotate at once. */
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() => typeof window !== 'undefined' && window.matchMedia(REDUCED_MOTION).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(REDUCED_MOTION);
+    const onChange = () => setReduced(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return reduced;
+}
 
 /** Screen texture: the brand, model and chip in the system font (no network font, no logo). */
 function useScreenTexture(lines: string[]): CanvasTexture {
@@ -188,7 +201,7 @@ export function MachineModel3D({ machine, label }: { machine: MachineInfo; label
   const texture = useScreenTexture(lines);
   const shape = machineShape(machine.formFactor);
   const finish = FINISH[machineFinish(machine.vendor)];
-  const reduced = useMemo(prefersReducedMotion, []);
+  const reduced = useReducedMotion();
   const [touched, setTouched] = useState(false);
   const [visible, setVisible] = useState(true);
   const host = useRef<HTMLDivElement>(null);

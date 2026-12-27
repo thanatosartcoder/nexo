@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formFactorFromChassis,
   formFactorFromMacName,
+  makeIdentityCache,
   parseMemAvailable,
   parseSystemProfiler,
   parseVmStat,
@@ -97,6 +98,19 @@ describe('readMachineIdentity', () => {
   });
   it('never throws on an unknown platform', async () => {
     expect(await readMachineIdentity({ platform: 'aix', run: noRun, readFile: noFile })).toEqual({ formFactor: 'unknown' });
+  });
+});
+
+describe('makeIdentityCache', () => {
+  it('caches a real identity but retries after a failed or timed-out probe', async () => {
+    const cache = makeIdentityCache();
+    let calls = 0;
+    const results = [{ formFactor: 'unknown' as const }, { vendor: 'Dell Inc.', formFactor: 'tower' as const }, { formFactor: 'laptop' as const }];
+    const load = async () => results[calls++]!;
+    expect(await cache(load)).toEqual({ formFactor: 'unknown' });
+    expect(await cache(load)).toEqual({ vendor: 'Dell Inc.', formFactor: 'tower' });
+    expect(await cache(load)).toEqual({ vendor: 'Dell Inc.', formFactor: 'tower' });
+    expect(calls).toBe(2);
   });
 });
 

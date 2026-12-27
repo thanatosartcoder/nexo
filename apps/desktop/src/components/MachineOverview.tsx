@@ -11,14 +11,17 @@ const MachineModel3D = lazy(() => import('./MachineModel3D'));
 function hasWebGL(): boolean {
   try {
     const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
+    const gl = c.getContext('webgl2') ?? c.getContext('webgl');
+    // Give the probe context back right away: browsers cap live WebGL contexts.
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return !!gl;
   } catch {
     return false;
   }
 }
 
 /** Shows `fallback` when the lazy import or the WebGL scene throws. */
-class ModelBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+export class ModelBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -52,11 +55,22 @@ export function ModelFitBar({ fit, totalRamGb }: { fit: LocalModelFit; totalRamG
 }
 
 /** 3D computer, RAM bar with a tick per model, and disk bar for "Your machine and models". */
-export function MachineOverview({ machine, fits, summary }: { machine: MachineInfo; fits: LocalModelFit[] | undefined; summary: string }) {
+export function MachineOverview({
+  machine,
+  fits,
+  summary,
+  webglCheck = hasWebGL,
+}: {
+  machine: MachineInfo;
+  fits: LocalModelFit[] | undefined;
+  summary: string;
+  /** WebGL detection; injectable for tests. */
+  webglCheck?: () => boolean;
+}) {
   const t = useT();
   const ram = useMemo(() => ramBar(machine, fits), [machine, fits]);
   const disk = diskBar(machine);
-  const webgl = useMemo(hasWebGL, []);
+  const webgl = useMemo(webglCheck, [webglCheck]);
   const name = [machine.vendor, machine.model].filter(Boolean).join(' ') || machine.chip;
   const textFallback = <p className="p-3 text-xs text-text-2">{summary}</p>;
 

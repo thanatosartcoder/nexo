@@ -39,9 +39,9 @@ export function fitClass(fit: FitVerdict): string {
   return FIT_CLASS[fit];
 }
 
-/** The small bar of a model card: its estimated memory against total RAM, coloured by verdict. */
+/** The small bar of a model card: its estimated memory against total RAM, coloured by verdict; empty without an estimate. */
 export function fitBar(f: LocalModelFit, totalRamGb: number): { className: string; pct: number } {
-  return { className: FIT_CLASS[f.fit], pct: f.needGb === undefined ? 100 : pct(f.needGb, totalRamGb) };
+  return { className: FIT_CLASS[f.fit], pct: f.needGb === undefined ? 0 : pct(f.needGb, totalRamGb) };
 }
 
 export type MachineShape = 'laptop' | 'mini' | 'allInOne' | 'tower' | 'monitor';

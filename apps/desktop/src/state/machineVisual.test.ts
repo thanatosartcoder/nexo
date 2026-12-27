@@ -36,7 +36,7 @@ describe('machineVisual', () => {
     expect(fitBar(fit('a', { fit: 'good', needGb: 12 }), 24)).toEqual({ className: 'bg-gemini', pct: 50 });
     expect(fitBar(fit('a', { fit: 'tight', needGb: 18 }), 24)).toEqual({ className: 'bg-warning', pct: 75 });
     expect(fitBar(fit('a', { fit: 'no', needGb: 48 }), 24)).toEqual({ className: 'bg-danger', pct: 100 });
-    expect(fitBar(fit('a', {}), 24)).toEqual({ className: 'bg-text-muted', pct: 100 });
+    expect(fitBar(fit('a', {}), 24)).toEqual({ className: 'bg-text-muted', pct: 0 });
   });
   it('machineShape picks the geometry per form factor, a monitor when unknown', () => {
     expect(machineShape('laptop')).toBe('laptop');
