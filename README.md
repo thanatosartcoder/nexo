@@ -105,6 +105,18 @@ The same index gives agents a building's **key files** when they start a task, p
 - **Gemini models are dynamic**: the list comes from `agy models`, with a built-in fallback list when the CLI is not available.
 - **Doctor** adds checks for the local server, OpenCode, the local context size and chain steps that point to models that no longer exist.
 
+### Settings by section, Lumi and the first launch
+
+- **Settings in 7 sections**: a vertical sidebar replaces the single long page, and Nexo remembers the last section you used.
+- **Lumi, the octopus mascot**: a small floating companion that sits in a corner of the window. Drag it to any corner, minimize it, or turn it off in Settings. It lifts out of the way on the PRs screen so it never covers the checks.
+  - It shows **notification bubbles** for important events (a task finishing or failing, a CI check turning red, a provider switch with Undo) and has a **panel** with the recent history.
+  - The panel includes a **"First steps" checklist** that ticks itself off as you use Nexo, with a small celebration for each step.
+  - Lumi also appears in the code city (in a pond, handing work to buildings) and in empty screens.
+- **Welcome 2.0**, shown on first launch: 6 animated steps. Hello; feature stories; your AIs orbiting, with **priority presets**; a mini city built from your project; a quick setup with a **live theme and language picker**; and a first step with **starter ideas**.
+- **First exploration of a repository**: the first time you open a repo, Lumi explores it and a starter card suggests where to begin (**StarterCard**).
+- The welcome and checklist texts live in **lazily loaded i18n namespaces**, so they cost nothing until needed.
+- To see the welcome again, open devtools on a repo with no tasks and run `localStorage.removeItem('nexo:onboarding-seen')`.
+
 ### Quotas and usage
 
 Percentage used in each window, when it resets and whether you will make it at the current pace; a weekly report with what it would have cost through the API, first-attempt success and waste; and a quality and cost comparison by model and role. The **menu bar** icon shows your quotas without opening the window.
@@ -293,7 +305,7 @@ Internet connections: the one-time download of the embeddings model (Hugging Fac
 
 ## Status
 
-Phases 0 through 18 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, and the English UI.
+Phases 0 through 20 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome.
 
 The full list, with what was verified in each phase, is in **[docs/STATUS.md](docs/STATUS.md)**.
 

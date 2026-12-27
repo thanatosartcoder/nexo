@@ -472,4 +472,55 @@ Tras probar §12, el usuario encontró la bienvenida «muy simple y poco dinámi
 
 ## 11. Notas de implementación
 
-*(Se rellena durante y después de la implementación.)*
+Resumen de lo que se decidió y se difirió durante la implementación (fuente: el registro de la fase). Presupuesto final: CSS 89301 B; index eager + chunk de Lumi 167976 B frente a un tope de 168000 B; 355 tests de desktop y 14/14 tareas de turbo.
+
+### Decisiones (Ruling)
+
+- **`MANTLE`**: la Tarea 2 lo exporta desde `Lumi.tsx`; la Tarea 7 no copia valores.
+- **`lumiMood()`**: recibe el número de tareas en curso y `tentacleAgents()` aparte; es equivalente al arreglo `running` del §5.
+- **Deshacer**: el aviso con Deshacer se mantiene junto al globo (el §6.2 manda el cambio al globo), para no perder nunca el Deshacer. Coste: una afordancia duplicada.
+- **Globo de cuota**: sin hora («hasta las {hora}»), porque `RoutePreview` no trae una hora de reinicio fiable.
+- **`tests.failed`**: globo sin objetivo y con texto genérico (el aviso no trae `taskId`). `tentacleAgents` conserva el orden de la lista de tareas (la tarea no tiene hora de inicio). El texto de «cambiado» omite el proveedor.
+- **Globo de CI**: solo para un PR que estaba en `prevPrs` sin fallo y ahora falla; varios PRs nuevos en rojo dan un único globo `lumi.bubble.ciFailedMany {count}` hacia el primero. Un PR que llega ya en rojo no da globo (la insignia de IconRail sigue).
+- **Tick en reposo**: se arregla en el helper (devuelve `q` si está ocioso), no con un guardia en el store.
+- **Globo y panel**: la primera decisión (ocultar el globo con el panel abierto) se revisó a **pausar la cola mientras el panel está abierto**, así nada caduca sin verse.
+- **Ola de arreglos final**: incluyó los menores baratos (cerrar al pulsar, retorno temprano en `apply`, sin descarga de `Lumi3D` con la mascota apagada, avisos de repo que conservan el toast, texto plano de «cambiado», singular/tooltip, `try` en secciones, línea en blanco).
+- **Pantallas vacías**: `EmptyState` en `TaskList` solo sin tareas; el trofeo de Logros solo si no hay nada desbloqueado (si no, vuelve `achievements.empty`). Coste: menos apariciones de Lumi.
+- **Presupuesto de la Tarea 6**: cuenta el index más el chunk eager de Lumi (medida honesta).
+- **Tarea 7**: se aceptan los 33 B de más (el cargador lazy de la ciudad; el index está muy por debajo de 450 kB). `ROAD_CLEARANCE = POND_OUTER (1.4) + 0.375`, margen de huella `POND_OUTER`, 6 anillos y fallback comprobado: el §7.1 manda.
+- **Tarea 2**: las caras de `working`/`error` y las mejillas se alinean con el §4.2 en la primera ronda de arreglos.
+- **Tarea 9**: el tope de la fase sube a 166.5 kB por la ampliación (dock flotante y arrastre).
+- **Tarea 10**: el tope de JS sube a 168.0 kB para las cadenas de la Tarea 11 (el diccionario es está eager). «Conectar una IA» marca la bienvenida como vista, la cierra sin vuelo y abre `openSettings('providers')` (coste: no se vuelve a ver; Doctor en la paleta). Sin jsdom: se prueban `finishWelcome` y `pickAndAddRepo` como funciones puras o inyectables.
+- **Tarea 11**: la acción de ticket enfoca `#new-task`, que ya importa URLs de tickets; dos acciones de inicio caen en el mismo campo.
+- **Revisión final de la ampliación**: en la ciudad, la bienvenida se cierra sin vuelo (coste: sin vuelo en la pantalla del primer uso por defecto).
+- **Ampliación 2 (§13)**: los textos de la bienvenida pasan a espacios de nombres i18n lazy en `i18n/ns/` (fuera de la regla de `check-i18n`, pero tipados y con test de paridad), porque el diccionario es eager rompería el tope de 168 kB. Coste: un mecanismo nuevo que mantener.
+- **Tarea 13**: cerrar desde los pasos 2/4/5 (sin Lumi) no hace vuelo. Se aceptan las transiciones de color al pasar el ratón (M-5), la carrera previa de `setLocale` (M-2) y que `t()` acepte claves de la bienvenida (M-6).
+- **Tarea 15**: los veteranos reciben tarea/regla/flujo/fusión marcados en silencio en el primer snapshot (no ven esas celebraciones). Se acepta un margen de 764 B (167236 B) en vez de 1 kB; la ola final debía ser neutra en bytes.
+- **Revisión final 2**: la ola de arreglos debía ser neutra en bytes en el código eager (se financió con `safeStorage` de `locale.ts`).
+
+### Aparcado (parked)
+
+- **Arte de Lumi** (T2): brazos arriba en éxito, «hundida» al dormir y reposado de tentáculos en las poses. Decisión: pulido del arte diferido a la revisión manual con la persona usuaria. Coste: Lumi menos expresiva hasta entonces.
+- **Apuntado de tentáculos durante el vuelo de la bola** (§7.3, T7). Decisión: cosmético, el encargo lo omitió; seguimiento. Coste: traspaso menos expresivo.
+- **Revelación sin verse en «Conectar una IA»** (`openSettings` no limpia `exploring`). Decisión: real, diferido. Coste: una animación desperdiciada o parcial.
+- **Temporizador de historias**: al reanudar reinicia el `STORY_MS` completo. Decisión: cosmético, diferido.
+
+### Menores diferidos
+
+- **Ajustes (T1)**: deps del efecto del `ResizeObserver` (`[settings]` → `!!settings`); sin test de teclado/aria del tablist; las flechas no dan la vuelta y el primer frame es `narrow=false`; `openSettings.test` depende del singleton del store. Las secciones se desmontan al cambiar; solo se pierde el borrador de la clave nueva en IA local (no es una regresión).
+- **Lumi (T2)**: la Lumi de muestra en Ajustes no se anima con la mascota apagada; doble línea en blanco en `Lumi.tsx`.
+- **Cola y globos (T3-T5)**: `pause()` sin `current` no hace nada (el componente debe pausar si hay hover y aparece `current`); `resume` con `shownAt` indefinido conserva `pausedAt`; el tipo `SwitchProposal` viene del store (ciclo de tipos); `lumiFlash` nunca se limpia; `pr.listed` y `routing.preview` sin test en el store; `newestSwitch` hace `findIndex` por ítem (O(n²), n≤5); mutación de `getInitialState` en tests (restaurada).
+- **Pantallas vacías (T6)**: título e indicación redundantes en Prompts/Reglas y `py-10` extra; el botón de crear en PRs también sale en el filtro de cerrados; con todo hecho y sin filtro, `TaskList` dice «ninguna tarea coincide» (texto engañoso).
+- **Ciudad (T7)**: sin bolas de luz en subciudades (fallo seguro); las bolas parten de altura fija; propiedad del cursor al pasar por el manto; rendimiento de `lumiSpot` por orden de la rejilla; `prefers-reduced-motion` también apaga tinta, chispas y bolas; el literal `0.2` de la piedra no está atado a las constantes; JSDoc dice «radio del estanque»; diagonal de esquina de calle con margen ~0.15; el bucle de fallback acotado podría devolver un sitio bloqueado (inalcanzable).
+- **Lumi flotante (T9)**: +0.08 kB de CSS sin identificar (sospechan claves de estilo computadas); el globo tapa el toast inferior en la ciudad (subir los toast); el área de pulsación del botón de restaurar minimizada es invisible; la comprobación de ciudad ignora el estado conectado; sin tests de arrastre con jsdom.
+- **Bienvenida (T10-T11)**: `Escape` en la ventana ignora un diálogo apilado; `runDoctor()` al montar la bienvenida; `DoctorModal` duplica el literal de la clave de visto en vez de importar la constante de `welcomeGate`; `starterFor` no se limpia al cambiar de repo; `StarterCard` con `role=dialog` sin foco ni Esc; la ref de revelación queda no ociosa tras limpiar (inocuo); instalación nueva + alta fallida en la bienvenida + primer snapshot de otro repo Z deja Z como visto, sin explorar.
+- **Tarea 13-15**: `shouldFly` importado a mitad de archivo en `welcomeLogic.test.ts`; los ids de modelo del router copiados sin test de deriva (el test con devDep de `@hub/router` se añadió en la ola final); preset sobre tabla personalizada sin deshacer; `←/→` capturadas globalmente en el paso 2; el avance de historias no se pausa (WCAG 2.2.2, resuelto en la ola final); píldoras invisibles del paso 3 enfocables; mini ciudad sin edificios o con alturas lineales; copia de `generateFlow` sin test de paridad; tests de render sin efectos; el confeti se vuelve a disparar si `Floating` se remonta con un festejo vigente; timeout de foco sin limpiar en `ChecklistSection`; `beforeEach` de `lumiStore.test` oculta la coexistencia festejo/globo; el chunk `LumiFx` se carga en cada arranque (no al primer uso); líneas en blanco en `LumiFloating`.
+- **Revisión final 1 (para seguimiento)**: un cambio confirmado por la persona usuaria también da globo (el §6.2 dice solo el no confirmado); chispas en cualquier éxito; el globo no es alcanzable por teclado (lo tapa el panel); bucles CSS en reposo y CPU (comprobar en la prueba manual).
+
+### Extras posteriores al plan
+
+- `93933b8`: la pantalla de PRs se desbordaba de la ventana con muchos checks de CI (ya ocurría en `main`): `min-w-0` en las raíces de pantalla, rama truncada y hueco en la barra de CI.
+- `fd5ee8d`: Lumi se eleva el 40 % del alto de la ventana en la pantalla de PRs (elección de la persona usuaria). index + Lumi 167586 B.
+- `fad143c`: el arrastre sigue al puntero 1:1 (sin transición mientras se arrastra) y se acomoda en su esquina con un deslizamiento FLIP (`el.animate`); el botón de minimizar sale del área de arrastre. index + Lumi 167982 B.
+- `da124e9`: al soltar, Lumi se queda en su sitio sin deslizamiento (transición apagada mientras se acomoda; sin glide por debajo de 4 px); el easing lento de la elevación pasa a `ease-out`; se quita la memoización del tooltip por bytes. index + Lumi 167976 B (24 B de margen).
+- El cambio del nombre visible de la app a «Nexo» (antes `hub-ia-desktop`) llega por separado.
