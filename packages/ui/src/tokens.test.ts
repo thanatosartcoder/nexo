@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { color } from './tokens';
 import { THEME_LIST } from './themes';
+import { THEME_TEXT } from './themeText';
 import { contrast, over } from './contrast';
 
 const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
@@ -18,6 +19,20 @@ describe('tokens.css mirrors tokens.ts', () => {
   it.each(cssKeys)('%s', (key) => {
     expect(css.toUpperCase()).toContain(`--COLOR-${kebab(key).toUpperCase()}: ${color[key].toUpperCase()};`);
   });
+});
+
+describe('per-theme text colours in tokens.css mirror themeText.ts', () => {
+  const rule = (id: string) =>
+    id === 'espresso' ? css.match(/@theme\s*\{[\s\S]*?\n\s*\}/)![0] : css.match(new RegExp(`\\[data-theme=['"]${id}['"]\\]\\s*\\{[^}]*\\}`))![0];
+  for (const t of THEME_LIST) {
+    it(t.id, () => {
+      const block = rule(t.id).toUpperCase();
+      const x = THEME_TEXT[t.id];
+      expect(block).toContain(`--COLOR-TEXT: ${x.text.toUpperCase()};`);
+      expect(block).toContain(`--COLOR-TEXT-2: ${x.text2.toUpperCase()};`);
+      expect(block).toContain(`--COLOR-TEXT-MUTED: ${x.textMuted.toUpperCase()};`);
+    });
+  }
 });
 
 describe('contrast (WCAG AA)', () => {
@@ -67,9 +82,10 @@ describe('contrast (WCAG AA)', () => {
         glass: over(theme.glassHex, 0.08, theme.bg),
       })) {
         it(`${theme.id}: text & text2 & textMuted on ${bgName} ≥ 4.5`, () => {
-          expect(contrast(color.text, bg)).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(color.text2, bg)).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(color.textMuted, bg)).toBeGreaterThanOrEqual(4.5);
+          const x = THEME_TEXT[theme.id];
+          expect(contrast(x.text, bg)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(x.text2, bg)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(x.textMuted, bg)).toBeGreaterThanOrEqual(4.5);
         });
       }
     }

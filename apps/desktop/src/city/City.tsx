@@ -11,6 +11,8 @@ import { CityExtras, cityBounds } from './Cosmetics';
 import { Roads } from './Roads';
 import { THEMES, color } from '@hub/ui';
 import { useHub } from '../state/store';
+import { buildingTones, useBuildingTones } from './buildingTones';
+import { LabelCollider } from './LabelCollider';
 import { BuildingMesh } from './BuildingMesh';
 import { buildingRevealDelay, buildingSize } from '../state/lumiExplore';
 import { useT } from '../i18n';
@@ -59,15 +61,16 @@ function RotatingWorld({
 }
 
 function Tree({ x, z, s }: { x: number; z: number; s: number }) {
+  const tn = useBuildingTones();
   return (
     <group position={[x, 0, z]} scale={s}>
       <mesh position={[0, 0.12, 0]} castShadow>
         <cylinderGeometry args={[0.03, 0.04, 0.24]} />
-        <meshStandardMaterial color={color.clayRight} />
+        <meshStandardMaterial color={tn.right} />
       </mesh>
       <mesh position={[0, 0.38, 0]} castShadow>
         <sphereGeometry args={[0.17, 12, 10]} />
-        <meshStandardMaterial color={color.clayTop} roughness={1} />
+        <meshStandardMaterial color={tn.building} roughness={1} />
       </mesh>
     </group>
   );
@@ -372,11 +375,11 @@ export function City({
         emitViewportRef={emitViewportRef}
       />
 
-      <hemisphereLight args={night ? ['#7C86B8', '#1A1420', 0.55] : ['#FFE9D2', '#3A2B20', 1.25]} />
+      <hemisphereLight args={night ? ['#7C86B8', '#1A1420', 0.55] : [buildingTones(themeId).building, palette.bgTop, 1.25]} />
       <directionalLight
         position={[-8, 14, 6]}
         intensity={night ? 0.7 : 2.1}
-        color={night ? '#AFC0FF' : '#FFE2C0'}
+        color={night ? '#AFC0FF' : buildingTones(themeId).building}
         castShadow
         shadow-mapSize={lowGpu ? [1024, 1024] : [1536, 1536]}
         shadow-camera-left={-shadowSpan}
@@ -415,6 +418,7 @@ export function City({
             <Lumi3D buildings={buildings} roads={roads} lowGpu={lowGpu} animate={frameloop === 'always'} />
           </Suspense>
         )}
+        <LabelCollider />
         {buildings.map((x, i) => (
           <BuildingMesh
             key={`${scopeKey}:${x.module}`}

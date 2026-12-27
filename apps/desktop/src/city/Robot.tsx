@@ -4,6 +4,7 @@ import { Html } from '@react-three/drei';
 import { Color, type Group, type Mesh, type MeshStandardMaterial } from 'three';
 import type { ActiveAgent } from '@hub/shared';
 import { color } from '@hub/ui';
+import { useBuildingTones } from './buildingTones';
 import { prefersReducedMotion, tint } from './constants';
 
 /**
@@ -11,6 +12,7 @@ import { prefersReducedMotion, tint } from './constants';
  * provider colour, 0.9 s sway, tool arm and intermittent sparks.
  */
 export function Robot({ agent, index, w, d, h, golden }: { agent: ActiveAgent; index: number; w: number; d: number; h: number; golden?: boolean }) {
+  const tn = useBuildingTones();
   // Golden helmet cosmetic (Cero rojo).
   const hat = golden ? color.gold : color.hardhat;
   const root = useRef<Group>(null);
@@ -57,11 +59,11 @@ export function Robot({ agent, index, w, d, h, golden }: { agent: ActiveAgent; i
       {/* legs */}
       <mesh position={[-0.05, 0.07, 0]} castShadow>
         <boxGeometry args={[0.06, 0.14, 0.07]} />
-        <meshStandardMaterial color="#4A3B30" />
+        <meshStandardMaterial color={tn.trim} />
       </mesh>
       <mesh position={[0.05, 0.07, 0]} castShadow>
         <boxGeometry args={[0.06, 0.14, 0.07]} />
-        <meshStandardMaterial color="#4A3B30" />
+        <meshStandardMaterial color={tn.trim} />
       </mesh>
       {/* body */}
       <mesh position={[0, 0.25, 0]} castShadow>
@@ -71,11 +73,11 @@ export function Robot({ agent, index, w, d, h, golden }: { agent: ActiveAgent; i
       {/* head with visor */}
       <mesh position={[0, 0.44, 0]} castShadow>
         <boxGeometry args={[0.15, 0.13, 0.14]} />
-        <meshStandardMaterial color={color.clayTop} roughness={0.8} />
+        <meshStandardMaterial color={tn.building} roughness={0.8} />
       </mesh>
       <mesh position={[0, 0.445, 0.072]}>
         <planeGeometry args={[0.11, 0.045]} />
-        <meshStandardMaterial color="#1C1511" emissive="#7B9BD1" emissiveIntensity={0.4} />
+        <meshStandardMaterial color={tn.ink} emissive="#7B9BD1" emissiveIntensity={0.4} />
       </mesh>
       {/* hard hat */}
       <mesh position={[0, 0.51, 0]} castShadow>
@@ -90,15 +92,15 @@ export function Robot({ agent, index, w, d, h, golden }: { agent: ActiveAgent; i
       <group ref={arm} position={[0.11, 0.3, 0]}>
         <mesh position={[0, 0, 0.08]} castShadow>
           <boxGeometry args={[0.04, 0.04, 0.16]} />
-          <meshStandardMaterial color={color.clayLeft} />
+          <meshStandardMaterial color={tn.left} />
         </mesh>
         <mesh position={[0, 0, 0.18]}>
           <boxGeometry args={[0.05, 0.05, 0.05]} />
-          <meshStandardMaterial color="#8A7A6A" metalness={0.4} />
+          <meshStandardMaterial color={tn.trim} metalness={0.4} />
         </mesh>
         <mesh ref={spark} position={[0, 0, 0.23]} visible={false}>
           <octahedronGeometry args={[0.035]} />
-          <meshBasicMaterial color="#FFD58A" toneMapped={false} />
+          <meshBasicMaterial color={tn.glow} toneMapped={false} />
         </mesh>
       </group>
 

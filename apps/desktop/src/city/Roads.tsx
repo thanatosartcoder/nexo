@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { CityRoad } from '@hub/shared';
-import { color } from '@hub/ui';
+import { useBuildingTones } from './buildingTones';
 
 export interface Segment {
   x: number;
@@ -38,6 +38,7 @@ export function roadSegments(roads: CityRoad[], impactModules?: Set<string>): Se
 
 /** Streets = dependencies (SPEC §10.1): wider when more imports cross them; lit in Impact X-Ray (Fase 10.2). */
 export function Roads({ roads, lamps, impactModules }: { roads: CityRoad[]; lamps: boolean; impactModules?: Set<string> }) {
+  const tn = useBuildingTones();
   const segments = useMemo(() => roadSegments(roads, impactModules), [roads, impactModules]);
   const hasImpact = Boolean(impactModules && impactModules.size > 0);
   return (
@@ -56,7 +57,7 @@ export function Roads({ roads, lamps, impactModules }: { roads: CityRoad[]; lamp
               {lit ? (
                 <meshStandardMaterial color="#69B3F2" emissive="#4A90D9" emissiveIntensity={0.55} roughness={0.65} />
               ) : (
-                <meshStandardMaterial color={hasImpact ? '#221A14' : color.road} roughness={1} />
+                <meshStandardMaterial color={hasImpact ? tn.roadDim : tn.road} roughness={1} />
               )}
             </mesh>
             {lamps && <Lamp x={s.x + (s.horizontal ? 0 : width / 2 + 0.12)} z={s.z + (s.horizontal ? width / 2 + 0.12 : 0)} />}
@@ -69,15 +70,16 @@ export function Roads({ roads, lamps, impactModules }: { roads: CityRoad[]; lamp
 
 /** Street lamp (rank Pueblo). */
 function Lamp({ x, z }: { x: number; z: number }) {
+  const tn = useBuildingTones();
   return (
     <group position={[x, 0, z]}>
       <mesh position={[0, 0.3, 0]} castShadow>
         <cylinderGeometry args={[0.018, 0.024, 0.6]} />
-        <meshStandardMaterial color="#5A4636" />
+        <meshStandardMaterial color={tn.trim} />
       </mesh>
       <mesh position={[0, 0.62, 0]}>
         <sphereGeometry args={[0.055, 10, 8]} />
-        <meshStandardMaterial color="#FFE6B8" emissive="#FFCF85" emissiveIntensity={1.4} toneMapped={false} />
+        <meshStandardMaterial color={tn.buildingLit} emissive={tn.buildingLit} emissiveIntensity={1.4} toneMapped={false} />
       </mesh>
     </group>
   );

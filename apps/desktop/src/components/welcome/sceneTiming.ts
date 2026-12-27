@@ -5,7 +5,9 @@ import { buildingSize } from '../../state/lumiExplore';
 export const COUNT_MS = 900;
 /** Step 3: one AI pill every ORBIT_GAP_MS, after a short first pause (mockup timing). */
 export const ORBIT_GAP_MS = 700;
-const ORBIT_START_MS = 600;
+/** The progress spark takes about this long to reach its step; scenes 3 and 4 start when it arrives. */
+export const SCENE_LEAD_MS = 600;
+const ORBIT_START_MS = SCENE_LEAD_MS;
 /** Step 4 mini city: at most this many buildings, each rising this long after the previous one. */
 export const CITY_MAX = 10;
 const CITY_STAGGER_MS = 180;
@@ -33,3 +35,6 @@ export function cityBars(buildings: Building[]): { module: string; h: number; de
 export function reducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
+
+/** How long a scene waits for the spark before it starts: nothing with reduced motion. */
+export const sceneLead = (reduced: boolean): number => (reduced ? 0 : SCENE_LEAD_MS);

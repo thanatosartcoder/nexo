@@ -14,17 +14,25 @@ import { fillNewTask, generateFlow, pickIdea, pickLanguage, pickTheme, toggleNot
 import { FeatureStories } from './FeatureStories';
 import { AiOrbit } from './AiOrbit';
 import { MiniCity } from './MiniCity';
+import { LogoIntro } from './LogoIntro';
+import { celebrateClose } from './logoClose';
+import { PROG_GAP, SPARK_PX, introPlan, sparkX } from './knotLogic';
+import { reducedMotion } from './sceneTiming';
 import { starterIdeas } from './starterIdeas';
 import { WELCOME_CSS } from './welcomeStyles';
 
 /** Notification prefs offered in step 5; the rest stay in Settings → General. */
+/** Width of the step bar: one 22 px segment per step and a gap between them. */
+const PROG_W = WELCOME_STEPS * 22 + (WELCOME_STEPS - 1) * PROG_GAP;
+
 const QUICK_NOTIFS = ['workflowFinished', 'approvalPending', 'quotaExhausted', 'prOrCi'] as const satisfies readonly (keyof NotificationPrefs)[];
 
 /** Lumi in the middle of a scene, on her breathing halo. `greet` adds the entrance and the wave (step 1). */
-function Hero({ children, greet }: { children: ReactNode; greet?: boolean }) {
+function Hero({ children, greet, intro }: { children: ReactNode; greet?: boolean; intro?: boolean }) {
   return (
     <div className="nx-wl-hero">
       <div aria-hidden className="nx-wl-halo" />
+      {intro && <LogoIntro />}
       <div className={greet ? 'nx-wl-enter' : undefined} style={{ position: 'relative' }}>
         <div className={greet ? 'nx-wl-float nx-wl-wave' : 'nx-wl-float'}>{children}</div>
       </div>
@@ -220,14 +228,28 @@ function FirstStep({ lumi, onIdea, onFlow, onCity }: { lumi?: ReactNode } & Step
  * Body of one step, 0-based, exported so tests can render each step. Scenes own their timers, and Welcome remounts
  * the step on every change, so leaving a step clears them. `lumi` is the big Lumi Welcome owns (it carries the fly ref).
  */
-export function WelcomeStep({ step, lumi, ...on }: { step: number; lumi?: LumiSlot } & StepHandlers) {
+/** `intro` is the opening state of step 1: playing, or skipped by a click or key (shows the final state at once). */
+export type IntroState = 'play' | 'skipped' | 'off';
+
+export function WelcomeStep({ step, lumi, intro = 'off', ...on }: { step: number; lumi?: LumiSlot; intro?: IntroState } & StepHandlers) {
   const t = useT();
 
   if (step === 0) {
     const node = lumiNode(lumi);
     return (
-      <div className="nx-wl-scene">
-        {node && <Hero greet>{node}</Hero>}
+      <div className={intro === 'off' ? 'nx-wl-scene' : intro === 'play' ? 'nx-wl-scene nx-wl-intro' : 'nx-wl-scene nx-wl-intro nx-wl-intro-skip'}>
+        {node ? (
+          <Hero greet intro={intro === 'play'}>
+            {node}
+          </Hero>
+        ) : (
+          // Mascot off: the knot still opens the welcome, only Lumi's entrance is missing.
+          intro === 'play' && (
+            <div className="nx-wl-hero">
+              <LogoIntro />
+            </div>
+          )
+        )}
         <div className="nx-wl-rise">
           <Tag>{t('welcome.hello.tag')}</Tag>
           <h2 id="welcome-title" className="nx-wl-t1">
@@ -283,6 +305,15 @@ function useThemeLayers(theme: ThemeId): { prev?: ThemeId; cur: ThemeId } {
 export function Welcome() {
   const t = useT();
   const [step, setStep] = useState(0);
+  // The opening plays once per welcome, the first time step 1 shows; a click or key skips to its final state.
+  const [intro, setIntro] = useState<IntroState>(() => (introPlan({ reduced: reducedMotion(), seenIntro: false }) === 'play' ? 'play' : 'off'));
+  const go = (n: number) => {
+    if (n !== 0) {
+      setIntro('off');
+    }
+    setStep(n);
+  };
+  const skipIntro = () => setIntro((s) => (s === 'play' ? 'skipped' : s));
   // Text lives in a lazy namespace: until it arrives, only the themed background shows.
   const [textReady, setTextReady] = useState(() => isNamespaceLoaded('welcome'));
   const [flying, setFlying] = useState<CSSProperties | undefined>();
@@ -337,6 +368,7 @@ export function Welcome() {
         setFlying({ transform: `translate(${d.dx}px, ${d.dy}px) scale(${d.scale})`, transition: `transform ${FLY_MS}ms ease-in-out` });
       },
       close: () => useHub.getState().setWelcomeOpen(false),
+      celebrate: (flew) => celebrateClose(flew, lumiRef.current),
       setTimeout: (fn, ms) => setTimeout(fn, ms),
       clearTimeout: (id) => clearTimeout(id as number),
     });
@@ -347,6 +379,7 @@ export function Welcome() {
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       // Another layer (e.g. the command palette) already took this Escape.
+      if (e.key !== 'Escape') skipIntro();
       if (e.key !== 'Escape' || e.defaultPrevented || useHub.getState().paletteOpen) return;
       e.preventDefault();
       finish();
@@ -396,7 +429,7 @@ export function Welcome() {
   };
 
   const last = step === WELCOME_STEPS - 1;
-  const next = () => (last ? finish() : setStep(step + 1));
+  const next = () => (last ? finish() : go(step + 1));
   // Steps 1, 3 and 6 feature Lumi; she flies to her dock from whichever one is showing.
   const lumiSize = step === 5 ? 'md' : 'lg';
   // Step 3 lights her tentacles one by one as the AI pills appear, so she is a function of the lit providers there.
@@ -415,6 +448,7 @@ export function Welcome() {
       aria-modal="true"
       aria-labelledby="welcome-title"
       className={`nx-wl-root fixed inset-0 z-50${flying ? ' nx-wl-flying' : ''}`}
+      onPointerDown={skipIntro}
     >
       <style>{WELCOME_CSS}</style>
       <div aria-hidden className="nx-wl-layer" style={{ overflow: 'hidden' }}>
@@ -432,6 +466,7 @@ export function Welcome() {
               key={step}
               step={step}
               lumi={lumi}
+              intro={step === 0 ? intro : 'off'}
               onConnect={connectAi}
               onSetUpLocal={setUpLocal}
               onPick={pickRepo}
@@ -442,7 +477,7 @@ export function Welcome() {
           </div>
           <div className="nx-wl-foot">
             {step > 0 ? (
-              <button type="button" className="nx-wl-round" data-size="sm" aria-label={t('welcome.back')} onClick={() => setStep(step - 1)}>
+              <button type="button" className="nx-wl-round" data-size="sm" aria-label={t('welcome.back')} onClick={() => go(step - 1)}>
                 <ChevronLeft size={16} aria-hidden />
               </button>
             ) : (
@@ -457,6 +492,11 @@ export function Welcome() {
                   <i />
                 </li>
               ))}
+              <li aria-hidden className="nx-wl-spark" style={{ transform: `translateX(${sparkX(step, WELCOME_STEPS, PROG_W) - SPARK_PX / 2}px)` }}>
+                <svg viewBox="14 14 8 8">
+                  <path d="M18 15.1L18.8 17.2L20.9 18L18.8 18.8L18 20.9L17.2 18.8L15.1 18L17.2 17.2Z" fill="var(--logo-a)" />
+                </svg>
+              </li>
             </ol>
             <span className="label-mono" style={{ minWidth: 40, textAlign: 'right' }}>
               {step + 1}/{WELCOME_STEPS}

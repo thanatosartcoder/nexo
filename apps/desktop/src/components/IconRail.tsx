@@ -270,14 +270,14 @@ export function IconRail() {
 }
 
 /** Nexo interlocking knot mark in warm ivory & champagne gold with central spark. */
-function Logo() {
+export function Logo() {
   return (
     // i18n-ignore: aria-label is the product name
-    <svg width="30" height="30" viewBox="0 0 36 36" fill="none" aria-label="Nexo">
+    <svg width="30" height="30" viewBox="0 0 36 36" fill="none" aria-label="Nexo" id="nexo-logo">
       <defs>
         <linearGradient id="nexo-gold" x1="14" y1="6" x2="32" y2="30" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#EBC77A" />
-          <stop offset="100%" stopColor="#C29B5E" />
+          <stop offset="0%" stopColor="var(--logo-a)" />
+          <stop offset="100%" stopColor="var(--logo-b)" />
         </linearGradient>
       </defs>
       {/* Back champagne-gold right loop */}
@@ -291,7 +291,7 @@ function Logo() {
       {/* Front warm-ivory left loop */}
       <path
         d="M5.5 9.5V26.5L22.5 18L5.5 9.5Z"
-        stroke={color.text}
+        stroke="var(--color-text)"
         strokeWidth="2.4"
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -304,7 +304,7 @@ function Logo() {
         strokeLinecap="round"
       />
       {/* Central 4-point spark */}
-      <path d="M18 15.1L18.8 17.2L20.9 18L18.8 18.8L18 20.9L17.2 18.8L15.1 18L17.2 17.2Z" fill={color.gold} />
+      <path d="M18 15.1L18.8 17.2L20.9 18L18.8 18.8L18 20.9L17.2 18.8L15.1 18L17.2 17.2Z" fill="var(--logo-a)" />
     </svg>
   );
 }

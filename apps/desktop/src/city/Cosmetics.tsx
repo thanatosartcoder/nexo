@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import type { Group } from 'three';
 import type { Building, CityRoad, RankId } from '@hub/shared';
 import { color } from '@hub/ui';
+import { useBuildingTones } from './buildingTones';
 import { buildingHeight, hash, prefersReducedMotion } from './constants';
 
 /** Where the extras go: a plaza just outside the west edge of the city, a tower at the east corner. */
@@ -19,11 +20,12 @@ export function cityBounds(buildings: Building[]) {
 
 /** Statue of the first flow (first_floor): plinth + abstract figure in gold. */
 function Statue() {
+  const tn = useBuildingTones();
   return (
     <group>
       <mesh position={[0, 0.15, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.6, 0.3, 0.6]} />
-        <meshStandardMaterial color={color.clayLeft} roughness={0.9} />
+        <meshStandardMaterial color={tn.left} roughness={0.9} />
       </mesh>
       <mesh position={[0, 0.55, 0]} castShadow>
         <cylinderGeometry args={[0.1, 0.16, 0.5, 12]} />
@@ -43,6 +45,7 @@ function Statue() {
 }
 
 function Fountain() {
+  const tn = useBuildingTones();
   const water = useRef<Group>(null);
   const still = prefersReducedMotion();
   useFrame(({ clock }) => {
@@ -52,7 +55,7 @@ function Fountain() {
     <group>
       <mesh position={[0, 0.08, 0]} receiveShadow castShadow>
         <cylinderGeometry args={[0.55, 0.6, 0.16, 24]} />
-        <meshStandardMaterial color={color.clayTop} roughness={0.9} />
+        <meshStandardMaterial color={tn.building} roughness={0.9} />
       </mesh>
       <mesh position={[0, 0.165, 0]} rotation-x={-Math.PI / 2}>
         <circleGeometry args={[0.48, 24]} />
@@ -70,6 +73,7 @@ function Fountain() {
 
 /** Park (saver): a lawn with a ring of trees. */
 function Park() {
+  const tn = useBuildingTones();
   const trees = useMemo(() => Array.from({ length: 7 }, (_, i) => ({ a: (i / 7) * Math.PI * 2 + 0.3, r: 1.05 + hash(i + 40) * 0.25, s: 0.8 + hash(i + 7) * 0.5 })), []);
   return (
     <group>
@@ -81,7 +85,7 @@ function Park() {
         <group key={i} position={[Math.cos(t.a) * t.r, 0, Math.sin(t.a) * t.r]} scale={t.s}>
           <mesh position={[0, 0.12, 0]} castShadow>
             <cylinderGeometry args={[0.03, 0.04, 0.24]} />
-            <meshStandardMaterial color={color.clayRight} />
+            <meshStandardMaterial color={tn.right} />
           </mesh>
           <mesh position={[0, 0.4, 0]} castShadow>
             <sphereGeometry args={[0.2, 12, 10]} />
@@ -95,6 +99,7 @@ function Park() {
 
 /** Watchtower (fresh_eyes). */
 function Watchtower() {
+  const tn = useBuildingTones();
   const light = useRef<Group>(null);
   const still = prefersReducedMotion();
   useFrame((_, dt) => {
@@ -106,13 +111,13 @@ function Watchtower() {
         [-1, 1].map((sz) => (
           <mesh key={`${sx}${sz}`} position={[sx * 0.22, 1.1, sz * 0.22]} rotation={[sz * 0.06, 0, -sx * 0.06]} castShadow>
             <boxGeometry args={[0.06, 2.2, 0.06]} />
-            <meshStandardMaterial color={color.clayRight} />
+            <meshStandardMaterial color={tn.right} />
           </mesh>
         )),
       )}
       <mesh position={[0, 2.3, 0]} castShadow>
         <boxGeometry args={[0.75, 0.4, 0.75]} />
-        <meshStandardMaterial color={color.clayTop} />
+        <meshStandardMaterial color={tn.building} />
       </mesh>
       <mesh position={[0, 2.62, 0]} castShadow>
         <coneGeometry args={[0.6, 0.35, 4]} />
@@ -121,7 +126,7 @@ function Watchtower() {
       <group ref={light} position={[0, 2.3, 0]}>
         <mesh position={[0.42, 0, 0]}>
           <boxGeometry args={[0.1, 0.12, 0.12]} />
-          <meshStandardMaterial color="#FFF1C9" emissive="#FFE29A" emissiveIntensity={1.6} toneMapped={false} />
+          <meshStandardMaterial color={tn.glow} emissive={tn.buildingLit} emissiveIntensity={1.6} toneMapped={false} />
         </mesh>
       </group>
     </group>
@@ -169,6 +174,7 @@ function Drone({ stops }: { stops: { x: number; z: number; h: number }[] }) {
 
 /** Metrópolis: a faint skyline around the city. */
 function Skyline({ cx, cz }: { cx: number; cz: number }) {
+  const tn = useBuildingTones();
   const towers = useMemo(
     () =>
       Array.from({ length: 22 }, (_, i) => {
@@ -183,7 +189,7 @@ function Skyline({ cx, cz }: { cx: number; cz: number }) {
       {towers.map((t, i) => (
         <mesh key={i} position={[t.x, t.h / 2, t.z]}>
           <boxGeometry args={[t.w, t.h, t.w]} />
-          <meshStandardMaterial color="#3D3027" transparent opacity={0.55} />
+          <meshStandardMaterial color={tn.trim} transparent opacity={0.55} />
         </mesh>
       ))}
     </group>
@@ -224,9 +230,10 @@ function RoadCars({ roads }: { roads: CityRoad[] }) {
 }
 
 function StreetCar({ path, seed }: { path: { x: number; y: number }[]; seed: number }) {
+  const tn = useBuildingTones();
   const ref = useRef<Group>(null);
   const still = prefersReducedMotion();
-  const bodyColor = seed % 3 === 0 ? color.clayTop : seed % 3 === 1 ? color.gold : color.blueprint;
+  const bodyColor = seed % 3 === 0 ? tn.building : seed % 3 === 1 ? color.gold : color.blueprint;
   const speed = 0.22 + (seed % 3) * 0.06;
 
   useFrame(({ clock }) => {
@@ -258,7 +265,7 @@ function StreetCar({ path, seed }: { path: { x: number; y: number }[]; seed: num
       </mesh>
       <mesh position={[0, 0.1, -0.02]} castShadow>
         <boxGeometry args={[0.11, 0.06, 0.14]} />
-        <meshStandardMaterial color={color.clayLeft} roughness={0.9} />
+        <meshStandardMaterial color={tn.left} roughness={0.9} />
       </mesh>
     </group>
   );
@@ -278,6 +285,7 @@ export function CityExtras({
   rank?: RankId;
   lowGpu?: boolean;
 }) {
+  const tn = useBuildingTones();
   const b = cityBounds(buildings);
   const plaza = { x: b.minX - 4.2, z: b.cz };
   const stops = useMemo(
@@ -295,7 +303,7 @@ export function CityExtras({
         <group position={[plaza.x, 0, plaza.z]}>
           <mesh rotation-x={-Math.PI / 2} position={[0, 0.003, 0]} receiveShadow>
             <circleGeometry args={[1.9, 36]} />
-            <meshStandardMaterial color={color.road} roughness={1} />
+            <meshStandardMaterial color={tn.road} roughness={1} />
           </mesh>
           {equipped.has('park') && <Park />}
           {(rank === 'ciudad' || rank === 'metropolis') && (

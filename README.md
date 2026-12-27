@@ -117,6 +117,14 @@ The same index gives agents a building's **key files** when they start a task, p
 - The welcome and checklist texts live in **lazily loaded i18n namespaces**, so they cost nothing until needed.
 - To see the welcome again, open devtools on a repo with no tasks and run `localStorage.removeItem('nexo:onboarding-seen')`.
 
+### The brand knot and a theme that reaches everything
+
+- **One brand mark, the knot**: the app icon is the knot on bronze, and the tray and the in-app logo use the same mark.
+- **The welcome opens with the knot**: it draws itself, a spark detaches and becomes Lumi, the spark travels through the steps, and a closing pulse lights up the logo.
+- **The whole UI follows the chosen theme**: text, the logo accent, the terminals, the agent canvas, and the city's buildings, roofs, streets and minimap.
+- **City labels never stack**: overlapping labels are hidden instead of piling up.
+- **Toolbars wrap instead of overlapping** when the window is narrow.
+
 ### Quotas and usage
 
 Percentage used in each window, when it resets and whether you will make it at the current pace; a weekly report with what it would have cost through the API, first-attempt success and waste; and a quality and cost comparison by model and role. The **menu bar** icon shows your quotas without opening the window.
@@ -305,7 +313,7 @@ Internet connections: the one-time download of the embeddings model (Hugging Fac
 
 ## Status
 
-Phases 0 through 20 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome.
+Phases 0 through 21 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, and the brand knot with a theme that reaches everything.
 
 The full list, with what was verified in each phase, is in **[docs/STATUS.md](docs/STATUS.md)**.
 

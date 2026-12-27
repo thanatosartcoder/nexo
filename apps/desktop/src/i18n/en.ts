@@ -585,6 +585,7 @@ export const en: EnMessages = {
     showTaskList: 'Show task list',
     hideTaskList: 'Hide task list',
     showTaskListTitle: 'Show the side task list',
+    loadingCity: 'Building the city…',
     hideTaskListTitle: 'Collapse the side list to see the map full screen',
     searchBuilding: 'Search for a building on the map',
     searchBuildingTitle: 'Search for a building by name or path',

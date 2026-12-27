@@ -7,10 +7,10 @@
     </radialGradient>
   </defs>
   <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#g)"/>
-  <g transform="translate(512 520)" stroke-linejoin="round">
-    <path d="M0 -270 L234 -135 L234 135 L0 270 L-234 135 L-234 -135 Z" fill="#EFE4D4"/>
-    <path d="M0 0 L234 -135 L234 135 L0 270 Z" fill="#7DB38E"/>
-    <path d="M0 0 L-234 -135 L-234 135 L0 270 Z" fill="#D2C1AB"/>
-    <path d="M-234 -135 L0 0 L234 -135 M0 0 L0 270" fill="none" stroke="#1C1511" stroke-opacity="0.25" stroke-width="10"/>
+  <g transform="translate(152 152) scale(20)">
+    <path d="M30.5 9.5V26.5L13.5 18L30.5 9.5Z" fill="none" stroke="#D9B06A" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M5.5 9.5V26.5L22.5 18L5.5 9.5Z" fill="none" stroke="#F4EDE4" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M15.2 18.85L30.5 26.5" stroke="#D9B06A" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M18 15.1L18.8 17.2L20.9 18L18.8 18.8L18 20.9L17.2 18.8L15.1 18L17.2 17.2Z" fill="#EBC77A"/>
   </g>
 </svg>

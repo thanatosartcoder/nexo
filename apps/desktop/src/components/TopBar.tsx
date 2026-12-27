@@ -154,7 +154,7 @@ function QuotaPill({ provider, onOpen, open }: { provider: Provider; onOpen: () 
   const worst = windows.reduce<(typeof windows)[number] | undefined>((m, q) => (!m || q.usedPct > m.usedPct ? q : m), undefined);
   const known = !!worst;
   const pct = Math.round(worst?.usedPct ?? 0);
-  const tone = pct >= 95 ? color.danger : pct >= 80 ? color.warning : color.text2;
+  const tone = pct >= 95 ? color.danger : pct >= 80 ? color.warning : 'var(--color-text-2)';
   const name = provider === 'claude' ? 'Claude' : 'Gemini';
   return (
     <button
@@ -172,7 +172,7 @@ function QuotaPill({ provider, onOpen, open }: { provider: Provider; onOpen: () 
     >
       <ProviderIcon provider={provider} size={15} />
       <span className="text-text-2">{name}</span>
-      <span style={{ color: known ? tone : color.textMuted }}>
+      <span style={{ color: known ? tone : 'var(--color-text-muted)' }}>
         {known ? `${pct}%` : '—'}
         {known && worst.window === '7d' && <span className="ml-1 text-text-muted">{t('topbar.quota.weekShort')}</span>}
       </span>

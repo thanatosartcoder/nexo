@@ -76,6 +76,8 @@ export interface FinisherDeps {
   /** Starts the fly animation; return false when there is nothing to animate. */
   fly: () => boolean | void;
   close: () => void;
+  /** Called once when finishing starts, with whether Lumi flies (the closing spark and logo pulse hang off it). */
+  celebrate?: (flew: boolean) => void;
   setTimeout: (fn: () => void, ms: number) => unknown;
   clearTimeout: (id: unknown) => void;
 }
@@ -93,7 +95,9 @@ export function createFinisher(d: FinisherDeps): { finish: (o?: { fly?: boolean 
       } catch {
         /* private mode: it will show again */
       }
-      if (o?.fly === false || d.reducedMotion() || d.fly() === false) {
+      const flew = !(o?.fly === false || d.reducedMotion() || d.fly() === false);
+      d.celebrate?.(flew);
+      if (!flew) {
         d.close();
         return;
       }

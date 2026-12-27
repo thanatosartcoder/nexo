@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
 import type { Provider } from '@hub/shared';
 import { providerColor } from '@hub/ui';
 
@@ -42,8 +42,11 @@ export function Pill({
   );
 }
 
-export function Glass({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cx('glass rounded-[var(--radius-card)]', className)}>{children}</div>;
+export function Glass({ className, style, children }: { className?: string; style?: CSSProperties; children: ReactNode }) {
+  return (
+    <div className={cx('glass rounded-[var(--radius-card)]', className)} style={style}>{children}
+    </div>
+  );
 }
 
 /** Recognizable vector glyph per AI provider (Claude starburst, Gemini 4-point star, OpenCode nested square, Local chip). */

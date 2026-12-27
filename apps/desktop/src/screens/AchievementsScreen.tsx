@@ -145,7 +145,7 @@ function AchievementCard({ a, active, onClick }: { a: AchievementView; active: b
       </span>
       <p className={cx('text-[14px]', unlocked ? 'text-text' : 'text-text-2')}>{achievementName(a.id, a.name)}</p>
       <div className="mt-auto w-full">
-        <Bar value={a.progress} max={a.target} tone={unlocked ? color.gold : color.text2} />
+        <Bar value={a.progress} max={a.target} tone={unlocked ? color.gold : 'var(--color-text-2)'} />
         <p className="mt-1 font-mono text-[11px] text-text-muted">
           {a.progress} / {a.target}
         </p>

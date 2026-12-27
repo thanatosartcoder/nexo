@@ -73,7 +73,7 @@ function StepNode({ data }: NodeProps<Node<StepData>>) {
   const t = useT();
   const isApproval = data.role === 'approval';
   const p = isApproval ? undefined : providerOf(data.model, data.modelId);
-  const accent = isApproval ? color.warning : p ? providerColor[p] : color.textMuted;
+  const accent = isApproval ? color.warning : p ? providerColor[p] : 'var(--color-text-muted)';
   const cap = data.max ?? data.estimate;
   const pct = cap && data.tokens !== undefined ? Math.min(100, (data.tokens / cap) * 100) : undefined;
   return (
@@ -294,7 +294,7 @@ function Timeline({ steps, budget }: { steps: { label: string; tokens?: number; 
             className="flex h-full min-w-0 items-center overflow-hidden px-2"
             style={{
               width: `${(values[i]! / scale) * 100}%`,
-              background: s.provider ? providerColor[s.provider] : color.textMuted,
+              background: s.provider ? providerColor[s.provider] : 'var(--color-text-muted)',
               opacity: s.tokens === undefined ? 0.45 : 0.9,
             }}
           >
@@ -666,7 +666,7 @@ function Pipeline({ target }: { target: Target }) {
             target: dst,
             type: 'smoothstep',
             animated: next.state === 'active',
-            style: { stroke: next.state === 'pending' ? 'rgb(255 236 214 / 0.18)' : color.textMuted, strokeWidth: 1.5 },
+            style: { stroke: next.state === 'pending' ? 'rgb(var(--glass-rgb) / 0.2)' : 'var(--color-text-muted)', strokeWidth: 1.5 },
           });
         }
       }
@@ -685,7 +685,7 @@ function Pipeline({ target }: { target: Target }) {
           type: 'smoothstep',
           label: t('canvas.retryEdge', { max: d.onFail.max }),
           labelStyle: { fill: color.warning, fontSize: 10.5, fontFamily: 'var(--font-mono)' },
-          labelBgStyle: { fill: 'rgb(20 15 12 / 0.88)' },
+          labelBgStyle: { fill: 'var(--color-bg-deep)', fillOpacity: 0.88 },
           labelBgPadding: [6, 3],
           labelBgBorderRadius: 6,
           markerEnd: { type: MarkerType.ArrowClosed, color: color.warning, width: 14, height: 14 },
@@ -747,7 +747,7 @@ function Pipeline({ target }: { target: Target }) {
     <div className="flex min-h-0 min-w-0 flex-1 gap-4">
       <Palette mode={mode} models={models} defaultModel={defaultModel} onAdd={(r, m) => add(r, undefined, m)} why={why} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-        <div className="hub-flow glass relative min-h-0 flex-1 overflow-hidden rounded-[var(--radius-canvas)] !bg-[rgb(20_15_12/0.55)]" onDragOver={(e) => mode !== 'off' && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))} onDrop={onDrop}>
+        <div className="hub-flow glass relative min-h-0 flex-1 overflow-hidden rounded-[var(--radius-canvas)]" style={{ background: 'color-mix(in srgb, var(--color-bg-deep) 62%, transparent)' }} onDragOver={(e) => mode !== 'off' && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))} onDrop={onDrop}>
           {stepData.length === 0 ? (
             <div className="grid h-full place-items-center">
               <EmptyState pose="drawing" title={t('empty.canvas')} hint={editing ? t('canvas.emptyEditing') : undefined} />
@@ -780,7 +780,7 @@ function Pipeline({ target }: { target: Target }) {
               fitView
               fitViewOptions={{ padding: 0.18, maxZoom: 1.1 }}
             >
-              <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="rgb(255 236 214 / 0.09)" />
+              <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="rgb(var(--glass-rgb) / 0.12)" />
               <Controls showInteractive={false} position="bottom-right" />
             </ReactFlow>
           )}

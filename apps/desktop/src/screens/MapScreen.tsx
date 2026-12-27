@@ -27,8 +27,8 @@ import {
   X,
 } from 'lucide-react';
 import { color, providerColor } from '@hub/ui';
-import { City } from '../city/City';
-import { roleLabel } from '../city/BuildingMesh';
+import { roleLabel } from '../city/roleLabel';
+import { useBuildingTones } from '../city/buildingTones';
 import { Minimap, type CameraViewport, type CityLayer } from '../city/Minimap';
 import { LanguageBar } from '../components/LanguageBar';
 import { TaskList } from '../components/TaskList';
@@ -37,6 +37,7 @@ import { useHub } from '../state/store';
 import { fmt, useT, type MessageKey } from '../i18n';
 import { moduleLabel } from '../city/moduleLabel';
 
+const City = lazy(() => import('../city/City').then((m) => ({ default: m.City })));
 const BuildingPlan = lazy(() => import('../plan/BuildingPlan').then((m) => ({ default: m.BuildingPlan })));
 
 const LAYERS: { id: CityLayer; label: MessageKey; desc: MessageKey }[] = [
@@ -174,7 +175,7 @@ function FlowPanel() {
   const hasTopBar = useHub((s) => s.cityScope.length > 0 || s.repoLanguages.length > 0 || Boolean(s.cityImpact));
   if (!workflow) return null;
   return (
-    <Glass className={cx('absolute left-5 w-[260px] p-4', hasTopBar ? 'top-[76px]' : 'top-5')}>
+    <Glass className={cx('absolute left-5 w-[260px] p-4', !hasTopBar && 'top-5')} style={hasTopBar ? { top: 'calc(var(--toolbar-h, 40px) + 36px)' } : undefined}>
       <p className="label-mono">{t('map.flowHeading', { name: workflow.name })}</p>
       <h3 className="mt-1.5 text-[15px] font-light text-text">
         {t('map.applyFlowTo')}{' '}
@@ -473,18 +474,19 @@ function BuildingCard() {
 function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boolean }) {
   const hasLocal = useHub((s) => Boolean(s.settings?.local?.baseUrl?.trim()));
   const t = useT();
+  const tn = useBuildingTones();
   const items = impactActive
     ? [
         { c: '#69B3F2', label: t('map.legendTouched') },
         { c: '#4A90D9', label: t('map.legendImpactRoads') },
-        { c: '#5A4D43', label: t('map.legendUnchanged') },
+        { c: tn.trim, label: t('map.legendUnchanged') },
       ]
     : layer === 'churn'
       ? [
-          { c: '#B9AB99', label: t('map.legendChurnNone') },
+          { c: tn.neutral, label: t('map.legendChurnNone') },
           { c: '#E3B25E', label: t('map.legendChurnMid') },
           { c: '#E05A47', label: t('map.legendChurnHot') },
-          { c: color.road, label: t('map.legendRoadsShort') },
+          { c: tn.road, label: t('map.legendRoadsShort') },
         ]
       : layer === 'untested'
         ? [
@@ -500,7 +502,7 @@ function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boole
             ]
           : layer === 'failures'
             ? [
-                { c: '#B9AB99', label: t('map.legendNoFailures') },
+                { c: tn.neutral, label: t('map.legendNoFailures') },
                 { c: '#E3B25E', label: t('map.legendSomeFailures') },
                 { c: '#E05A47', label: t('map.legendHighFailures') },
               ]
@@ -508,8 +510,8 @@ function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boole
                 { c: color.gemini, label: t('map.legendGeminiWorking') },
                 { c: color.claude, label: t('map.legendClaudeWorking') },
                 ...(hasLocal ? [{ c: providerColor.local, label: t('map.legendLocalWorking') }] : []),
-                { c: color.clayTop, label: t('map.legendHeight') },
-                { c: color.road, label: t('map.legendRoads') },
+                { c: tn.building, label: t('map.legendHeight') },
+                { c: tn.road, label: t('map.legendRoads') },
                 { c: color.hardhat, label: t('map.legendWorker') },
               ];
   return (
@@ -944,6 +946,17 @@ export function MapScreen() {
     return () => window.removeEventListener('keydown', onKey);
   }, [mode, paletteOpen, selected, buildings, cityScope, enterCity]);
 
+  // Publishes the real toolbar height (it wraps on narrow windows) so absolute panels sit below it.
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = toolbarRef.current;
+    const host = el?.parentElement;
+    if (!el || !host) return;
+    const ro = new ResizeObserver(() => host.style.setProperty('--toolbar-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mapView]);
+
   return (
     <div className="flex min-h-0 flex-1 gap-4">
       {!listCollapsed && <TaskList />}
@@ -953,6 +966,7 @@ export function MapScreen() {
             <BuildingPlan />
           </Suspense>
         ) : (
+        <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-text-muted">{t('map.loadingCity')}</div>}>
         <City
           buildings={buildings}
           selected={selected}
@@ -973,6 +987,7 @@ export function MapScreen() {
           resetSeq={resetSeq}
           onViewportChange={handleViewportChange}
         />
+        </Suspense>
         )}
         {mapView === 'plan' && (
           <Pill
@@ -984,7 +999,8 @@ export function MapScreen() {
           </Pill>
         )}
         {mapView === 'city' && (<>
-        <div className="absolute left-5 top-5 z-20 flex max-w-[52%] flex-wrap items-center gap-2">
+        <div ref={toolbarRef} className="pointer-events-none absolute left-5 right-5 top-5 z-20 flex flex-wrap items-start justify-between gap-2">
+        <div className="pointer-events-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <BreadcrumbBar />
           <RepoLanguagesPill />
           {cityImpact && (
@@ -1007,23 +1023,7 @@ export function MapScreen() {
             </div>
           )}
         </div>
-        <FlowPanel />
-        <BuildingCard />
-        {showMinimap && (
-          <Minimap
-            buildings={buildings}
-            roads={roads}
-            selected={selected}
-            impactCounts={impactCounts}
-            layer={layer}
-            layerValues={layerValues}
-            subscribeViewport={subscribeViewport}
-            lastViewportRef={lastViewportRef}
-            onJump={jumpToBuilding}
-            onPan={handleMinimapPan}
-          />
-        )}
-        <div className="absolute right-5 top-5 flex items-center gap-2">
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-2">
           <Pill
             aria-label={listCollapsed ? t('map.showTaskList') : t('map.hideTaskList')}
             title={listCollapsed ? t('map.showTaskListTitle') : t('map.hideTaskListTitle')}
@@ -1178,6 +1178,23 @@ export function MapScreen() {
             <RotateCw size={16} />
           </Pill>
         </div>
+        </div>
+        <FlowPanel />
+        <BuildingCard />
+        {showMinimap && (
+          <Minimap
+            buildings={buildings}
+            roads={roads}
+            selected={selected}
+            impactCounts={impactCounts}
+            layer={layer}
+            layerValues={layerValues}
+            subscribeViewport={subscribeViewport}
+            lastViewportRef={lastViewportRef}
+            onJump={jumpToBuilding}
+            onPan={handleMinimapPan}
+          />
+        )}
         <Legend layer={layer} impactActive={Boolean(impactCounts)} />
         </>)}
       </div>

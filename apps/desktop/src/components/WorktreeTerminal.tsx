@@ -3,28 +3,10 @@ import { RotateCw, Terminal as TerminalIcon } from 'lucide-react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { color } from '@hub/ui';
 import { subscribeShell } from '../state/shellBus';
 import { useHub } from '../state/store';
 import { t as tNow, useT } from '../i18n';
-
-const THEME = {
-  background: color.bgDeep,
-  foreground: color.text,
-  cursor: color.cta,
-  cursorAccent: color.bgDeep,
-  selectionBackground: 'rgba(255, 236, 214, 0.22)',
-  black: color.bgDeep,
-  red: color.danger,
-  green: color.gemini,
-  yellow: color.warning,
-  blue: color.blueprint,
-  magenta: color.claude,
-  cyan: '#8FC3B6',
-  white: color.text,
-  brightBlack: color.textMuted,
-  brightWhite: '#FFFFFF',
-};
+import { xtermTheme } from './xtermTheme';
 
 /**
  * Interactive PTY terminal bound to a task's worktree (Plan 4, Fase 12.2).
@@ -33,6 +15,10 @@ const THEME = {
 export function WorktreeTerminal({ taskId }: { taskId: string }) {
   const t = useT();
   const send = useHub((s) => s.send);
+  const themeId = useHub((s) => s.theme);
+  const themeRef = useRef(themeId);
+  themeRef.current = themeId;
+  const termRef = useRef<XTerm | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [meta, setMeta] = useState<{ cwd?: string; shell?: string; closed?: boolean }>({});
   const [restartKey, setRestartKey] = useState(0);
@@ -43,7 +29,7 @@ export function WorktreeTerminal({ taskId }: { taskId: string }) {
     setMeta({});
 
     const term = new XTerm({
-      theme: THEME,
+      theme: xtermTheme(themeRef.current),
       // i18n-ignore font family
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontSize: 12,
@@ -51,6 +37,7 @@ export function WorktreeTerminal({ taskId }: { taskId: string }) {
       cursorBlink: true,
       scrollback: 5000,
     });
+    termRef.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
@@ -96,8 +83,13 @@ export function WorktreeTerminal({ taskId }: { taskId: string }) {
       unsub();
       send({ c: 'shell.close', taskId });
       term.dispose();
+      termRef.current = null;
     };
   }, [taskId, send, restartKey]);
+
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = xtermTheme(themeId);
+  }, [themeId]);
 
   const shortCwd = meta.cwd?.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
 

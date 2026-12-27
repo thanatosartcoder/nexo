@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import type { Group, Mesh, MeshStandardMaterial } from 'three';
 import type { Building } from '@hub/shared';
+import { useBuildingTones } from './buildingTones';
 import { color } from '@hub/ui';
 import { prefersReducedMotion } from './constants';
 
@@ -77,6 +78,7 @@ function Scaffold({ w, d, h }: { w: number; d: number; h: number }) {
 }
 
 function Crane({ w, d, h }: { w: number; d: number; h: number }) {
+  const tn = useBuildingTones();
   const hook = useRef<Group>(null);
   const reduced = useMemo(prefersReducedMotion, []);
   const mastH = 1.1;
@@ -99,11 +101,11 @@ function Crane({ w, d, h }: { w: number; d: number; h: number }) {
         <group ref={hook}>
           <mesh position={[0, 0.12, 0]}>
             <cylinderGeometry args={[0.006, 0.006, 0.5]} />
-            <meshStandardMaterial color="#8A7A6A" />
+            <meshStandardMaterial color={tn.trim} />
           </mesh>
           <mesh castShadow>
             <torusGeometry args={[0.05, 0.015, 6, 12, Math.PI * 1.4]} />
-            <meshStandardMaterial color="#8A7A6A" metalness={0.5} />
+            <meshStandardMaterial color={tn.trim} metalness={0.5} />
           </mesh>
         </group>
       </group>
@@ -112,6 +114,7 @@ function Crane({ w, d, h }: { w: number; d: number; h: number }) {
 }
 
 function Lens({ h }: { h: number }) {
+  const tn = useBuildingTones();
   const ref = useRef<Group>(null);
   const reduced = useMemo(prefersReducedMotion, []);
   useFrame(({ clock }) => {
@@ -123,7 +126,7 @@ function Lens({ h }: { h: number }) {
     <group ref={ref} position={[0, h + 0.9, 0]}>
       <mesh>
         <torusGeometry args={[0.26, 0.04, 10, 28]} />
-        <meshStandardMaterial color={color.clayTop} />
+        <meshStandardMaterial color={tn.building} />
       </mesh>
       <mesh>
         <circleGeometry args={[0.24, 28]} />
@@ -131,13 +134,14 @@ function Lens({ h }: { h: number }) {
       </mesh>
       <mesh position={[0.24, -0.28, 0]} rotation-z={0.7}>
         <cylinderGeometry args={[0.035, 0.035, 0.32]} />
-        <meshStandardMaterial color={color.clayLeft} />
+        <meshStandardMaterial color={tn.left} />
       </mesh>
     </group>
   );
 }
 
 function RoofBlink({ w, d, h }: { w: number; d: number; h: number }) {
+  const tn = useBuildingTones();
   const mat = useRef<MeshStandardMaterial>(null);
   const reduced = useMemo(prefersReducedMotion, []);
   useFrame(({ clock }) => {
@@ -147,12 +151,13 @@ function RoofBlink({ w, d, h }: { w: number; d: number; h: number }) {
   return (
     <mesh position={[0, h + 0.012, 0]} rotation-x={-Math.PI / 2}>
       <planeGeometry args={[w * 0.92, d * 0.92]} />
-      <meshStandardMaterial ref={mat} color="#FFF3DF" emissive="#FFE2A8" toneMapped={false} />
+      <meshStandardMaterial ref={mat} color={tn.buildingLit} emissive={tn.buildingLit} toneMapped={false} />
     </mesh>
   );
 }
 
 function Flag({ w, d, h }: { w: number; d: number; h: number }) {
+  const tn = useBuildingTones();
   const cloth = useRef<Mesh>(null);
   useFrame(({ clock }) => {
     if (cloth.current) cloth.current.rotation.y = Math.sin(clock.elapsedTime * 3) * 0.25;
@@ -161,7 +166,7 @@ function Flag({ w, d, h }: { w: number; d: number; h: number }) {
     <group position={[-w * 0.3, h, -d * 0.3]}>
       <mesh position={[0, 0.45, 0]}>
         <cylinderGeometry args={[0.015, 0.015, 0.9]} />
-        <meshStandardMaterial color={color.clayLeft} />
+        <meshStandardMaterial color={tn.left} />
       </mesh>
       <mesh ref={cloth} position={[0.2, 0.78, 0]}>
         <planeGeometry args={[0.38, 0.22]} />

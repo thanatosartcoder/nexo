@@ -585,6 +585,7 @@ export const es = {
     showTaskList: 'Mostrar lista de tareas',
     hideTaskList: 'Ocultar lista de tareas',
     showTaskListTitle: 'Mostrar lista lateral de tareas',
+    loadingCity: 'Construyendo la ciudad…',
     hideTaskListTitle: 'Colapsar lista lateral para ver el mapa a pantalla completa',
     searchBuilding: 'Buscar edificio en el mapa',
     searchBuildingTitle: 'Buscar edificio por nombre o ruta',

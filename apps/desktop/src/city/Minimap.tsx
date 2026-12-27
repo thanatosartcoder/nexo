@@ -1,6 +1,8 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { Building, CityRoad } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
+import { buildingTones } from './buildingTones';
+import { useHub } from '../state/store';
 import { activeProvider } from './constants';
 import { fmt, useT } from '../i18n';
 import { moduleLabel } from './moduleLabel';
@@ -43,6 +45,7 @@ export const Minimap = memo(function Minimap({
   onPan: (x: number, z: number) => void;
 }) {
   const t = useT();
+  const themeId = useHub((s) => s.theme);
   const svgRef = useRef<SVGSVGElement>(null);
   const polyRef = useRef<SVGPolygonElement>(null);
   const dotRef = useRef<SVGCircleElement>(null);
@@ -143,7 +146,7 @@ export const Minimap = memo(function Minimap({
 
   const fillFor = (b: Building): string => {
     if (impactActive) {
-      return (impactCounts?.get(b.module) ?? 0) > 0 ? '#69B3F2' : 'rgb(255 236 214 / 0.16)';
+      return (impactCounts?.get(b.module) ?? 0) > 0 ? '#69B3F2' : 'rgb(var(--glass-rgb) / 0.16)';
     }
     const prov = activeProvider(b);
     if (prov === 'gemini') return color.gemini;
@@ -152,11 +155,11 @@ export const Minimap = memo(function Minimap({
     if (prov === 'local') return providerColor.local;
     if (layer !== 'normal') {
       const v = layerValues.get(b.module) ?? -1;
-      if (v < 0) return 'rgb(255 236 214 / 0.22)';
+      if (v < 0) return 'rgb(var(--glass-rgb) / 0.26)';
       if (layer === 'untested') return v >= 0.7 ? '#E05A47' : v >= 0.3 ? '#E3B25E' : '#5FA67A';
-      return v >= 0.65 ? '#E05A47' : v >= 0.25 ? '#E3B25E' : '#B9AB99';
+      return v >= 0.65 ? '#E05A47' : v >= 0.25 ? '#E3B25E' : buildingTones(themeId).neutral;
     }
-    return color.clayTop;
+    return buildingTones(themeId).building;
   };
 
   return (
@@ -187,7 +190,7 @@ export const Minimap = memo(function Minimap({
               key={`${r.from}-${r.to}-${idx}`}
               points={pts}
               fill="none"
-              stroke={hit ? '#69B3F2' : 'rgb(255 236 214 / 0.14)'}
+              stroke={hit ? '#69B3F2' : 'rgb(var(--glass-rgb) / 0.16)'}
               strokeWidth={hit ? 1.8 : 1}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -217,7 +220,7 @@ export const Minimap = memo(function Minimap({
                 height={rh}
                 rx={2.5}
                 fill={fillFor(b)}
-                stroke={isSel ? color.cta : 'rgb(20 15 12 / 0.8)'}
+                stroke={isSel ? color.cta : 'var(--color-bg-deep)'}
                 strokeWidth={isSel ? 1.8 : 0.8}
               />
               {hasAgent && <circle cx={cx} cy={cy} r={2.3} fill={color.gold} />}
@@ -228,7 +231,7 @@ export const Minimap = memo(function Minimap({
         <polygon
           ref={polyRef}
           points=""
-          fill="rgb(244 237 228 / 0.08)"
+          fill="rgb(var(--glass-rgb) / 0.1)"
           stroke={color.cta}
           strokeOpacity={0.85}
           strokeWidth={1.3}

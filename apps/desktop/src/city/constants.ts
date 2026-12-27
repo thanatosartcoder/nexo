@@ -16,7 +16,6 @@ export function activeProvider(b: Building): Provider | undefined {
 }
 
 export const tint = {
-  clay: new Color(color.clayTop),
   claude: new Color(color.claude),
   gemini: new Color(color.gemini),
   opencode: new Color(color.blueprint),

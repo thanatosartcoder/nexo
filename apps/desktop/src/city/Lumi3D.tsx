@@ -21,6 +21,7 @@ import { useHub } from '../state/store';
 import { MANTLE } from '../components/lumi/Lumi';
 import { LumiPanel } from '../components/lumi/LumiPanel';
 import { useLumiState } from '../components/lumi/useLumiState';
+import { useBuildingTones } from './buildingTones';
 import { buildingHeight, hash, prefersReducedMotion, tint } from './constants';
 import { lumiSpot, POND_RADIUS } from './lumiSpot';
 
@@ -147,6 +148,7 @@ export default function Lumi3D({ buildings, roads, lowGpu, animate }: Lumi3DProp
   }, [mood, fx, invalidate]);
 
   // --- Light balls: a fixed pool, launched when a task turns running.
+  const tones = useBuildingTones();
   const balls = useMemo<Ball[]>(
     () => Array.from({ length: BALLS }, () => ({ start: IDLE, from: new Vector3(), ctrl: new Vector3(), to: new Vector3(), color: new Color() })),
     [],
@@ -170,12 +172,14 @@ export default function Lumi3D({ buildings, roads, lowGpu, animate }: Lumi3DProp
       // Quadratic Bézier: a control point 4 above the chord midpoint peaks the arc 2 above it.
       slot.ctrl.addVectors(slot.from, slot.to).multiplyScalar(0.5);
       slot.ctrl.y += 4;
-      slot.color.copy(tint[task.model.provider] ?? tint.clay);
+      const tinted = tint[task.model.provider];
+      if (tinted) slot.color.copy(tinted);
+      else slot.color.set(tones.building);
       slot.start = QUEUED;
       launched = true;
     }
     if (launched) invalidate();
-  }, [tasks, buildings, fx, balls, spot.x, spot.z, invalidate]);
+  }, [tasks, buildings, fx, balls, spot.x, spot.z, invalidate, tones.building]);
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;

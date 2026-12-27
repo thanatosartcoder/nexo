@@ -48,7 +48,7 @@ describe('flyDelta', () => {
 });
 
 import { vi } from 'vitest';
-import { FLY_MS, createFinisher } from './welcomeLogic';
+import { FLY_MS, createFinisher, type FinisherDeps } from './welcomeLogic';
 import { ONBOARDING_SEEN_KEY } from './welcomeGate';
 
 describe('createFinisher', () => {
@@ -139,5 +139,20 @@ describe('shouldFly', () => {
   it('never over the city or with the mascot off', () => {
     expect(shouldFly({ step: 0, cityVisible: true, mascotOn: true })).toBe(false);
     expect(shouldFly({ step: 5, cityVisible: false, mascotOn: false })).toBe(false);
+  });
+});
+
+describe('createFinisher celebrate', () => {
+  const run = (o?: { fly?: boolean }, over: Partial<FinisherDeps> = {}) => {
+    const celebrate = vi.fn();
+    const f = createFinisher({ storage: () => undefined, reducedMotion: () => false, fly: () => true, close: vi.fn(), celebrate, setTimeout: () => 1, clearTimeout: vi.fn(), ...over });
+    f.finish(o);
+    return celebrate;
+  };
+  it('tells whether Lumi flew, once', () => {
+    expect(run()).toHaveBeenCalledWith(true);
+    expect(run({ fly: false })).toHaveBeenCalledWith(false);
+    expect(run(undefined, { reducedMotion: () => true })).toHaveBeenCalledWith(false);
+    expect(run(undefined, { fly: () => false })).toHaveBeenCalledWith(false);
   });
 });

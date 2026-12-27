@@ -2,37 +2,23 @@ import { useEffect, useRef } from 'react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { color } from '@hub/ui';
 import { useT } from '../i18n';
-
-const THEME = {
-  background: color.bgDeep,
-  foreground: color.text2,
-  cursor: color.text,
-  cursorAccent: color.bgDeep,
-  selectionBackground: 'rgba(255, 236, 214, 0.2)',
-  black: color.bgDeep,
-  red: color.danger,
-  green: color.gemini,
-  yellow: color.warning,
-  blue: color.blueprint,
-  magenta: color.claude,
-  cyan: '#8FC3B6',
-  white: color.text,
-  brightBlack: color.textMuted,
-  brightWhite: '#FFFFFF',
-};
+import { useHub } from '../state/store';
+import { xtermTheme } from './xtermTheme';
 
 /** Live CLI output (xterm.js). Appends only the chunks it hasn't written yet. */
 export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string }) {
   const t = useT();
+  const themeId = useHub((s) => s.theme);
+  const themeRef = useRef(themeId);
+  themeRef.current = themeId;
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<XTerm>(null);
   const written = useRef(0);
 
   useEffect(() => {
     const xt = new XTerm({
-      theme: THEME,
+      theme: xtermTheme(themeRef.current),
       // i18n-ignore font family
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
       fontSize: 12,
@@ -56,6 +42,10 @@ export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string 
       term.current = null;
     };
   }, [runKey]);
+
+  useEffect(() => {
+    if (term.current) term.current.options.theme = xtermTheme(themeId);
+  }, [themeId]);
 
   useEffect(() => {
     const xt = term.current;

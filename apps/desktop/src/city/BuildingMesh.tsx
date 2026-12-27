@@ -4,7 +4,9 @@ import { Html, Line, RoundedBox } from '@react-three/drei';
 import { Color, InstancedMesh, MeshStandardMaterial, Object3D, type Group } from 'three';
 import type { Building } from '@hub/shared';
 import type { Celebration } from '../state/store';
-import { color } from '@hub/ui';
+import { THEMES, color } from '@hub/ui';
+import { buildingTones } from './buildingTones';
+import { useHub } from '../state/store';
 import { WINDOW_ROW, activeProvider, buildingHeight, hash, tint } from './constants';
 import { StageProps } from './StageProps';
 import { Crown } from './Cosmetics';
@@ -14,13 +16,13 @@ import { xpLabel } from '../state/gameLabels';
 import { t, useT } from '../i18n';
 import type { MessageKey } from '../i18n';
 import { moduleLabel } from './moduleLabel';
+import { labelRegistry } from './labelRegistry';
+import { roleLabel } from './roleLabel';
 
 const IMPACT_HIT = new Color('#69B3F2');
-const IMPACT_DIM = new Color('#5A4D43');
-const LAYER_NEUTRAL = new Color('#B9AB99');
 
-function layerTint(layer: CityLayer, value: number): Color {
-  if (value < 0) return LAYER_NEUTRAL;
+function layerTint(layer: CityLayer, value: number, neutral: Color): Color {
+  if (value < 0) return neutral;
   const v = Math.max(0, Math.min(1, value));
   if (layer === 'untested') {
     // 0 = well tested (green) → 0.5 = partial (amber) → 1 = no tests (coral-red)
@@ -28,12 +30,12 @@ function layerTint(layer: CityLayer, value: number): Color {
     return new Color('#E3B25E').lerp(new Color('#E05A47'), (v - 0.5) * 2);
   }
   if (layer === 'complexity') {
-    if (v <= 0.01) return LAYER_NEUTRAL;
+    if (v <= 0.01) return neutral;
     if (v < 0.5) return new Color('#8BA4C4').lerp(new Color('#E3B25E'), v * 2);
     return new Color('#E3B25E').lerp(new Color('#E05A47'), (v - 0.5) * 2);
   }
   // churn & failures
-  if (v <= 0.01) return LAYER_NEUTRAL;
+  if (v <= 0.01) return neutral;
   if (v < 0.5) return new Color('#C9B28B').lerp(new Color('#E3B25E'), v * 2);
   return new Color('#E3B25E').lerp(new Color('#E05A47'), (v - 0.5) * 2);
 }
@@ -66,7 +68,7 @@ function boxEdges(w: number, h: number, d: number, pad = 0.02): [number, number,
 }
 
 /** Window instances on all four faces; lit share follows 30-day churn (SPEC §10.1). */
-function Windows({ w, d, h, churn, seed, glow, night }: { w: number; d: number; h: number; churn: number; seed: number; glow: Color; night?: boolean }) {
+function Windows({ w, d, h, churn, seed, glow, dim, night }: { w: number; d: number; h: number; churn: number; seed: number; glow: Color; dim: string; night?: boolean }) {
   const litRef = useRef<InstancedMesh>(null);
   const darkRef = useRef<InstancedMesh>(null);
 
@@ -124,7 +126,7 @@ function Windows({ w, d, h, churn, seed, glow, night }: { w: number; d: number; 
       </instancedMesh>
       <instancedMesh ref={darkRef} args={[undefined, undefined, Math.max(1, dark.length)]}>
         <planeGeometry args={[0.16, 0.22]} />
-        <meshStandardMaterial color={color.bgTop} transparent opacity={0.28} />
+        <meshStandardMaterial color={dim} transparent opacity={0.28} />
       </instancedMesh>
     </>
   );
@@ -172,26 +174,46 @@ export const BuildingMesh = memo(function BuildingMesh({
   const reveal = useRef(REVEAL_IDLE);
   const invalidate = useThree((st) => st.invalidate);
   const [hovered, setHovered] = useState(false);
+  const labelRef = useRef<HTMLSpanElement>(null);
   const prevFloors = useRef(building.floorsEarned);
   const popT = useRef(0);
 
   const w = building.footprint.w * 0.86;
   const d = building.footprint.d * 0.86;
   const h = buildingHeight(building);
+  const labelChars = moduleLabel(building.module, t).length + (building.hasChildren && building.childCount ? 3 : 0);
+  const labelAlways = selected || hovered;
+  const labelPriority = building.loc || w * d;
+  // Registers the label anchor so LabelCollider can hide labels that stack on screen.
+  useEffect(() => {
+    const obj = rootRef.current;
+    if (!obj) return;
+    labelRegistry.set(building.module, { obj, el: labelRef, anchorY: h + 0.9, chars: labelChars, priority: labelPriority, always: labelAlways });
+    invalidate();
+    return () => {
+      labelRegistry.delete(building.module);
+    };
+  }, [building.module, h, labelChars, labelPriority, labelAlways, invalidate]);
   const provider = activeProvider(building);
-  const layerColor = useMemo(() => (layer !== 'normal' ? layerTint(layer, layerValue) : tint.clay), [layer, layerValue]);
+  const themeId = useHub((s) => s.theme);
+  const pal = THEMES[themeId] ?? THEMES.espresso;
+  const tones = buildingTones(themeId);
+  const clay = useMemo(() => new Color(tones.building), [tones.building]);
+  const neutral = useMemo(() => new Color(tones.neutral), [tones.neutral]);
+  const impactDim = useMemo(() => new Color(tones.trim), [tones.trim]);
+  const layerColor = useMemo(() => (layer !== 'normal' ? layerTint(layer, layerValue, neutral) : clay), [layer, layerValue, clay, neutral]);
   const target = impactActive
     ? impactCount > 0
       ? IMPACT_HIT
-      : IMPACT_DIM
+      : impactDim
     : provider
       ? tint[provider]
       : layer !== 'normal'
         ? layerColor
-        : tint.clay;
+        : clay;
   const glow = useMemo(
-    () => new Color(impactActive && impactCount > 0 ? '#E6F4FF' : provider ? '#FFF3DF' : layer !== 'normal' ? '#FFE5B4' : '#F7D9A8'),
-    [impactActive, impactCount, provider, layer],
+    () => new Color(impactActive && impactCount > 0 ? '#E6F4FF' : provider || layer !== 'normal' ? tones.glow : tones.buildingLit),
+    [impactActive, impactCount, provider, layer, tones.buildingLit],
   );
   const edges = useMemo(() => boxEdges(w, h, d), [w, h, d]);
 
@@ -249,7 +271,7 @@ export const BuildingMesh = memo(function BuildingMesh({
       {/* Plot slab */}
       <mesh position={[0, 0.02, 0]} receiveShadow>
         <boxGeometry args={[w + 0.5, 0.04, d + 0.5]} />
-        <meshStandardMaterial color={selected ? '#3A2D22' : color.road} roughness={1} />
+        <meshStandardMaterial color={selected ? pal.gridSection : pal.road} roughness={1} />
       </mesh>
 
       <group ref={popRef}>
@@ -272,7 +294,7 @@ export const BuildingMesh = memo(function BuildingMesh({
             document.body.style.cursor = '';
           }}
         >
-          <meshStandardMaterial ref={matRef} color={tint.clay} roughness={0.92} metalness={0} />
+          <meshStandardMaterial ref={matRef} color={clay} roughness={0.92} metalness={0} />
         </RoundedBox>
         {(selected || hovered) && (
           <Line
@@ -287,13 +309,13 @@ export const BuildingMesh = memo(function BuildingMesh({
         )}
 
         <group position={[0, 0.04, 0]}>
-          <Windows w={w} d={d} h={h} churn={building.churn30d} seed={index + 1} glow={glow} night={night} />
+          <Windows w={w} d={d} h={h} churn={building.churn30d} seed={index + 1} glow={glow} dim={pal.bgTop} night={night} />
         </group>
 
         {/* Rooftop machine room */}
         <mesh position={[w * 0.18, h + 0.04 + 0.14, -d * 0.15]} castShadow>
           <boxGeometry args={[w * 0.32, 0.28, d * 0.28]} />
-          <meshStandardMaterial color={color.clayLeft} roughness={0.95} />
+          <meshStandardMaterial color={tones.left} roughness={0.95} />
         </mesh>
 
         <StageProps building={building} w={w} d={d} h={h + 0.04} />
@@ -335,7 +357,7 @@ export const BuildingMesh = memo(function BuildingMesh({
                           ? color.gemini
                           : i === building.currentStage!.step - 1
                             ? color.text
-                            : 'rgb(255 236 214 / 0.2)',
+                            : 'rgb(var(--glass-rgb) / 0.2)',
                     }}
                   />
                 ))}
@@ -348,7 +370,9 @@ export const BuildingMesh = memo(function BuildingMesh({
             </span>
           )}
           <span
-            className={`label-mono inline-flex items-center gap-1.5 rounded-full bg-[rgb(28_21_17/0.76)] px-2.5 py-0.5 ${
+            ref={labelRef}
+            style={{ background: 'color-mix(in srgb, var(--color-bg-deep) 78%, transparent)', transition: 'opacity 150ms' }}
+            className={`label-mono inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${
               selected ? '!text-text ring-1 ring-cta/60' : impactActive && impactCount > 0 ? '!text-[#DCEFFF] ring-1 ring-[#69B3F2]/70' : '!text-text-2'
             }`}
           >
@@ -364,20 +388,3 @@ export const BuildingMesh = memo(function BuildingMesh({
     </group>
   );
 });
-
-export function roleLabel(role: string): string {
-  const map: Record<string, MessageKey> = {
-    planner: 'city.rolePlanner',
-    investigator: 'city.roleInvestigator',
-    implementer: 'city.roleImplementer',
-    reviewer: 'city.roleReviewer',
-    tester: 'city.roleTester',
-    docs: 'city.roleDocs',
-    arena: 'city.roleArena',
-    approval: 'city.roleApproval',
-    parallel: 'city.roleParallel',
-    custom: 'city.roleCustom',
-  };
-  const key = map[role];
-  return key ? t(key) : role;
-}
