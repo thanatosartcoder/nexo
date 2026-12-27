@@ -10,6 +10,7 @@ import { playSound } from '../../state/sounds';
 import { useT, setLocale, useLocale } from '../../i18n';
 import { useHub } from '../../state/store';
 import { Pill, Toggle, cx } from '../../components/primitives';
+import { Lumi } from '../../components/lumi/Lumi';
 import { Section } from './shared';
 
 export function GeneralSection() {
@@ -120,6 +121,19 @@ export function GeneralSection() {
             checked={!!settings.lowGpu}
             onChange={(v) => send({ c: 'settings.update', patch: { lowGpu: v } })}
           />
+        </div>
+      </Section>
+
+      <Section title={t('settings.mascot.title')} hint={t('settings.mascot.hint')}>
+        <div className="flex items-center gap-4">
+          <Lumi size="md" mood="idle" label={t('lumi.aria.idle')} />
+          <div className="min-w-0 flex-1">
+            <Toggle
+              label={t('settings.mascot.toggle')}
+              checked={settings.mascot !== false}
+              onChange={(next) => send({ c: 'settings.update', patch: { mascot: next } })}
+            />
+          </div>
         </div>
       </Section>
 

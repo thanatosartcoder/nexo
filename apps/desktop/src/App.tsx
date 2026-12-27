@@ -9,6 +9,8 @@ import { TopBar } from './components/TopBar';
 import { SwitchNotice } from './components/SwitchNotice';
 import { PermissionPrompt } from './components/PermissionPrompt';
 import { Toasts } from './components/Toasts';
+import { LumiStyles } from './components/lumi/LumiStyles';
+import { useMascotEnabled } from './components/lumi/Lumi';
 import { Glass, Pill } from './components/primitives';
 import { CommandPalette } from './components/CommandPalette';
 import { MapScreen } from './screens/MapScreen';
@@ -192,6 +194,7 @@ function TrayBridge() {
 }
 
 export function App() {
+  const mascot = useMascotEnabled();
   const section = useHub((s) => s.section);
   const mapView = useHub((s) => s.mapView);
   const closePlan = useHub((s) => s.closePlan);
@@ -263,6 +266,7 @@ export function App() {
       <PermissionPrompt />
       <SwitchNotice />
       <Toasts />
+      {mascot && <LumiStyles />}
     </div>
   );
 }

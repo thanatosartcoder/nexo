@@ -221,6 +221,11 @@ export const es = {
       useDetected: 'Usar detectado: {command}',
       testCmdHint: 'Máximo 5 min por ejecución. Por seguridad nunca se ejecuta un comando sin que tú lo confirmes aquí. Vacío = desactivado.',
     },
+    mascot: {
+      title: 'Lumi, la mascota',
+      hint: 'Lumi te acompaña en la barra superior, anuncia lo importante y vive en la ciudad. Si la apagas, los avisos vuelven a ser notificaciones normales.',
+      toggle: 'Mostrar a Lumi',
+    },
     tray: {
       title: 'Notificaciones y barra de menús',
       hint: 'Las notificaciones del sistema solo aparecen cuando la ventana no está activa. El permiso lo concedes tú en el sistema.',
@@ -285,6 +290,15 @@ export const es = {
       sharedCommands: 'Comandos permitidos compartidos (uno por línea)',
       save: 'Guardar perfil',
       newProfile: 'Nuevo perfil de workspace',
+    },
+  },
+  lumi: {
+    aria: {
+      idle: 'Lumi: sin tareas en marcha',
+      working: 'Lumi: {n} agentes trabajando',
+      success: 'Lumi: ¡hecho!',
+      error: 'Lumi: algo falló',
+      sleeping: 'Lumi: sin cuota, en pausa',
     },
   },
   topbar: {

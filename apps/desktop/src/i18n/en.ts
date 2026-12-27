@@ -221,6 +221,11 @@ export const en: EnMessages = {
       useDetected: 'Use detected: {command}',
       testCmdHint: '5 min max per run. For safety a command is never run unless you confirm it here. Empty = off.',
     },
+    mascot: {
+      title: 'Lumi, the mascot',
+      hint: 'Lumi keeps you company in the top bar, announces what matters and lives in the city. Turn it off and announcements go back to plain notifications.',
+      toggle: 'Show Lumi',
+    },
     tray: {
       title: 'Notifications and menu bar',
       hint: 'System notifications only show when the window is not active. You grant the permission in the system.',
@@ -285,6 +290,15 @@ export const en: EnMessages = {
       sharedCommands: 'Shared allowed commands (one per line)',
       save: 'Save profile',
       newProfile: 'New workspace profile',
+    },
+  },
+  lumi: {
+    aria: {
+      idle: 'Lumi: nothing running',
+      working: 'Lumi: {n} agents working',
+      success: 'Lumi: done!',
+      error: 'Lumi: something failed',
+      sleeping: 'Lumi: out of quota, paused',
     },
   },
   topbar: {

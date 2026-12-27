@@ -564,6 +564,8 @@ export interface HubSettings {
   notifications?: NotificationPrefs;
   /** Closing the main window keeps Hub IA in the menu bar / tray (Fase 9.3). */
   minimizeToTray?: boolean;
+  /** Lumi, the mascot (Fase 20). Undefined = on. */
+  mascot?: boolean;
   /** Dark atmospheric background gradient theme (espresso, ocean, forest, amethyst, sunset, obsidian). */
   theme?: ThemeId;
   /** UI language, mirrored from the desktop (Fase 18 §4.4). Used only for content the core writes for the person. */
