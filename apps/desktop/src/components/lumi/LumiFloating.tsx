@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Lumi, useMascotEnabled } from './Lumi';
 import { useLumiState } from './useLumiState';
 import { BUBBLE_GAP, dockBox, isDrag, nearestCorner, sectionLift, type LumiCorner } from './lumiDock';
@@ -38,9 +38,11 @@ function Floating() {
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const [overBubble, setOverBubble] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const drop = useRef<DOMRect | undefined>(undefined);
   const close = useCallback(() => setOpen(false), []);
   const wrap = useRef<HTMLDivElement>(null);
-  const press = useRef<{ x: number; y: number; id: number } | null>(null);
+  const press = useRef<{ x: number; y: number } | null>(null);
   const dragged = useRef(false);
   const current = bubbles.current;
   const busy = !!current || bubbles.queue.length > 0;
@@ -51,10 +53,21 @@ function Floating() {
   // Read the viewport once per section/corner change; the lift is transform-only so it stays composited.
   const lift = useMemo(() => sectionLift(onPrs ? 'prs' : '', corner, globalThis.innerHeight ?? 0), [onPrs, corner]);
   const liftTf = lift ? `translateY(-${lift}px)` : '';
-  const slide: CSSProperties = {
-    transform: liftTf || undefined,
-    transition: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? undefined : 'transform .5s cubic-bezier(.2,.8,.2,1)',
-  };
+  // Only the section-change lift uses the slow transition; while dragging the wrapper follows the pointer with none.
+  const slowTr = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? undefined : 'transform .5s cubic-bezier(.2,.8,.2,1)';
+  const slide: CSSProperties = { transform: liftTf || undefined, transition: dragging ? 'none' : slowTr };
+
+  // FLIP: the new corner is committed; animate from where she was let go to rest (Web Animations, no state or timers).
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    const from = drop.current;
+    if (!el || !from) return;
+    drop.current = undefined;
+    el.style.transform = liftTf;
+    if (!slowTr) return;
+    const r = el.getBoundingClientRect();
+    el.animate([{ transform: `translate(${from.left - r.left}px, ${from.top - r.top}px) ${liftTf}` }], { duration: 280, easing: 'ease-out' });
+  }, [dragging]);
 
   // The tick runs only while there is a bubble showing or waiting.
   useEffect(() => {
@@ -94,9 +107,13 @@ function Floating() {
   };
 
   // Dragging moves the element through style.transform on a ref: no React state per pointermove.
+  const endDrag = () => {
+    drop.current = wrap.current?.getBoundingClientRect();
+    setDragging(false);
+  };
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
-    press.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    press.current = { x: e.clientX, y: e.clientY };
     dragged.current = false;
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -106,16 +123,15 @@ function Floating() {
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     if (!dragged.current && !isDrag(dx, dy)) return;
+    if (!dragged.current) setDragging(true);
     dragged.current = true;
     wrap.current.style.transform = `translate(${dx}px, ${dy}px) ${liftTf}`;
   };
   const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
-    const p = press.current;
-    press.current = null;
-    if (!p) return;
-    e.currentTarget.releasePointerCapture(p.id);
+    if (!press.current) return;
+    press.current = null; // capture is released implicitly on pointerup
     if (dragged.current) {
-      if (wrap.current) wrap.current.style.transform = liftTf;
+      endDrag();
       const next: LumiCorner = nearestCorner(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
       if (next !== corner) setLumiDock({ ...dock, corner: next });
     } else {
@@ -124,7 +140,7 @@ function Floating() {
   };
   const onPointerCancel = () => {
     press.current = null;
-    if (wrap.current) wrap.current.style.transform = liftTf;
+    if (dragged.current) endDrag();
   };
 
   return (
@@ -150,7 +166,7 @@ function Floating() {
             onPointerCancel={onPointerCancel}
             // Pointer clicks are handled on pointerup (so a drag is not a click); this is the keyboard path.
             onClick={(e) => e.detail === 0 && setOpen((o) => !o)}
-            style={{ width: px, height: px, touchAction: 'none', cursor: 'grab' }}
+            style={{ width: px, height: px, touchAction: 'none', userSelect: 'none', cursor: 'grab', ...(dragging && { cursor: 'grabbing', transform: 'scale(1.06)', boxShadow: '0 8px 16px #0006' }) }}
             className="inline-flex items-center justify-center rounded-full hover:bg-glass-hover"
           >
             <span style={{ display: 'inline-flex', transform: hover ? 'scale(1.1)' : undefined, transition: 'transform .15s' }}>
@@ -166,11 +182,11 @@ function Floating() {
             }}
             style={{
               position: 'absolute',
-              top: -6,
-              [right ? 'left' : 'right']: -6,
+              top: -12,
+              [right ? 'left' : 'right']: -12,
               width: 20,
               height: 20,
-              opacity: hover ? 1 : 0,
+              opacity: hover && !dragging ? 1 : 0,
               transition: 'opacity .15s',
             }}
             className="inline-flex items-center justify-center rounded-full border border-line-strong bg-panel-solid text-[13px] text-text-2"
@@ -190,7 +206,7 @@ function Floating() {
         </Suspense>
       )}
     </div>
-      {current && !open && (
+      {current && !open && !dragging && (
         <div
           role="status"
           aria-live="polite"

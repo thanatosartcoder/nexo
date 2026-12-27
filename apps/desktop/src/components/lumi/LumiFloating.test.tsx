@@ -31,6 +31,13 @@ describe('<LumiFloating>', () => {
       delete g.innerHeight;
     }
   });
+  it('has the slow lift transition at rest, no drag styling and a hidden minimize button', () => {
+    const out = renderToString(<LumiFloating />);
+    expect(out).toContain('transition:transform .5s');
+    expect(out).toContain('opacity:0');
+    expect(out).not.toContain('scale(1.06)');
+    expect(out).not.toContain('grabbing');
+  });
   it('renders nothing when the mascot is off', () => {
     setState({ settings: { mascot: false } as never });
     expect(renderToString(<LumiFloating />)).toBe('');
