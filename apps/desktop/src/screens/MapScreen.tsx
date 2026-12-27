@@ -203,7 +203,7 @@ function FlowPanel() {
               )}
             </span>
             <span className={cx(s.state === 'active' && 'font-medium')}>{roleLabel(s.role)}</span>
-            {s.model && <span className="font-mono text-[11px] text-text-muted">· {s.model.label.replace(/^(Claude|Gemini) /, '')}</span>}
+            {s.model && <span className="font-mono text-[11px] text-text-muted">· {s.model.label.replace(/^(Claude|Gemini)( 4)? /, '')}</span>}
             <span className="sr-only">{s.state === 'done' ? t('map.stepDone') : s.state === 'active' ? t('map.stepActive') : s.state === 'waiting_approval' ? t('map.stepWaiting') : t('map.stepPending')}</span>
           </li>
         ))}

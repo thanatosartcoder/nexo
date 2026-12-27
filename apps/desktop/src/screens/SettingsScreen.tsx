@@ -405,7 +405,7 @@ export function SettingsScreen() {
                 {/* i18n-ignore: product name */}
                 <th className="pb-2 pr-4 font-normal">Claude</th>
                 {/* i18n-ignore: product name */}
-                <th className="pb-2 font-normal">Gemini 4</th>
+                <th className="pb-2 font-normal">Gemini</th>
               </tr>
             </thead>
             <tbody>

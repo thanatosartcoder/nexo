@@ -209,4 +209,24 @@ describe('agy models', () => {
     expect(await empty.listModels()).toEqual(FALLBACK_MODELS);
     expect(FALLBACK_MODELS.map((m) => m.label)).toEqual(['Gemini Neon', 'Gemini Carbon', 'Gemini Hydrogen']);
   });
+  it('does not cache a failure: the next call re-reads agy and keeps variants across expiry', async () => {
+    const fixtureFile = fileURLToPath(new URL('./fixtures/agy-models.txt', import.meta.url));
+    const { bin, dir } = fakeBin(`if [ -f "${'$'}0.ok" ]; then cat "${fixtureFile}"; else exit 1; fi`);
+    let t = 0;
+    const adapter = new AntigravityAdapter({ bin, quotaCheck: false, now: () => t });
+    expect(await adapter.listModels()).toEqual(FALLBACK_MODELS);
+    writeFileSync(join(dir, 'agy.ok'), '');
+    expect((await adapter.listModels()).map((m) => m.id)).toContain('gemini-helium');
+    // Expiry and clearModelCache keep the last good variants.
+    t = 2 * 60 * 60_000;
+    adapter.clearModelCache();
+    const modelIdFor = (adapter as unknown as { modelIdFor(i: unknown): string }).modelIdFor.bind(adapter);
+    expect(modelIdFor({ model: 'gemini-4-carbon', effort: 'xhigh' })).toBe('gemini-4-carbon-high');
+  });
+  it('shares one probe between concurrent cold calls', async () => {
+    const { bin, dir } = fakeBin(`echo x >> "${'$'}0.calls"\ncat "${fileURLToPath(new URL('./fixtures/agy-models.txt', import.meta.url))}"`);
+    const adapter = new AntigravityAdapter({ bin, quotaCheck: false });
+    await Promise.all([adapter.listModels(), adapter.listModels(), adapter.listModels()]);
+    expect(readFileSync(join(dir, 'agy.calls'), 'utf8').split('\n').filter(Boolean)).toHaveLength(1);
+  });
 });

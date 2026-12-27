@@ -61,7 +61,10 @@ export class AntigravityAdapter extends AcpAgentAdapter {
   readonly provider = 'gemini' as const;
   private readonly quotaCheck: boolean;
   private readonly now: () => number;
-  private cache?: { at: number; models: ModelInfo[]; variants: Map<string, string[]> };
+  private cache?: { at: number; models: ModelInfo[] };
+  /** Effort variants of the last successful parse; independent of the TTL. */
+  private variants?: Map<string, string[]>;
+  private inflight?: Promise<ModelInfo[]>;
 
   constructor(opts: AntigravityOptions = {}) {
     super(opts.bin ?? 'agy', opts.env);
@@ -78,23 +81,32 @@ export class AntigravityAdapter extends AcpAgentAdapter {
     return this.isInstalled();
   }
 
-  /** Gemini models from `agy models`, cached for 1 h; FALLBACK_MODELS if the command fails or lists none. */
-  async listModels(): Promise<ModelInfo[]> {
-    if (this.cache && this.now() - this.cache.at < MODELS_TTL_MS) return this.cache.models;
-    const res = await probe(this.bin, ['models'], 20_000, undefined, this.env);
-    const parsed = res.ok ? parseAgyModels(res.stdout) : { models: [], variants: new Map<string, string[]>() };
-    const models = parsed.models.length ? parsed.models : FALLBACK_MODELS;
-    this.cache = { at: this.now(), models, variants: parsed.variants };
-    return models;
+  /**
+   * Gemini models from `agy models`, cached for 1 h. A failed or empty answer returns FALLBACK_MODELS
+   * without caching it, so the next call asks agy again. Concurrent cold calls share one probe.
+   */
+  listModels(): Promise<ModelInfo[]> {
+    if (this.cache && this.now() - this.cache.at < MODELS_TTL_MS) return Promise.resolve(this.cache.models);
+    this.inflight ??= this.fetchModels().finally(() => (this.inflight = undefined));
+    return this.inflight;
   }
 
-  /** Drops the cached list so the next listModels() asks agy again (`models.refresh`). */
+  private async fetchModels(): Promise<ModelInfo[]> {
+    const res = await probe(this.bin, ['models'], 20_000, undefined, this.env);
+    const parsed = res.ok ? parseAgyModels(res.stdout) : undefined;
+    if (!parsed?.models.length) return FALLBACK_MODELS;
+    this.variants = parsed.variants;
+    this.cache = { at: this.now(), models: parsed.models };
+    return parsed.models;
+  }
+
+  /** Expires the cached list so the next listModels() asks agy again (`models.refresh`). The last good variants are kept. */
   clearModelCache(): void {
     this.cache = undefined;
   }
 
   protected modelIdFor(input: RunInput): string {
-    return agyModelId(input.model, input.effort, this.cache?.variants);
+    return agyModelId(input.model, input.effort, this.variants);
   }
 
   protected decide(tool: ToolInfo, rawInput: Json, input: RunInput): Verdict {
@@ -112,7 +124,7 @@ export class AntigravityAdapter extends AcpAgentAdapter {
 
   /** `agy -p --json-schema` may wrap the object in prose: the router parses the text. */
   async structured(req: StructuredRequest): Promise<{ output: unknown; usage?: UsageEvent }> {
-    const args = ['-p', req.prompt, '--model', agyModelId(req.model, 'low', this.cache?.variants), '--output-format', 'json', '--json-schema', JSON.stringify(req.schema)];
+    const args = ['-p', req.prompt, '--model', agyModelId(req.model, 'low', this.variants), '--output-format', 'json', '--json-schema', JSON.stringify(req.schema)];
     const res = await probe(this.bin, args, 90_000, req.cwd, this.env);
     if (!res.ok) throw new Error('agy did not answer the classification');
     const d = JSON.parse(res.stdout) as {

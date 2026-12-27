@@ -807,7 +807,7 @@ export function TaskDrawer() {
                 )}
               >
                 <span className="h-2 w-2 rounded-full" style={{ background: providerColor[r.model.provider as 'claude' | 'gemini'] ?? color.text }} />
-                {i + 1}. {r.model.label.replace(/^(Claude|Gemini) /, '')}
+                {i + 1}. {r.model.label.replace(/^(Claude|Gemini)( 4)? /, '')}
                 {r.handoffFrom && <ArrowRightLeft size={11} aria-label={t('tasks.drawer.fromHandoff')} />}
                 <span>{fmtTokens(r.tokens)}</span>
               </button>
