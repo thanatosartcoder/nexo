@@ -13,12 +13,11 @@ const MARGIN = 20;
 const DRAWER = 480;
 const GAP = 12;
 
-/** Task 10 wires the first-run welcome here: while it is open Lumi stays out of the way. */
-const WELCOME_OPEN = false;
-
 export function LumiFloating() {
   const enabled = useMascotEnabled();
-  if (!enabled || WELCOME_OPEN) return null;
+  // While the first-install welcome is open Lumi stays out of the way (she is the big one there).
+  const welcomeOpen = useHub((s) => s.welcomeOpen);
+  if (!enabled || welcomeOpen) return null;
   return <Floating />;
 }
 

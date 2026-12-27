@@ -298,6 +298,11 @@ interface HubState {
   /** Corner Lumi floats in and whether it is collapsed to a small bubble; remembered in localStorage. */
   lumiDock: LumiDock;
   setLumiDock: (d: LumiDock) => void;
+  /** First-install welcome (Task 10) is on screen; Lumi stays hidden meanwhile. */
+  welcomeOpen: boolean;
+  setWelcomeOpen: (b: boolean) => void;
+  /** Path of the repo the welcome just asked to add; Task 11's first exploration reads it. Nothing reads it yet. */
+  pendingExplore?: string;
 }
 
 export interface Celebration {
@@ -379,6 +384,8 @@ export const useHub = create<HubState>((set, get) => ({
   lumiHistory: [],
   lumiUndone: [],
   lumiDock: readLumiDock(),
+  welcomeOpen: false,
+  setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
   setLumiDock: (lumiDock) => {
     writeLumiDock(lumiDock);
     set({ lumiDock });

@@ -52,3 +52,13 @@ export async function pickFolder(title = t('coreDialog.addRepo')): Promise<strin
   const dir = await open({ directory: true, multiple: false, title });
   return typeof dir === 'string' ? dir : undefined;
 }
+
+/** Picks a folder and adds it to the Workspace; `before` runs with the path just ahead of the command. */
+export async function pickAndAddRepo(send: (cmd: { c: 'workspace.addRepo'; path: string }) => void, before?: (dir: string) => void): Promise<string | undefined> {
+  const dir = await pickFolder().catch(() => undefined);
+  if (dir) {
+    before?.(dir);
+    send({ c: 'workspace.addRepo', path: dir });
+  }
+  return dir;
+}

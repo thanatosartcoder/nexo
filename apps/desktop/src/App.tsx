@@ -1,3 +1,4 @@
+import { ONBOARDING_SEEN_KEY, shouldOpenWelcome } from './components/welcome/welcomeLogic';
 import { Component, Suspense, lazy, useEffect, useRef, type ErrorInfo, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -24,6 +25,7 @@ import { shouldSendLocale } from './i18n/localeSync';
 const TaskDrawer = lazy(() => import('./components/TaskDrawer').then((m) => ({ default: m.TaskDrawer })));
 const DiffView = lazy(() => import('./components/DiffView').then((m) => ({ default: m.DiffView })));
 const ArenaView = lazy(() => import('./components/ArenaView').then((m) => ({ default: m.ArenaView })));
+const Welcome = lazy(() => import('./components/welcome/Welcome').then((m) => ({ default: m.Welcome })));
 const DoctorModal = lazy(() => import('./components/DoctorModal').then((m) => ({ default: m.DoctorModal })));
 const TasksScreen = lazy(() => import('./screens/TasksScreen').then((m) => ({ default: m.TasksScreen })));
 const CanvasScreen = lazy(() => import('./screens/CanvasScreen').then((m) => ({ default: m.CanvasScreen })));
@@ -103,13 +105,14 @@ function TrayBridge() {
   useEffect(() => {
     if (onboardingCheckedRef.current || mode !== 'live' || connected !== 'ws') return;
     onboardingCheckedRef.current = true;
+    let seen = true;
     try {
-      if (localStorage.getItem('nexo:onboarding-seen')) return;
+      seen = Boolean(localStorage.getItem(ONBOARDING_SEEN_KEY));
     } catch {
       return;
     }
-    if (useHub.getState().tasks.length === 0) {
-      useHub.getState().openDoctor('onboarding');
+    if (shouldOpenWelcome({ mode, connected, seen, taskCount: useHub.getState().tasks.length })) {
+      useHub.getState().setWelcomeOpen(true);
     }
   }, [mode, connected]);
 
@@ -204,6 +207,7 @@ export function App() {
   const diffOpen = useHub((s) => Boolean(s.diffTaskId));
   const arenaOpen = useHub((s) => Boolean(s.arenaTaskId));
   const doctorOpen = useHub((s) => s.doctorOpen);
+  const welcomeOpen = useHub((s) => s.welcomeOpen);
   const tr = useT();
   return (
     <div className="flex h-full">
@@ -255,6 +259,11 @@ export function App() {
       {arenaOpen && (
         <Suspense fallback={null}>
           <ArenaView />
+        </Suspense>
+      )}
+      {welcomeOpen && (
+        <Suspense fallback={null}>
+          <Welcome />
         </Suspense>
       )}
       {doctorOpen && (

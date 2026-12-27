@@ -292,6 +292,29 @@ export const en: EnMessages = {
       newProfile: 'New workspace profile',
     },
   },
+  welcome: {
+    hello: { title: 'Hi! I am Lumi', body: 'I coordinate your AIs: I split up the work and tell you what matters.' },
+    start: 'Get started',
+    ais: {
+      title: 'Your AIs',
+      body: 'I found these on your machine. Each one lights up a tentacle.',
+      none: 'I cannot find any yet. Connect at least one to get started.',
+      connect: 'Connect an AI',
+      local: 'Local AI',
+    },
+    repo: {
+      title: 'Your first project',
+      body: 'Pick the folder of a git repository and I will build your city.',
+      pick: 'Choose folder…',
+      have: 'I already have {name}. Let us go on.',
+    },
+    extras: { title: 'Two extras' },
+    done: 'Done',
+    skip: 'Skip',
+    back: 'Back',
+    next: 'Next',
+    progress: 'Step {n} of {total}',
+  },
   lumi: {
     aria: {
       idle: 'Lumi: nothing running',

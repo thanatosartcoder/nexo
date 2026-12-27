@@ -10,7 +10,7 @@ import { isTicketInput, isTicketUrl } from '../state/ticketInput';
 import { ProviderIcon, cx } from './primitives';
 import { LanguageBar } from './LanguageBar';
 import { QuotasPanel } from './QuotasPanel';
-import { chooseProject, inTauri, pickFolder } from '../state/core';
+import { chooseProject, inTauri, pickAndAddRepo } from '../state/core';
 import { describeMsg, useT } from '../i18n';
 
 type Translate = ReturnType<typeof useT>;
@@ -573,8 +573,7 @@ function RepoSwitcher() {
     if (inTauri()) {
       setOpen(false);
       if (mode === 'live') {
-        const dir = await pickFolder().catch(() => undefined);
-        if (dir) send({ c: 'workspace.addRepo', path: dir });
+        await pickAndAddRepo(send);
       } else {
         await chooseProject().catch(() => undefined);
       }

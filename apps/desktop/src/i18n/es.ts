@@ -292,6 +292,29 @@ export const es = {
       newProfile: 'Nuevo perfil de workspace',
     },
   },
+  welcome: {
+    hello: { title: '¡Hola! Soy Lumi', body: 'Coordino a tus IAs: reparto el trabajo y te aviso de lo importante.' },
+    start: 'Empezar',
+    ais: {
+      title: 'Tus IAs',
+      body: 'Encontré estas en tu equipo. Cada una enciende un tentáculo.',
+      none: 'Aún no encuentro ninguna. Conecta al menos una para empezar.',
+      connect: 'Conectar una IA',
+      local: 'IA local',
+    },
+    repo: {
+      title: 'Tu primer proyecto',
+      body: 'Elige la carpeta de un repositorio git y construyo tu ciudad.',
+      pick: 'Elegir carpeta…',
+      have: 'Ya tengo {name}. Seguimos.',
+    },
+    extras: { title: 'Dos extras' },
+    done: 'Listo',
+    skip: 'Saltar',
+    back: 'Atrás',
+    next: 'Siguiente',
+    progress: 'Paso {n} de {total}',
+  },
   lumi: {
     aria: {
       idle: 'Lumi: sin tareas en marcha',
