@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { MSG_EN, formatMessage, type Msg, type MsgCode, type MsgParams } from '@hub/shared';
 import { flatten, pseudoize } from './dict';
 import { es, type MessageKey } from './es';
+import type { WelcomeKey } from './ns/welcome.es';
 
 export type Locale = 'es' | 'en' | 'xx';
 export const LOCALE_KEY = 'nexo.locale';
@@ -23,14 +24,69 @@ export const getLocale = (): Locale => current;
 export const intlLocale = (): 'es' | 'en' => (current === 'es' ? 'es' : 'en');
 
 let EN: Map<string, string> | undefined;
+let enLoading: Promise<Map<string, string>> | undefined;
 
-/** The English dictionary, loaded on demand once and shared by setLocale and search. */
-async function english(): Promise<Map<string, string>> {
-  if (!EN) {
-    const { en } = await import('./en');
-    EN = flatten(en);
+/** Lazy namespaces (spec §13.4): dictionaries kept out of the index, merged into ES/EN when a lazy chunk needs them. */
+export type Namespace = 'welcome';
+/** Any key `t()` knows: the main dictionary plus every lazy namespace (only valid once its namespace is loaded). */
+export type AnyKey = MessageKey | WelcomeKey;
+type Tree = Record<string, unknown>;
+const NAMESPACES: Record<Namespace, { es: () => Promise<Tree>; en: () => Promise<Tree> }> = {
+  welcome: {
+    es: () => import('./ns/welcome.es').then((m) => m.welcome),
+    en: () => import('./ns/welcome.en').then((m) => m.welcome),
+  },
+};
+const loadedNs = new Set<Namespace>();
+const nsLoads = new Map<Namespace, Promise<void>>();
+const nsEnglish = new Map<Namespace, Promise<void>>();
+
+/** Merges a namespace's English into EN, once (EN must be loaded). */
+function mergeEnglish(name: Namespace): Promise<void> {
+  let p = nsEnglish.get(name);
+  if (!p) {
+    p = NAMESPACES[name].en().then((tree) => void flatten(tree, `${name}.`, EN!));
+    p.catch(() => nsEnglish.delete(name));
+    nsEnglish.set(name, p);
   }
-  return EN;
+  return p;
+}
+
+/** The English dictionary, loaded on demand once and shared by setLocale and search; carries every loaded namespace. */
+async function english(): Promise<Map<string, string>> {
+  enLoading ??= import('./en').then(
+    ({ en }) => (EN = flatten(en)),
+    (e: unknown) => {
+      enLoading = undefined;
+      throw e;
+    },
+  );
+  const map = await enLoading;
+  await Promise.all([...loadedNs].map(mergeEnglish));
+  return map;
+}
+
+/**
+ * Loads a lazy namespace and merges it into the Spanish dictionary, and into English when English is loaded.
+ * Remembered, so a later setLocale('en') merges its English too. Idempotent: the same promise per namespace.
+ */
+export function loadNamespace(name: Namespace): Promise<void> {
+  let p = nsLoads.get(name);
+  if (!p) {
+    loadedNs.add(name);
+    p = (async () => {
+      flatten(await NAMESPACES[name].es(), `${name}.`, ES);
+      if (EN) await mergeEnglish(name);
+      // The pseudo-locale is a copy of ES: rebuild it so the namespace shows up there too.
+      if (current === 'xx') active = await dictionaryFor('xx');
+    })();
+    p.catch(() => {
+      nsLoads.delete(name);
+      loadedNs.delete(name);
+    });
+    nsLoads.set(name, p);
+  }
+  return p;
 }
 
 async function dictionaryFor(l: Locale): Promise<Map<string, string>> {
@@ -92,7 +148,7 @@ export async function initLocale(): Promise<void> {
   }
 }
 
-export function t(key: MessageKey, params?: MsgParams): string {
+export function t(key: AnyKey, params?: MsgParams): string {
   const tpl = active.get(key) ?? ES.get(key) ?? key;
   return formatMessage(tpl, params, intlLocale());
 }

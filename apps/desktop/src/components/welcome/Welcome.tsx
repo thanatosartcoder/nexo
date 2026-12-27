@@ -1,85 +1,312 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { NotificationPrefs } from '@hub/shared';
+import { THEMES, THEME_LIST, themeGradientCss, type ThemeId } from '@hub/ui';
 import { Lumi, useMascotEnabled } from '../lumi/Lumi';
-import { Pill } from '../primitives';
-import { useT } from '../../i18n';
+import { hasKey, loadNamespace, setLocale, useLocale, useT } from '../../i18n';
 import { inTauri, pickAndAddRepo } from '../../state/core';
 import { formatShortcutBadge, useSetupChecks } from '../../state/setupChecks';
 import { useHub } from '../../state/store';
-import { FLY_MS, createFinisher, KNOWN_CLIS, WELCOME_STEPS, flyDelta, readyProviders } from './welcomeLogic';
+import { themeText } from '../../state/themeLabel';
+import { FEATURE_IDS, FLY_MS, KNOWN_CLIS, WELCOME_STEPS, chipList, createFinisher, flyDelta, glowTransform, readyProviders } from './welcomeLogic';
+import { WELCOME_CSS } from './welcomeStyles';
 
-const TITLES = ['welcome.hello.title', 'welcome.ais.title', 'welcome.repo.title', 'welcome.extras.title'] as const;
-const BODY: CSSProperties = { maxWidth: 420 };
-const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 };
-const dot = (on: boolean): CSSProperties => ({
-  width: 8,
-  height: 8,
-  borderRadius: '50%',
-  display: 'inline-flex',
-  background: on ? 'var(--color-gemini, #3ecf8e)' : 'var(--color-line-strong, #888)',
-});
+/** Notification prefs offered in step 5; the rest stay in Settings → General. */
+const QUICK_NOTIFS = ['workflowFinished', 'approvalPending', 'quotaExhausted', 'prOrCi'] as const satisfies readonly (keyof NotificationPrefs)[];
 
-/** Pure body of one step (no effects), exported so tests can render each step. */
-export function WelcomeStep({ step }: { step: number }) {
+/** Lumi in the middle of a scene, on her breathing halo. `greet` adds the entrance and the wave (step 1). */
+function Hero({ children, greet }: { children: ReactNode; greet?: boolean }) {
+  return (
+    <div className="nx-wl-hero">
+      <div aria-hidden className="nx-wl-halo" />
+      <div className={greet ? 'nx-wl-enter' : undefined} style={{ position: 'relative' }}>
+        <div className={greet ? 'nx-wl-float nx-wl-wave' : 'nx-wl-float'}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function Tag({ children }: { children: ReactNode }) {
+  return <div className="label-mono">{children}</div>;
+}
+
+function QuickSettings() {
+  const t = useT();
+  const theme = useHub((s) => s.theme);
+  const setTheme = useHub((s) => s.setTheme);
+  const send = useHub((s) => s.send);
+  const showToast = useHub((s) => s.showToast);
+  const notifications = useHub((s) => s.settings?.notifications);
+  const hasSettings = useHub((s) => s.settings !== undefined);
+  const locale = useLocale((s) => s.locale);
+  const { statusLineCheck, statusLineOk, quickShortcut, shortcutActive } = useSetupChecks();
+  const fix = statusLineCheck?.fixAction;
+  return (
+    <div className="nx-wl-rise" style={{ width: '100%', maxWidth: 640, alignItems: 'stretch', gap: 16 }}>
+      <div className="nx-wl-section">
+        <Tag>{t('welcome.quick.tag')}</Tag>
+        <h2 id="welcome-title" className="nx-wl-t1">
+          {t('welcome.quick.title')}
+        </h2>
+      </div>
+      <div className="nx-wl-section">
+        <p className="nx-wl-h">
+          {t('welcome.quick.theme')}
+          <span className="label-mono" style={{ marginLeft: 10 }}>
+            {themeText(THEMES[theme], 'name', t)}
+          </span>
+        </p>
+        <div className="nx-wl-row" style={{ gap: 10 }}>
+          {THEME_LIST.map((th) => (
+            <button
+              key={th.id}
+              type="button"
+              data-theme-swatch={th.id}
+              aria-pressed={th.id === theme}
+              aria-label={themeText(th, 'name', t)}
+              title={themeText(th, 'subtitle', t)}
+              onClick={() => setTheme(th.id)}
+              className="nx-wl-sw"
+              style={{ background: `linear-gradient(160deg, ${th.bgGlow}, ${th.bg})` }}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="nx-wl-divider" />
+      <div className="nx-wl-section">
+        <p className="nx-wl-h">{t('welcome.quick.language')}</p>
+        <div className="nx-wl-row">
+          {(['es', 'en'] as const).map((l) => (
+            <button
+              key={l}
+              type="button"
+              data-lang={l}
+              aria-pressed={locale === l}
+              className="nx-wl-pill"
+              onClick={() => setLocale(l).catch(() => showToast({ kind: 'error', text: { key: 'settings.language.loadFailed' } }))}
+            >
+              {l === 'es' ? t('welcome.quick.langEs') : t('welcome.quick.langEn')}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="nx-wl-divider" />
+      <div className="nx-wl-section">
+        <p className="nx-wl-h">{t('welcome.quick.notify')}</p>
+        <div className="nx-wl-row">
+          {QUICK_NOTIFS.map((key) => {
+            const on = notifications?.[key] !== false;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={on}
+                disabled={!hasSettings}
+                className="nx-wl-pill"
+                // Same command as Settings → General → notifications.
+                onClick={() => send({ c: 'settings.update', patch: { notifications: { ...(notifications ?? {}), [key]: !on } } })}
+              >
+                {t(`welcome.quick.notif.${key}`)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="nx-wl-divider" />
+      <div className="nx-wl-section">
+        <p className="nx-wl-h">{t('welcome.quick.extras')}</p>
+        <div className="nx-wl-row">
+          <button
+            type="button"
+            data-done={shortcutActive}
+            disabled={!inTauri() || !shortcutActive}
+            className="nx-wl-pill"
+            onClick={() => void invoke('quick_capture_open').catch(() => undefined)}
+          >
+            <span aria-hidden className="nx-wl-dot" data-on={shortcutActive} />
+            {t('welcome.quick.shortcut', { shortcut: formatShortcutBadge(quickShortcut, t('doctor.shortcutOff')) })}
+          </button>
+          <button
+            type="button"
+            data-done={statusLineOk}
+            disabled={statusLineOk || !fix}
+            className="nx-wl-pill"
+            onClick={() => fix && send({ c: 'doctor.fix', action: fix })}
+          >
+            <span aria-hidden className="nx-wl-dot" data-on={statusLineOk} />
+            {t('welcome.quick.quota')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Body of one step, 0-based (no effects), exported so tests can render each step.
+ * `lumi` is the big Lumi Welcome owns (it carries the fly ref); steps that feature her place it.
+ */
+export function WelcomeStep({
+  step,
+  lumi,
+  onConnect,
+  onPick,
+}: {
+  step: number;
+  lumi?: ReactNode;
+  onConnect?: () => void;
+  onPick?: () => void;
+}) {
   const t = useT();
   const cliTools = useHub((s) => s.cliTools);
   const localConfigured = useHub((s) => Boolean(s.settings?.local?.baseUrl));
   const repos = useHub((s) => s.repos);
-  const quickShortcut = useHub((s) => s.settings?.quickCaptureShortcut);
-  const { statusLineOk, shortcutActive } = useSetupChecks();
+  const mode = useHub((s) => s.mode);
   const ready = readyProviders(cliTools, localConfigured);
-  const title = t(TITLES[step - 1] ?? TITLES[0]);
-  return (
-    <>
-      <h2 id="welcome-title" className="text-xl font-medium text-text">
-        {title}
-      </h2>
-      {step === 1 && <p style={BODY} className="text-sm text-text-2">{t('welcome.hello.body')}</p>}
-      {step === 2 && (
-        <>
-          <p style={BODY} className="text-sm text-text-2">{ready.length ? t('welcome.ais.body') : t('welcome.ais.none')}</p>
-          <ul style={{ ...row, listStyle: 'none', padding: 0, margin: 0 }}>
+
+  if (step === 0) {
+    return (
+      <div className="nx-wl-scene">
+        {lumi && <Hero greet>{lumi}</Hero>}
+        <div className="nx-wl-rise">
+          <Tag>{t('welcome.hello.tag')}</Tag>
+          <h2 id="welcome-title" className="nx-wl-t1">
+            {t('welcome.hello.title')}
+          </h2>
+          <p className="nx-wl-sub">{t('welcome.hello.body')}</p>
+        </div>
+      </div>
+    );
+  }
+  if (step === 1) {
+    return (
+      <div className="nx-wl-scene">
+        <div className="nx-wl-rise" style={{ width: '100%' }}>
+          <Tag>{t('welcome.features.tag')}</Tag>
+          <h2 id="welcome-title" className="nx-wl-t1">
+            {t('welcome.features.title')}
+          </h2>
+          <ul className="nx-wl-grid" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0 }}>
+            {FEATURE_IDS.map((id, i) => (
+              <li key={id} data-feature={id} className="nx-wl-card">
+                <span className="label-mono">{`0${i + 1} / 0${FEATURE_IDS.length}`}</span>
+                <p className="nx-wl-h" style={{ fontSize: 15 }}>
+                  {t(`welcome.features.${id}.title`)}
+                </p>
+                <p className="nx-wl-sub" style={{ fontSize: 12.5 }}>
+                  {t(`welcome.features.${id}.body`)}
+                </p>
+                <span className="nx-wl-row" style={{ justifyContent: 'flex-start', gap: 6, marginTop: 4 }}>
+                  {chipList(t(`welcome.features.${id}.chips`)).map((c) => (
+                    <span key={c} className="nx-wl-pill" style={{ padding: '4px 9px', fontSize: 11 }}>
+                      {c}
+                    </span>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    );
+  }
+  if (step === 2) {
+    return (
+      <div className="nx-wl-scene">
+        {lumi && <Hero>{lumi}</Hero>}
+        <div className="nx-wl-rise">
+          <Tag>{t('welcome.ais.tag')}</Tag>
+          <h2 id="welcome-title" className="nx-wl-t1">
+            {t('welcome.ais.title')}
+          </h2>
+          <p className="nx-wl-sub">{ready.length ? t('welcome.ais.body') : t('welcome.ais.none')}</p>
+          <ul className="nx-wl-row" style={{ marginTop: 6 }}>
             {KNOWN_CLIS.map((k) => {
               const on = ready.includes(k.provider);
-              const label = cliTools.find((c) => c.id === k.id)?.label ?? k.id;
               return (
-                <li key={k.id} data-ready={on} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-text">
-                  <span aria-hidden style={dot(on)} />
-                  {label}
+                <li key={k.id} data-ready={on} className="nx-wl-pill">
+                  <span aria-hidden className="nx-wl-dot" data-on={on} />
+                  {cliTools.find((c) => c.id === k.id)?.label ?? k.id}
                 </li>
               );
             })}
-            <li data-ready={localConfigured} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1 text-xs text-text">
-              <span aria-hidden style={dot(localConfigured)} />
+            <li data-ready={localConfigured} className="nx-wl-pill">
+              <span aria-hidden className="nx-wl-dot" data-on={localConfigured} />
               {t('welcome.ais.local')}
             </li>
           </ul>
-        </>
-      )}
-      {step === 3 && (
-        <p style={BODY} className="text-sm text-text-2">
-          {repos.length > 0 ? t('welcome.repo.have', { name: (repos.find((r) => r.active) ?? repos[0]!).name }) : t('welcome.repo.body')}
-        </p>
-      )}
-      {step === 4 && (
-        <ul style={{ ...row, flexDirection: 'column', listStyle: 'none', padding: 0, margin: 0, maxWidth: 440 }}>
-          <li data-done={statusLineOk} className="inline-flex items-center gap-2 text-sm text-text">
-            <span aria-hidden style={dot(statusLineOk)} />
-            {t('doctor.step2.title')}
-          </li>
-          <li data-done={shortcutActive} className="inline-flex items-center gap-2 text-sm text-text">
-            <span aria-hidden style={dot(shortcutActive)} />
-            {t('doctor.step3.title', { shortcut: formatShortcutBadge(quickShortcut, t('doctor.shortcutOff')) })}
-          </li>
-        </ul>
-      )}
-    </>
+          {ready.length === 0 && (
+            <div>
+              <button type="button" className="nx-wl-pill" onClick={onConnect}>
+                {t('welcome.ais.connect')}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (step === 3) {
+    const repo = repos.find((r) => r.active) ?? repos[0];
+    return (
+      <div className="nx-wl-scene">
+        <div className="nx-wl-rise">
+          <Tag>{t('welcome.repo.tag')}</Tag>
+          <h2 id="welcome-title" className="nx-wl-t1">
+            {repo ? repo.name : t('welcome.repo.title')}
+          </h2>
+          <p className="nx-wl-sub">{repo ? t('welcome.repo.have', { name: repo.name }) : t('welcome.repo.body')}</p>
+          {!repo && (
+            <div>
+              <button type="button" className="nx-wl-pill" disabled={!inTauri() || mode !== 'live'} onClick={onPick}>
+                {t('welcome.repo.pick')}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (step === 4) {
+    return (
+      <div className="nx-wl-scene">
+        <QuickSettings />
+      </div>
+    );
+  }
+  return (
+    <div className="nx-wl-scene">
+      <div className="nx-wl-rise">
+        <Tag>{t('welcome.first.tag')}</Tag>
+        <h2 id="welcome-title" className="nx-wl-t1">
+          {t('welcome.first.title')}
+        </h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 8 }}>
+          {lumi}
+          <p className="nx-wl-bubble">{t('welcome.first.body')}</p>
+        </div>
+      </div>
+    </div>
   );
+}
+
+/** Two theme layers: the new one fades in over the old (opacity only), so a theme change in step 5 shows live. */
+function useThemeLayers(theme: ThemeId): { prev?: ThemeId; cur: ThemeId } {
+  const [layers, setLayers] = useState<{ prev?: ThemeId; cur: ThemeId }>({ cur: theme });
+  if (layers.cur !== theme) {
+    const next = { prev: layers.cur, cur: theme };
+    setLayers(next);
+    return next;
+  }
+  return layers;
 }
 
 export function Welcome() {
   const t = useT();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
+  // Text lives in a lazy namespace: until it arrives, only the themed background shows.
+  const [textReady, setTextReady] = useState(() => hasKey('welcome.hello.title'));
   const [flying, setFlying] = useState<CSSProperties | undefined>();
   const lumiRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -87,12 +314,22 @@ export function Welcome() {
   const send = useHub((s) => s.send);
   const cliTools = useHub((s) => s.cliTools);
   const localConfigured = useHub((s) => Boolean(s.settings?.local?.baseUrl));
-  const repos = useHub((s) => s.repos);
-  const mode = useHub((s) => s.mode);
   const openSettings = useHub((s) => s.openSettings);
   const runDoctor = useHub((s) => s.runDoctor);
-  const { statusLineCheck } = useSetupChecks();
+  const theme = useHub((s) => s.theme);
+  const layers = useThemeLayers(theme);
   const ready = readyProviders(cliTools, localConfigured);
+
+  useEffect(() => {
+    if (textReady) return;
+    let live = true;
+    // On failure, show the keys rather than a welcome stuck without text.
+    const done = () => live && setTextReady(true);
+    loadNamespace('welcome').then(done, done);
+    return () => {
+      live = false;
+    };
+  }, [textReady]);
 
   // The status-line extra needs the Doctor report.
   useEffect(() => {
@@ -101,7 +338,7 @@ export function Welcome() {
 
   useEffect(() => {
     rootRef.current?.querySelector<HTMLButtonElement>('[data-primary]')?.focus();
-  }, [step]);
+  }, [step, textReady]);
 
   // The finisher lives in a ref so Escape, Skip and the buttons share one idempotent instance.
   const finisher = useRef<ReturnType<typeof createFinisher>>(undefined);
@@ -140,66 +377,72 @@ export function Welcome() {
     // Task 11 reads `pendingExplore` to explore the repo the user picked here.
     void pickAndAddRepo(send, (dir) => useHub.setState({ pendingExplore: dir }));
   };
+  const connectAi = () => {
+    finish({ fly: false });
+    openSettings('providers');
+  };
 
-  const next = () => (step === WELCOME_STEPS ? finish() : setStep(step + 1));
-  const fading: CSSProperties = flying ? { opacity: 0, transition: `opacity ${FLY_MS / 2}ms` } : {};
-  const primary =
-    step === 1 ? t('welcome.start') : step === WELCOME_STEPS ? t('welcome.done') : t('welcome.next');
+  const last = step === WELCOME_STEPS - 1;
+  const next = () => (last ? finish() : setStep(step + 1));
+  // Steps 1, 3 and 6 feature Lumi; she flies to her dock from whichever one is showing.
+  const lumiSize = step === 5 ? 'md' : 'lg';
+  const lumi =
+    mascot && textReady && (step === 0 || step === 2 || step === 5) ? (
+      <div ref={lumiRef} style={{ display: 'inline-flex', transformOrigin: 'center', ...flying }}>
+        <Lumi size={lumiSize} mood={step === 2 && ready.length ? 'working' : 'idle'} agents={step === 2 ? ready : undefined} label={t('welcome.lumi')} />
+      </div>
+    ) : undefined;
+  const palette = THEMES[layers.cur];
 
   return (
-    <div ref={rootRef} role="dialog" aria-modal="true" aria-labelledby="welcome-title" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 p-4 text-center">
-      <div aria-hidden className="absolute inset-0 bg-panel-solid" style={{ ...(flying ? { opacity: 0, transition: `opacity ${FLY_MS}ms` } : null), zIndex: -1 }} />
-      {mascot && (
-        <div ref={lumiRef} style={{ display: 'inline-flex', transformOrigin: 'center', ...flying }}>
-          <Lumi size="lg" mood={step === 2 ? 'working' : 'idle'} agents={step === 2 ? ready : undefined} label={t('welcome.hello.title')} />
-        </div>
-      )}
-      <div className="flex flex-col items-center gap-3" style={fading}>
-        <WelcomeStep step={step} />
-        <div style={{ ...row, marginTop: 8 }}>
-          {step === 2 && ready.length === 0 && (
-            <Pill variant="glass" onClick={() => {
-                finish({ fly: false });
-                openSettings('providers');
-              }}>
-              {t('welcome.ais.connect')}
-            </Pill>
-          )}
-          {step === 3 && repos.length === 0 && (
-            <Pill variant="glass" disabled={!inTauri() || mode !== 'live'} onClick={pickRepo}>
-              {t('welcome.repo.pick')}
-            </Pill>
-          )}
-          {step === 4 && statusLineCheck?.fixAction && (
-            <Pill variant="glass" onClick={() => send({ c: 'doctor.fix', action: statusLineCheck.fixAction! })}>
-              {t('doctor.step2.install')}
-            </Pill>
-          )}
-          {step === 4 && inTauri() && (
-            <Pill variant="glass" onClick={() => void invoke('quick_capture_open').catch(() => undefined)}>
-              {t('doctor.step3.tryIt')}
-            </Pill>
-          )}
-        </div>
-        <div style={{ ...row, marginTop: 8 }}>
-          {step > 1 && (
-            <Pill variant="glass" onClick={() => setStep(step - 1)}>
-              {t('welcome.back')}
-            </Pill>
-          )}
-          <Pill data-primary variant="cta" onClick={next}>
-            {primary}
-          </Pill>
-        </div>
-        <ol aria-label={t('welcome.progress', { n: step, total: WELCOME_STEPS })} style={{ ...row, listStyle: 'none', padding: 0, margin: '8px 0 0' }}>
-          {Array.from({ length: WELCOME_STEPS }, (_, i) => (
-            <li key={i} aria-current={i + 1 === step ? 'step' : undefined} style={{ ...dot(i + 1 <= step), opacity: i + 1 === step ? 1 : 0.5 }} />
-          ))}
-        </ol>
-        <button type="button" onClick={() => finish()} className="text-xs text-text-muted underline">
-          {t('welcome.skip')}
-        </button>
+    <div
+      ref={rootRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="welcome-title"
+      className={`nx-wl-root fixed inset-0 z-50${flying ? ' nx-wl-flying' : ''}`}
+    >
+      <style>{WELCOME_CSS}</style>
+      <div aria-hidden className="nx-wl-layer" style={{ overflow: 'hidden' }}>
+        {layers.prev && <div className="nx-wl-layer" style={{ background: themeGradientCss(THEMES[layers.prev]) }} />}
+        <div key={layers.cur} className={`nx-wl-layer${layers.prev ? ' nx-wl-bg-in' : ''}`} style={{ background: themeGradientCss(palette) }} />
+        <div
+          className="nx-wl-glow"
+          style={{ background: `radial-gradient(circle, rgb(${palette.bgGlowRgb} / 0.35), transparent 65%)`, transform: glowTransform(step) }}
+        />
       </div>
+      {textReady && (
+        <>
+          <div className="nx-wl-stage">
+            <WelcomeStep key={step} step={step} lumi={lumi} onConnect={connectAi} onPick={pickRepo} />
+          </div>
+          <div className="nx-wl-foot">
+            {step > 0 ? (
+              <button type="button" className="nx-wl-round" data-size="sm" aria-label={t('welcome.back')} onClick={() => setStep(step - 1)}>
+                <ChevronLeft size={16} aria-hidden />
+              </button>
+            ) : (
+              <span aria-hidden style={{ width: 38, flex: 'none' }} />
+            )}
+            <button type="button" className="nx-wl-skip" onClick={() => finish()}>
+              {t('welcome.skip')}
+            </button>
+            <ol className="nx-wl-prog" aria-label={t('welcome.progress', { n: step + 1, total: WELCOME_STEPS })}>
+              {Array.from({ length: WELCOME_STEPS }, (_, i) => (
+                <li key={i} className="nx-wl-seg" data-on={i <= step} aria-current={i === step ? 'step' : undefined}>
+                  <i />
+                </li>
+              ))}
+            </ol>
+            <span className="label-mono" style={{ minWidth: 40, textAlign: 'right' }}>
+              {step + 1}/{WELCOME_STEPS}
+            </span>
+            <button type="button" data-primary className="nx-wl-round" aria-label={last ? t('welcome.done') : t('welcome.next')} onClick={next}>
+              <ChevronRight size={20} aria-hidden />
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

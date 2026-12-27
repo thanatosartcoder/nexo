@@ -3,7 +3,28 @@ import { dockBox, type LumiDock } from '../lumi/lumiDock';
 import { ONBOARDING_SEEN_KEY } from './welcomeGate';
 
 export const FLY_MS = 600;
-export const WELCOME_STEPS = 4;
+/** Steps are 0-based (0..5): hello, features, AIs, project, quick settings, first step. */
+export const WELCOME_STEPS = 6;
+
+/** Horizontal position (vw) of the background glow on each step, so it drifts as you advance. */
+export const GLOW_X = [50, 25, 70, 40, 60, 50] as const;
+
+/** Moves the glow by transform only (motion rule: never animate geometry). */
+export function glowTransform(step: number): string {
+  return `translateX(calc(${GLOW_X[step] ?? 50}vw - 50%))`;
+}
+
+/** The features step 2 tells as stories (keys under welcome.features.<id>). */
+export const FEATURE_IDS = ['city', 'worktrees', 'router', 'context', 'flows', 'tickets'] as const;
+export type FeatureId = (typeof FEATURE_IDS)[number];
+
+/** Feature chips are stored as one `a|b|c` string per language. */
+export function chipList(s: string): string[] {
+  return s
+    .split('|')
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
 
 /** CLIs Nexo drives, in display order, with the provider each one lights up. */
 export const KNOWN_CLIS: { id: string; provider: Provider }[] = [

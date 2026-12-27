@@ -107,3 +107,24 @@ describe('createFinisher', () => {
     expect(ct).toHaveBeenCalledWith(7);
   });
 });
+
+import { FEATURE_IDS, GLOW_X, WELCOME_STEPS, chipList, glowTransform } from './welcomeLogic';
+
+describe('welcome 2.0 step helpers', () => {
+  it('has six steps, each with its own glow position', () => {
+    expect(WELCOME_STEPS).toBe(6);
+    expect(GLOW_X).toHaveLength(WELCOME_STEPS);
+    expect(new Set(GLOW_X.slice(0, 5)).size).toBe(5);
+  });
+  it('moves the glow with a transform, centred on its x (never left)', () => {
+    expect(glowTransform(0)).toBe('translateX(calc(50vw - 50%))');
+    expect(glowTransform(1)).toBe('translateX(calc(25vw - 50%))');
+    expect(glowTransform(99)).toBe('translateX(calc(50vw - 50%))');
+  });
+  it('lists the six features in story order', () => {
+    expect(FEATURE_IDS).toEqual(['city', 'worktrees', 'router', 'context', 'flows', 'tickets']);
+  });
+  it('splits feature chips and drops blanks', () => {
+    expect(chipList('Kanban|Diff estilo IDE| |Terminal')).toEqual(['Kanban', 'Diff estilo IDE', 'Terminal']);
+  });
+});
