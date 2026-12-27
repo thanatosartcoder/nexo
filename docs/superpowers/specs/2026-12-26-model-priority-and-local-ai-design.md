@@ -361,3 +361,36 @@ Comprobaciones nuevas, con código (`doctor.local.*`):
 - Un arnés de agente propio para modelos locales.
 - Descargar o gestionar modelos locales desde Nexo: eso lo hacen Ollama o LM Studio.
 - Prioridad por rol de flujo o por repo.
+
+## 12. Notas de implementación
+
+Decisiones tomadas durante la ejecución que precisan o se apartan del spec.
+
+**Prueba previa (§5.5)**
+- Se confirma el plan A: OpenCode 1.18.33 acepta el proveedor `nexo-local` inyectado sin paso de instalación. `gemma4:e4b` funciona como agente y ejecuta herramientas.
+- `qwen3:14b` agotó el tiempo a 32k de contexto.
+- El contexto por defecto de Ollama (4096) es demasiado pequeño para usarlo como agente; de ahí el consejo de `OLLAMA_CONTEXT_LENGTH=32768` y el check `local.context`.
+
+**Desviaciones y decisiones**
+- Los modelos inyectados llevan `tool_call: true`, porque la ejecución buena de la prueba previa lo usaba.
+- La prueba de esquema de `local.test` espera hasta 90 s. Un tiempo agotado cuenta como primer token lento y deja `jsonSchema` sin definir (desconocido), no en falso.
+- Restaurar los valores por defecto envía `table: null` en `settings.update`; el tipo del parche admite `null`.
+- `updateSettings` valida la tabla v2 tal como llega y guarda la normalizada.
+- Al agotarse el último escalón se devuelve `quota.noProvider`, sin saltar a otros proveedores.
+- La clave de la API local: la máscara `••••` está reservada (no vale como clave) y `''` la borra. Se redacta en el core al emitir los ajustes y se conserva si el parche no la trae. Solo se reutiliza para la misma `baseUrl`.
+- `local.testResult.models` pasó a llamarse `ids`, y trae además `fits`, `machine` y `recommendations`.
+- Evento `routing.preview` con deduplicación, reenviado entre repos.
+- Los catálogos de modelos se sincronizan entre repos.
+- `notInstalled` se infiere del proveedor que da el id cuando el adaptador no está instalado, para que el motivo sea alcanzable.
+- El adaptador local cuenta como instalado si hay `baseUrl`; si el servidor no responde, `listModels` devuelve el `local.models` en caché.
+- Color propio para lo local: `levelMid` (comparte tono con el aviso y el nivel 3; aceptable por estar en zonas distintas de la interfaz).
+- El trabajo interno vuelve a la nube con un aviso único cuando el modelo local falla.
+
+**Menores aplazados (seguimiento)**
+- M-5: `routeSteps` en la ruta de tareas en cola.
+- M-6: parseo de ajustes en el camino caliente.
+- M-8: refresco del catálogo de `agy` por TTL.
+- M-9: un solo aviso por repo.
+- M-10: estado en vivo de los chips posteriores al escalón elegido.
+- Comentario de documentación apilado en `orchestrator.ts` (`testLocal` perdió el suyo).
+- Sincronización del campo de URL mientras se escribe.
