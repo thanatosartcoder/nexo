@@ -190,7 +190,7 @@ export const BuildingMesh = memo(function BuildingMesh({
   useEffect(() => {
     const obj = rootRef.current;
     if (!obj) return;
-    labelRegistry.set(building.module, { obj, el: labelRef.current, anchorY: h + 0.9, chars: labelChars, priority: labelPriority, always: labelAlways });
+    labelRegistry.set(building.module, { obj, el: labelRef, anchorY: h + 0.9, chars: labelChars, priority: labelPriority, always: labelAlways });
     invalidate();
     return () => {
       labelRegistry.delete(building.module);

@@ -964,7 +964,7 @@ export function MapScreen() {
             <BuildingPlan />
           </Suspense>
         ) : (
-        <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-text-muted">{t('plan.drawing')}</div>}>
+        <Suspense fallback={<div className="grid h-full place-items-center text-[13px] text-text-muted">{t('map.loadingCity')}</div>}>
         <City
           buildings={buildings}
           selected={selected}
