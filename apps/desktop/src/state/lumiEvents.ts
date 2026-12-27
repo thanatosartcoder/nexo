@@ -17,6 +17,16 @@ export interface LumiEventContext {
 const FAILED = new Set(['failure', 'timed_out', 'action_required']);
 const hasFailedCheck = (pr: PrSummary): boolean => pr.checks.some((c) => !!c.conclusion && FAILED.has(c.conclusion));
 
+/** Event types that can produce a bubble: the store skips building the context for anything else. */
+export const LUMI_EVENT_TYPES: ReadonlySet<HubEvent['t']> = new Set<HubEvent['t']>([
+  'workflow.finished',
+  'notice',
+  'switch.confirmed',
+  'routing.preview',
+  'pr.actionResult',
+  'pr.listed',
+]);
+
 export function bubbleFor(e: HubEvent, ctx: LumiEventContext): Omit<LumiBubble, 'id' | 'at'> | undefined {
   const b = build(e, ctx);
   if (b && ctx.prefs?.[b.kind] === false) return undefined;
@@ -31,9 +41,14 @@ function build(e: HubEvent, ctx: LumiEventContext): Omit<LumiBubble, 'id' | 'at'
     }
     case 'notice':
       // The notice carries no task id or title, so the bubble has no target.
+      // A notice forwarded from another repo keeps its toast, which shows the [repo] prefix.
+      if (e.repo) return undefined;
       return e.msg.code === 'tests.failed' ? { mood: 'error', text: { key: 'lumi.bubble.testsFailed' }, kind: 'testsFailed' } : undefined;
-    case 'switch.confirmed':
-      return { mood: 'working', text: { key: 'lumi.bubble.switched', params: { model: ctx.proposal?.to.label ?? '' } }, target: { type: 'task', taskId: e.taskId }, kind: 'quotaExhausted' };
+    case 'switch.confirmed': {
+      const model = ctx.proposal?.to.label;
+      const text: UiText = model ? { key: 'lumi.bubble.switched', params: { model } } : { key: 'lumi.bubble.switchedPlain' };
+      return { mood: 'working', text, target: { type: 'task', taskId: e.taskId }, kind: 'quotaExhausted' };
+    }
     case 'routing.preview':
       return !ctx.prevExhausted && allChainsExhausted(e.preview)
         ? { mood: 'sleeping', text: { key: 'lumi.bubble.allExhausted' }, target: { type: 'quotas' }, kind: 'quotaExhausted' }

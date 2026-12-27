@@ -42,3 +42,8 @@ export function resume(q: BubbleQueue, now: number): BubbleQueue {
   const { pausedAt: _p, ...rest } = q;
   return { ...rest, shownAt: q.shownAt + (now - q.pausedAt) };
 }
+
+/** Drops the current bubble; the next one shows on the next tick. */
+export function dismiss(q: BubbleQueue): BubbleQueue {
+  return q.current ? { queue: q.queue } : q;
+}

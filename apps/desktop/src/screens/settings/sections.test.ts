@@ -23,4 +23,15 @@ describe('settings sections', () => {
     expect(readSettingsSection(s)).toBe('general');
     expect(readSettingsSection({ getItem: () => { throw new Error('denied'); } })).toBe('general');
   });
+  it('survives a localStorage getter that throws', () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('blocked'); } });
+    try {
+      expect(readSettingsSection()).toBe('general');
+      expect(() => writeSettingsSection('local')).not.toThrow();
+    } finally {
+      if (desc) Object.defineProperty(globalThis, 'localStorage', desc);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  });
 });

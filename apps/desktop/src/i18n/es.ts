@@ -295,7 +295,7 @@ export const es = {
   lumi: {
     aria: {
       idle: 'Lumi: sin tareas en marcha',
-      working: 'Lumi: {n} agentes trabajando',
+      working: 'Lumi: {n, plural, one {# agente trabajando} other {# agentes trabajando}}',
       success: 'Lumi: ¡hecho!',
       error: 'Lumi: algo falló',
       sleeping: 'Lumi: sin cuota, en pausa',
@@ -304,13 +304,15 @@ export const es = {
       readyForReview: '"{title}" está lista para revisar',
       testsFailed: 'Las pruebas del proyecto están fallando',
       switched: 'Cambié a {model}: se acabó la cuota',
+      switchedPlain: 'Cambié de modelo: se acabó la cuota',
       allExhausted: 'Sin cuota en toda la cadena; pauso hasta que vuelva',
       prMerged: '¡PR #{n} mergeado!',
       ciFailed: 'El CI del PR #{n} falló',
       ciFailedMany: 'El CI falló en {count} PRs',
     },
     tooltip: {
-      summary: '{n} agentes trabajando · {quota}',
+      summary: '{n, plural, one {# agente trabajando} other {# agentes trabajando}} · {quota}',
+      summaryNoQuota: '{n, plural, one {# agente trabajando} other {# agentes trabajando}}',
       idle: 'Sin tareas en marcha',
     },
     panel: {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Provider } from '@hub/shared';
 import { providerColor } from '@hub/ui';
 import { Lumi } from './Lumi';
@@ -6,6 +6,20 @@ import { useLumiState } from './useLumiState';
 import { useHub } from '../../state/store';
 import { intlLocale, useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
+import type { LumiBubble } from '../../state/lumiBubbles';
+
+/** Same window as the undo toast (Toasts.tsx LIFETIME.undo). */
+export const LUMI_UNDO_MS = 8000;
+
+const SWITCH_KEYS = new Set(['lumi.bubble.switched', 'lumi.bubble.switchedPlain']);
+const isSwitch = (b: LumiBubble): boolean => typeof b.text === 'object' && !Array.isArray(b.text) && 'key' in b.text && SWITCH_KEYS.has(b.text.key);
+
+/** The bubble whose switch the panel may still undo: the newest switch, within the undo window and not undone yet. */
+export function undoable(history: LumiBubble[], undone: string[], now: number): { id: number; taskId: string } | undefined {
+  const b = history.find(isSwitch);
+  if (!b || b.target?.type !== 'task' || now - b.at >= LUMI_UNDO_MS || undone.includes(b.target.taskId)) return undefined;
+  return { id: b.id, taskId: b.target.taskId };
+}
 
 /** Status popover: running tasks, top quota per provider and the latest Lumi bubbles. */
 export function LumiPanel({ onClose, anchor }: { onClose: () => void; anchor?: RefObject<HTMLElement | null> }) {
@@ -15,6 +29,9 @@ export function LumiPanel({ onClose, anchor }: { onClose: () => void; anchor?: R
   const tasks = useHub((s) => s.tasks);
   const quotas = useHub((s) => s.quotas);
   const history = useHub((s) => s.lumiHistory);
+  const undone = useHub((s) => s.lumiUndone);
+  // Read once when the panel opens: a stale Undo disappears on reopen, no live timer needed.
+  const [openedAt] = useState(Date.now);
   const openTask = useHub((s) => s.openTask);
   const send = useHub((s) => s.send);
   const lumiOpenTarget = useHub((s) => s.lumiOpenTarget);
@@ -24,6 +41,7 @@ export function LumiPanel({ onClose, anchor }: { onClose: () => void; anchor?: R
     for (const q of quotas) if (q.model === '*' && !q.stale) top.set(q.provider, Math.max(top.get(q.provider) ?? 0, q.usedPct));
     return [...top.entries()];
   }, [quotas]);
+  const undo = useMemo(() => undoable(history, undone, openedAt), [history, undone, openedAt]);
 
   useEffect(() => {
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && !anchor?.current?.contains(e.target as Node) && onClose();
@@ -78,9 +96,8 @@ export function LumiPanel({ onClose, anchor }: { onClose: () => void; anchor?: R
       ))}
       <p className="label-mono px-2 pt-2">{t('lumi.panel.history')}</p>
       {history.length === 0 && <p className="px-2 py-1 text-[13px] text-text-muted">{t('lumi.panel.none')}</p>}
-      {history.map((b, i) => {
-        const newestSwitch = history.findIndex((h) => typeof h.text === 'object' && !Array.isArray(h.text) && 'key' in h.text && h.text.key === 'lumi.bubble.switched');
-        const taskId = i !== newestSwitch ? undefined : typeof b.text === 'object' && !Array.isArray(b.text) && 'key' in b.text && b.text.key === 'lumi.bubble.switched' && b.target?.type === 'task' ? b.target.taskId : undefined;
+      {history.map((b) => {
+        const taskId = b.id === undo?.id ? undo.taskId : undefined;
         return (
           <div key={b.id} className="flex items-center gap-1">
             <button

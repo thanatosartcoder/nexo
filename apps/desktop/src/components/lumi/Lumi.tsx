@@ -9,7 +9,6 @@ export { useMascotEnabled } from './useMascot';
 // Props only render at lg with a pose, so keep them out of the main chunk.
 const PoseAccessory = lazy(() => import('./poses').then((m) => ({ default: m.PoseAccessory })));
 
-
 const PX: Record<LumiSize, number> = { sm: 28, md: 64, lg: 160 };
 /** Mantle gradient per mood (light, mid, dark), from the approved sketch. Shared with the 3D city. */
 export const MANTLE: Record<LumiMood, [string, string, string]> = {

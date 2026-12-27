@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bubbleFor } from './lumiEvents';
+import { LUMI_EVENT_TYPES, bubbleFor } from './lumiEvents';
 
 const task = { id: 't1', title: 'Login' } as never;
 const ctx = { tasks: [task], prevPrs: [], prevExhausted: false };
@@ -25,6 +25,9 @@ describe('bubbleFor', () => {
     const b = bubbleFor(ev({ t: 'notice', tone: 'warn', msg: { code: 'tests.failed', params: {}, message: '' } }), ctx);
     expect(b).toMatchObject({ mood: 'error', kind: 'testsFailed' });
   });
+  it('a tests.failed notice forwarded from another repo keeps its toast', () => {
+    expect(bubbleFor(ev({ t: 'notice', tone: 'warn', repo: 'api', msg: { code: 'tests.failed', params: {}, message: '' } }), ctx)).toBeUndefined();
+  });
   it('other notices are ignored', () => {
     expect(bubbleFor(ev({ t: 'notice', tone: 'info', msg: { code: 'task.merged', message: '' } }), ctx)).toBeUndefined();
   });
@@ -32,6 +35,13 @@ describe('bubbleFor', () => {
     const proposal = { to: { label: 'Gemini Pro' } } as never;
     const b = bubbleFor(ev({ t: 'switch.confirmed', taskId: 't1' }), { ...ctx, proposal });
     expect(b).toMatchObject({ mood: 'working', text: { key: 'lumi.bubble.switched', params: { model: 'Gemini Pro' } }, target: { type: 'task', taskId: 't1' }, kind: 'quotaExhausted' });
+  });
+  it('switch.confirmed without a proposal -> plain text, no empty model name', () => {
+    const b = bubbleFor(ev({ t: 'switch.confirmed', taskId: 't1' }), ctx);
+    expect(b?.text).toEqual({ key: 'lumi.bubble.switchedPlain' });
+  });
+  it('LUMI_EVENT_TYPES lists exactly the event types that can bubble', () => {
+    expect([...LUMI_EVENT_TYPES].sort()).toEqual(['notice', 'pr.actionResult', 'pr.listed', 'routing.preview', 'switch.confirmed', 'workflow.finished']);
   });
   it('routing.preview turning exhausted -> sleeping, pointing at quotas', () => {
     expect(bubbleFor(ev({ t: 'routing.preview', preview: exhausted }), ctx)).toMatchObject({ mood: 'sleeping', target: { type: 'quotas' }, kind: 'quotaExhausted' });

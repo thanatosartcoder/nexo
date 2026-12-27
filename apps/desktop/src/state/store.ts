@@ -6,8 +6,8 @@ import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
 import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
-import { enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
-import { bubbleFor } from './lumiEvents';
+import { dismiss, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
+import { LUMI_EVENT_TYPES, bubbleFor } from './lumiEvents';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, intlLocale, t } from '../i18n';
 import { flowIssueList } from './flowIssues';
@@ -291,6 +291,9 @@ interface HubState {
   lumiTick: (now: number) => void;
   lumiHover: (on: boolean, now: number) => void;
   lumiOpenTarget: (b: LumiBubble) => void;
+  lumiDismiss: () => void;
+  /** Task ids whose model switch was undone (newest first, max 5): the panel hides their Undo. */
+  lumiUndone: string[];
 }
 
 export interface Celebration {
@@ -370,6 +373,7 @@ export const useHub = create<HubState>((set, get) => ({
   routePreview: [],
   lumiBubbles: { queue: [] },
   lumiHistory: [],
+  lumiUndone: [],
   flows: [],
   workflows: [],
   pendingPermissions: [],
@@ -565,6 +569,12 @@ export const useHub = create<HubState>((set, get) => ({
     } else if (b.target?.type === 'quotas') get().setSection('quotas');
   },
 
+  lumiDismiss: () => {
+    const before = get().lumiBubbles;
+    const next = dismiss(before);
+    if (next !== before) set({ lumiBubbles: next });
+  },
+
   apply: (e) => {
     const flushOutput = () => {
       flushScheduled = false;
@@ -591,7 +601,8 @@ export const useHub = create<HubState>((set, get) => ({
 
     // Computed before the switch mutates state: the CI and sleeping rules compare against the previous state.
     const mascotOn = get().settings?.mascot !== false;
-    const bubble = mascotOn
+    const bubble =
+      mascotOn && LUMI_EVENT_TYPES.has(e.t)
       ? bubbleFor(e, {
           tasks: get().tasks,
           prevPrs: get().prs,
@@ -1106,6 +1117,7 @@ export const useHub = create<HubState>((set, get) => ({
         break;
       case 'switch.undone':
         pushToast({ kind: 'info', text: { key: 'toasts.switchUndone' } });
+        set({ lumiUndone: [e.taskId, ...get().lumiUndone.filter((id) => id !== e.taskId)].slice(0, 5) });
         break;
       case 'xp.gained': {
         const p = get().player;

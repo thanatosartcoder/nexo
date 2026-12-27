@@ -22,6 +22,7 @@ function Companion() {
   const lumiTick = useHub((s) => s.lumiTick);
   const lumiHover = useHub((s) => s.lumiHover);
   const lumiOpenTarget = useHub((s) => s.lumiOpenTarget);
+  const lumiDismiss = useHub((s) => s.lumiDismiss);
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const [overBubble, setOverBubble] = useState(false);
@@ -37,17 +38,20 @@ function Companion() {
     return () => clearInterval(id);
   }, [busy, lumiTick]);
 
-  // A bubble that appears under the pointer must start paused: pause() ignores "no current".
-  const hovered = hover || overBubble;
+  // The queue waits while the pointer is on Lumi or its bubble, or while the panel is open.
+  // Re-run per bubble: one that appears while paused must start paused, since pause() ignores "no current".
+  const paused = hover || overBubble || open;
   const currentId = current?.id;
   useEffect(() => {
-    if (currentId !== undefined && hovered) lumiHover(true, Date.now());
-  }, [currentId, hovered, lumiHover]);
+    lumiHover(paused, Date.now());
+  }, [currentId, paused, lumiHover]);
 
   const tooltip = useMemo(() => {
     if (agents.length === 0) return t('lumi.tooltip.idle');
     const w = quotas.filter((q) => q.model === '*' && !q.stale).sort((a, b) => b.usedPct - a.usedPct)[0];
-    return t('lumi.tooltip.summary', { n: agents.length, quota: w ? t('quotas.pct', { pct: Math.round(w.usedPct) }) : '' });
+    return w
+      ? t('lumi.tooltip.summary', { n: agents.length, quota: t('quotas.pct', { pct: Math.round(w.usedPct) }) })
+      : t('lumi.tooltip.summaryNoQuota', { n: agents.length });
   }, [agents.length, quotas, t]);
 
   return (
@@ -58,13 +62,8 @@ function Companion() {
         aria-expanded={open}
         title={tooltip}
         onClick={() => setOpen((o) => !o)}
-        onMouseEnter={() => {
-          setHover(true);
-        }}
-        onMouseLeave={() => {
-          setHover(false);
-          if (!overBubble) lumiHover(false, Date.now());
-        }}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
         className="inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-glass-hover"
       >
         <span style={{ display: 'inline-flex', transform: hover ? 'scale(1.15)' : undefined, transition: 'transform .15s' }}>
@@ -76,12 +75,16 @@ function Companion() {
           role="status"
           aria-live="polite"
           onMouseEnter={() => setOverBubble(true)}
-          onMouseLeave={() => {
+          onMouseLeave={() => setOverBubble(false)}
+          onClick={() => {
+            lumiOpenTarget(current);
+            // The bubble unmounts under the pointer, so no mouseleave will clear the hover pause.
             setOverBubble(false);
-            if (!hover) lumiHover(false, Date.now());
+            lumiDismiss();
           }}
-          onClick={() => lumiOpenTarget(current)}
-          className="absolute left-0 top-[calc(100%+8px)] z-40 flex w-max max-w-[340px] cursor-pointer items-center gap-2 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
+          // Above the z-50 modals and toasts, so a bubble is never shown (and expired) behind them.
+          style={{ zIndex: 55 }}
+          className="absolute left-0 top-[calc(100%+8px)] flex w-max max-w-[340px] cursor-pointer items-center gap-2 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >
           <Lumi size="md" mood={current.mood} label={label} />
           <span className="pr-2 text-[13px] text-text-2">{uiText(current.text)}</span>

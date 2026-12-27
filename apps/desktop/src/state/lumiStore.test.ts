@@ -6,7 +6,7 @@ const task = { id: 't1', title: 'Add login', status: 'review', model: { provider
 
 describe('Lumi store wiring', () => {
   beforeEach(() =>
-    useHub.setState({ toasts: [], lumiBubbles: { queue: [] }, lumiHistory: [], lumiFlash: undefined, settings: {} as never, prs: [], routePreview: [], tasks: [task] as never }),
+    useHub.setState({ toasts: [], lumiBubbles: { queue: [] }, lumiHistory: [], lumiUndone: [], lumiFlash: undefined, settings: {} as never, prs: [], routePreview: [], tasks: [task] as never }),
   );
 
   it('turns an important event into a bubble instead of a toast when the mascot is on', () => {
@@ -47,6 +47,32 @@ describe('Lumi store wiring', () => {
     const h = useHub.getState().lumiHistory;
     expect(h).toHaveLength(5);
     expect(h[0]!.id).toBeGreaterThan(h[4]!.id);
+  });
+  it('lumiDismiss drops the current bubble and the next one shows on the next tick', () => {
+    useHub.getState().apply(finished);
+    useHub.getState().apply(finished);
+    useHub.getState().lumiTick(1000);
+    useHub.getState().lumiHover(true, 1100);
+    const first = useHub.getState().lumiBubbles.current!.id;
+    useHub.getState().lumiDismiss();
+    expect(useHub.getState().lumiBubbles).toEqual({ queue: [expect.objectContaining({ id: first + 1 })] });
+    useHub.getState().lumiTick(1200);
+    expect(useHub.getState().lumiBubbles.current?.id).toBe(first + 1);
+  });
+  it('lumiDismiss with nothing showing keeps the same queue reference', () => {
+    const q = useHub.getState().lumiBubbles;
+    useHub.getState().lumiDismiss();
+    expect(useHub.getState().lumiBubbles).toBe(q);
+  });
+  it('switch.undone records the task, newest first, capped at 5', () => {
+    for (let i = 0; i < 7; i++) useHub.getState().apply({ t: 'switch.undone', taskId: `t${i}` } as never);
+    useHub.getState().apply({ t: 'switch.undone', taskId: 't4' } as never);
+    expect(useHub.getState().lumiUndone).toEqual(['t4', 't6', 't5', 't3', 't2']);
+  });
+  it('events that cannot bubble leave the queue untouched', () => {
+    const q = useHub.getState().lumiBubbles;
+    useHub.getState().apply({ t: 'task.updated', task } as never);
+    expect(useHub.getState().lumiBubbles).toBe(q);
   });
   it('lumiOpenTarget opens the task', () => {
     useHub.getState().lumiOpenTarget({ id: 1, mood: 'success', text: 'x' as never, kind: 'workflowFinished', at: 0, target: { type: 'task', taskId: 't1' } });

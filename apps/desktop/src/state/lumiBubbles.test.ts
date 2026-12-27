@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LUMI_BUBBLE_MS, LUMI_QUEUE_MAX, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
+import { LUMI_BUBBLE_MS, LUMI_QUEUE_MAX, dismiss, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
 
 const b = (id: number): LumiBubble => ({ id, mood: 'success', text: `b${id}`, kind: 'workflowFinished', at: 0 });
 const empty: BubbleQueue = { queue: [] };
@@ -49,5 +49,15 @@ describe('bubble queue', () => {
   it('tick on an empty queue returns the same reference', () => {
     const q: BubbleQueue = { queue: [] };
     expect(tick(q, 1000)).toBe(q);
+  });
+  it('dismiss drops the current bubble, keeps the queue and shows the next on the next tick', () => {
+    let q = pause(tick(enqueue(enqueue(empty, b(1)), b(2)), 0), 100);
+    q = dismiss(q);
+    expect(q).toEqual({ queue: [b(2)] });
+    expect(tick(q, 200).current?.id).toBe(2);
+  });
+  it('dismiss with nothing showing keeps the same reference', () => {
+    const q = enqueue(empty, b(1));
+    expect(dismiss(q)).toBe(q);
   });
 });

@@ -43,6 +43,16 @@ describe('<LumiCompanion>', () => {
     expect(out).toContain('role="status"');
     expect(out).toContain('#7');
   });
+  it('keeps the bubble above the z-50 modals and toasts', () => {
+    setState({ lumiBubbles: { current: { id: 1, mood: 'success', kind: 'taskReady', at: 0, text: 'hi' } as never, shownAt: 0, queue: [] } });
+    expect(renderToString(<LumiCompanion />)).toMatch(/role="status"[^>]*style="z-index:55"/);
+  });
+  it('uses the singular for one agent and drops the quota part when there is none', () => {
+    setState({ tasks: [running('a', 'claude')], quotas: [] });
+    const out = renderToString(<LumiCompanion />);
+    expect(out).toContain('Lumi: 1 agente trabajando');
+    expect(out).toContain('title="1 agente trabajando"');
+  });
   it('has no bubble region when there is none', () => {
     expect(renderToString(<LumiCompanion />)).not.toContain('role="status"');
   });

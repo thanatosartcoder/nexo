@@ -295,7 +295,7 @@ export const en: EnMessages = {
   lumi: {
     aria: {
       idle: 'Lumi: nothing running',
-      working: 'Lumi: {n} agents working',
+      working: 'Lumi: {n, plural, one {# agent working} other {# agents working}}',
       success: 'Lumi: done!',
       error: 'Lumi: something failed',
       sleeping: 'Lumi: out of quota, paused',
@@ -304,13 +304,15 @@ export const en: EnMessages = {
       readyForReview: '"{title}" is ready for review',
       testsFailed: 'Project tests are failing',
       switched: 'Switched to {model}: quota ran out',
+      switchedPlain: 'Switched model: quota ran out',
       allExhausted: "Out of quota on every step; pausing until it's back",
       prMerged: 'PR #{n} merged!',
       ciFailed: 'CI failed on PR #{n}',
       ciFailedMany: 'CI failed on {count} PRs',
     },
     tooltip: {
-      summary: '{n} agents working · {quota}',
+      summary: '{n, plural, one {# agent working} other {# agents working}} · {quota}',
+      summaryNoQuota: '{n, plural, one {# agent working} other {# agents working}}',
       idle: 'Nothing running',
     },
     panel: {
