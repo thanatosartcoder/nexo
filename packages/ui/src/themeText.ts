@@ -1,8 +1,8 @@
 import type { ThemeId } from './themes';
 
 /**
- * Per-theme body text colours. Test-only data (deliberately not exported from index.ts, so it never
- * enters an app bundle). tokens.css carries the runtime values; tokens.test.ts keeps both in sync.
+ * Per-theme body text colours. Plain data (tree-shaken unless imported, so lazy terminals can use it). tokens.css carries the
+ * runtime values for CSS; tokens.test.ts keeps both in sync.
  */
 export const THEME_TEXT: Record<ThemeId, { text: string; text2: string; textMuted: string }> = {
   espresso: { text: '#F4EDE4', text2: '#CDBFAE', textMuted: '#A8977F' },

@@ -984,7 +984,8 @@ export function MapScreen() {
           </Pill>
         )}
         {mapView === 'city' && (<>
-        <div className="absolute left-5 top-5 z-20 flex max-w-[52%] flex-wrap items-center gap-2">
+        <div className="pointer-events-none absolute left-5 right-5 top-5 z-20 flex items-start justify-between gap-2">
+        <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
           <BreadcrumbBar />
           <RepoLanguagesPill />
           {cityImpact && (
@@ -1007,23 +1008,7 @@ export function MapScreen() {
             </div>
           )}
         </div>
-        <FlowPanel />
-        <BuildingCard />
-        {showMinimap && (
-          <Minimap
-            buildings={buildings}
-            roads={roads}
-            selected={selected}
-            impactCounts={impactCounts}
-            layer={layer}
-            layerValues={layerValues}
-            subscribeViewport={subscribeViewport}
-            lastViewportRef={lastViewportRef}
-            onJump={jumpToBuilding}
-            onPan={handleMinimapPan}
-          />
-        )}
-        <div className="absolute right-5 top-5 flex items-center gap-2">
+        <div className="pointer-events-auto flex max-w-full shrink-0 justify-end flex-wrap items-center gap-2">
           <Pill
             aria-label={listCollapsed ? t('map.showTaskList') : t('map.hideTaskList')}
             title={listCollapsed ? t('map.showTaskListTitle') : t('map.hideTaskListTitle')}
@@ -1178,6 +1163,23 @@ export function MapScreen() {
             <RotateCw size={16} />
           </Pill>
         </div>
+        </div>
+        <FlowPanel />
+        <BuildingCard />
+        {showMinimap && (
+          <Minimap
+            buildings={buildings}
+            roads={roads}
+            selected={selected}
+            impactCounts={impactCounts}
+            layer={layer}
+            layerValues={layerValues}
+            subscribeViewport={subscribeViewport}
+            lastViewportRef={lastViewportRef}
+            onJump={jumpToBuilding}
+            onPan={handleMinimapPan}
+          />
+        )}
         <Legend layer={layer} impactActive={Boolean(impactCounts)} />
         </>)}
       </div>

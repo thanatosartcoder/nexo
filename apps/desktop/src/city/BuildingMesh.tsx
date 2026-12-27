@@ -4,7 +4,8 @@ import { Html, Line, RoundedBox } from '@react-three/drei';
 import { Color, InstancedMesh, MeshStandardMaterial, Object3D, type Group } from 'three';
 import type { Building } from '@hub/shared';
 import type { Celebration } from '../state/store';
-import { color } from '@hub/ui';
+import { THEMES, color } from '@hub/ui';
+import { useHub } from '../state/store';
 import { WINDOW_ROW, activeProvider, buildingHeight, hash, tint } from './constants';
 import { StageProps } from './StageProps';
 import { Crown } from './Cosmetics';
@@ -66,7 +67,7 @@ function boxEdges(w: number, h: number, d: number, pad = 0.02): [number, number,
 }
 
 /** Window instances on all four faces; lit share follows 30-day churn (SPEC §10.1). */
-function Windows({ w, d, h, churn, seed, glow, night }: { w: number; d: number; h: number; churn: number; seed: number; glow: Color; night?: boolean }) {
+function Windows({ w, d, h, churn, seed, glow, dim, night }: { w: number; d: number; h: number; churn: number; seed: number; glow: Color; dim: string; night?: boolean }) {
   const litRef = useRef<InstancedMesh>(null);
   const darkRef = useRef<InstancedMesh>(null);
 
@@ -124,7 +125,7 @@ function Windows({ w, d, h, churn, seed, glow, night }: { w: number; d: number; 
       </instancedMesh>
       <instancedMesh ref={darkRef} args={[undefined, undefined, Math.max(1, dark.length)]}>
         <planeGeometry args={[0.16, 0.22]} />
-        <meshStandardMaterial color={color.bgTop} transparent opacity={0.28} />
+        <meshStandardMaterial color={dim} transparent opacity={0.28} />
       </instancedMesh>
     </>
   );
@@ -179,7 +180,10 @@ export const BuildingMesh = memo(function BuildingMesh({
   const d = building.footprint.d * 0.86;
   const h = buildingHeight(building);
   const provider = activeProvider(building);
-  const layerColor = useMemo(() => (layer !== 'normal' ? layerTint(layer, layerValue) : tint.clay), [layer, layerValue]);
+  const themeId = useHub((s) => s.theme);
+  const pal = THEMES[themeId] ?? THEMES.espresso;
+  const clay = useMemo(() => new Color(pal.building), [pal.building]);
+  const layerColor = useMemo(() => (layer !== 'normal' ? layerTint(layer, layerValue) : clay), [layer, layerValue, clay]);
   const target = impactActive
     ? impactCount > 0
       ? IMPACT_HIT
@@ -188,10 +192,10 @@ export const BuildingMesh = memo(function BuildingMesh({
       ? tint[provider]
       : layer !== 'normal'
         ? layerColor
-        : tint.clay;
+        : clay;
   const glow = useMemo(
-    () => new Color(impactActive && impactCount > 0 ? '#E6F4FF' : provider ? '#FFF3DF' : layer !== 'normal' ? '#FFE5B4' : '#F7D9A8'),
-    [impactActive, impactCount, provider, layer],
+    () => new Color(impactActive && impactCount > 0 ? '#E6F4FF' : provider ? '#FFF3DF' : layer !== 'normal' ? '#FFE5B4' : pal.buildingLit),
+    [impactActive, impactCount, provider, layer, pal.buildingLit],
   );
   const edges = useMemo(() => boxEdges(w, h, d), [w, h, d]);
 
@@ -249,7 +253,7 @@ export const BuildingMesh = memo(function BuildingMesh({
       {/* Plot slab */}
       <mesh position={[0, 0.02, 0]} receiveShadow>
         <boxGeometry args={[w + 0.5, 0.04, d + 0.5]} />
-        <meshStandardMaterial color={selected ? '#3A2D22' : color.road} roughness={1} />
+        <meshStandardMaterial color={selected ? pal.gridSection : pal.road} roughness={1} />
       </mesh>
 
       <group ref={popRef}>
@@ -272,7 +276,7 @@ export const BuildingMesh = memo(function BuildingMesh({
             document.body.style.cursor = '';
           }}
         >
-          <meshStandardMaterial ref={matRef} color={tint.clay} roughness={0.92} metalness={0} />
+          <meshStandardMaterial ref={matRef} color={clay} roughness={0.92} metalness={0} />
         </RoundedBox>
         {(selected || hovered) && (
           <Line
@@ -287,7 +291,7 @@ export const BuildingMesh = memo(function BuildingMesh({
         )}
 
         <group position={[0, 0.04, 0]}>
-          <Windows w={w} d={d} h={h} churn={building.churn30d} seed={index + 1} glow={glow} night={night} />
+          <Windows w={w} d={d} h={h} churn={building.churn30d} seed={index + 1} glow={glow} dim={pal.bgTop} night={night} />
         </group>
 
         {/* Rooftop machine room */}
@@ -348,7 +352,8 @@ export const BuildingMesh = memo(function BuildingMesh({
             </span>
           )}
           <span
-            className={`label-mono inline-flex items-center gap-1.5 rounded-full bg-[rgb(28_21_17/0.76)] px-2.5 py-0.5 ${
+            style={{ background: 'color-mix(in srgb, var(--color-bg-deep) 78%, transparent)' }}
+            className={`label-mono inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${
               selected ? '!text-text ring-1 ring-cta/60' : impactActive && impactCount > 0 ? '!text-[#DCEFFF] ring-1 ring-[#69B3F2]/70' : '!text-text-2'
             }`}
           >

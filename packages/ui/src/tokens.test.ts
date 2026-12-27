@@ -91,3 +91,11 @@ describe('contrast (WCAG AA)', () => {
     }
   });
 });
+
+describe('city building tones', () => {
+  it('every theme carries building and buildingLit colours', () => {
+    for (const t of THEME_LIST) {
+      for (const v of [t.building, t.buildingLit]) expect(v).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    }
+  });
+});

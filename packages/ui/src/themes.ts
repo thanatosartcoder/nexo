@@ -22,6 +22,10 @@ export interface ThemePalette {
   grid: string;
   gridSection: string;
   road: string;
+  /** Idle building body tone (light, harmonises with the glow); also tints the 3D city sun and sky. */
+  building: string;
+  /** Lit-window / highlight tone for buildings. */
+  buildingLit: string;
 }
 
 export const THEMES: Record<ThemeId, ThemePalette> = {
@@ -43,6 +47,8 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     grid: '#33281F',
     gridSection: '#3D3027',
     road: '#2B2119',
+    building: '#EFE4D4',
+    buildingLit: '#F7D9A8',
   },
   ocean: {
     id: 'ocean',
@@ -62,6 +68,8 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     grid: '#1F2E40',
     gridSection: '#2A3E56',
     road: '#192534',
+    building: '#D6E6F5',
+    buildingLit: '#CFE6FF',
   },
   forest: {
     id: 'forest',
@@ -81,6 +89,8 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     grid: '#20342A',
     gridSection: '#2B4538',
     road: '#1A2A22',
+    building: '#DCEBDD',
+    buildingLit: '#D9F5DF',
   },
   amethyst: {
     id: 'amethyst',
@@ -100,6 +110,8 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     grid: '#2C213A',
     gridSection: '#3A2B4C',
     road: '#241B30',
+    building: '#E6DBF3',
+    buildingLit: '#EBD9FF',
   },
   sunset: {
     id: 'sunset',
@@ -119,6 +131,8 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     grid: '#36211F',
     gridSection: '#472C29',
     road: '#2C1B19',
+    building: '#F5DAD3',
+    buildingLit: '#FFD9CC',
   },
   obsidian: {
     id: 'obsidian',
@@ -138,6 +152,8 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     grid: '#272B31',
     gridSection: '#353A42',
     road: '#202328',
+    building: '#E3E5E8',
+    buildingLit: '#EEF1F5',
   },
 };
 

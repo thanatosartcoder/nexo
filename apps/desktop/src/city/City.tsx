@@ -372,11 +372,11 @@ export function City({
         emitViewportRef={emitViewportRef}
       />
 
-      <hemisphereLight args={night ? ['#7C86B8', '#1A1420', 0.55] : ['#FFE9D2', '#3A2B20', 1.25]} />
+      <hemisphereLight args={night ? ['#7C86B8', '#1A1420', 0.55] : [palette.building, palette.bgTop, 1.25]} />
       <directionalLight
         position={[-8, 14, 6]}
         intensity={night ? 0.7 : 2.1}
-        color={night ? '#AFC0FF' : '#FFE2C0'}
+        color={night ? '#AFC0FF' : palette.building}
         castShadow
         shadow-mapSize={lowGpu ? [1024, 1024] : [1536, 1536]}
         shadow-camera-left={-shadowSpan}
