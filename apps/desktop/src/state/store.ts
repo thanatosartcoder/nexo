@@ -5,6 +5,9 @@ import { emptyGame } from './game';
 import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
+import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
+import { enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
+import { bubbleFor } from './lumiEvents';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, intlLocale, t } from '../i18n';
 import { flowIssueList } from './flowIssues';
@@ -280,6 +283,14 @@ interface HubState {
   openDiff: (taskId?: string) => void;
   openMemory: (opts?: { module?: string; entryId?: string }) => void;
   apply: (e: HubEvent) => void;
+
+  lumiBubbles: BubbleQueue;
+  lumiFlash?: { mood: 'success' | 'error'; until: number };
+  /** Last 5 bubbles shown, newest first. */
+  lumiHistory: LumiBubble[];
+  lumiTick: (now: number) => void;
+  lumiHover: (on: boolean, now: number) => void;
+  lumiOpenTarget: (b: LumiBubble) => void;
 }
 
 export interface Celebration {
@@ -306,6 +317,7 @@ export interface FlowDraft {
 const OPEN_FLOW = new Set(['running', 'paused']);
 
 let toastSeq = 0;
+let lumiSeq = 0;
 
 /**
  * Buffers high-frequency `run.output` chunks and flushes them once per frame so
@@ -356,6 +368,8 @@ export const useHub = create<HubState>((set, get) => ({
   prices: [],
   forecasts: [],
   routePreview: [],
+  lumiBubbles: { queue: [] },
+  lumiHistory: [],
   flows: [],
   workflows: [],
   pendingPermissions: [],
@@ -527,6 +541,26 @@ export const useHub = create<HubState>((set, get) => ({
       memorySelectedId: opts?.entryId,
     }),
 
+  lumiTick: (now) => {
+    const before = get().lumiBubbles;
+    const next = tick(before, now);
+    if (next === before) return;
+    const shown = next.current && next.current !== before.current ? next.current : undefined;
+    set({
+      lumiBubbles: next,
+      ...(shown ? { lumiHistory: [shown, ...get().lumiHistory].slice(0, 5) } : {}),
+      ...(shown && (shown.mood === 'success' || shown.mood === 'error') ? { lumiFlash: { mood: shown.mood, until: now + LUMI_FLASH_MS } } : {}),
+    });
+  },
+  lumiHover: (on, now) => set({ lumiBubbles: on ? pause(get().lumiBubbles, now) : resume(get().lumiBubbles, now) }),
+  lumiOpenTarget: (b) => {
+    if (b.target?.type === 'task') get().openTask(b.target.taskId);
+    else if (b.target?.type === 'pr') {
+      get().setSection('prs');
+      get().selectPr(b.target.number);
+    } else if (b.target?.type === 'quotas') get().setSection('quotas');
+  },
+
   apply: (e) => {
     const flushOutput = () => {
       flushScheduled = false;
@@ -550,6 +584,19 @@ export const useHub = create<HubState>((set, get) => ({
       set({ toasts: [...get().toasts, toast] });
       return toast.id;
     };
+
+    // Computed before the switch mutates state: the CI and sleeping rules compare against the previous state.
+    const mascotOn = get().settings?.mascot !== false;
+    const bubble = mascotOn
+      ? bubbleFor(e, {
+          tasks: get().tasks,
+          prevPrs: get().prs,
+          prevExhausted: allChainsExhausted(get().routePreview),
+          proposal: get().proposal,
+          prefs: get().settings?.notifications,
+        })
+      : undefined;
+    if (bubble) set({ lumiBubbles: enqueue(get().lumiBubbles, { ...bubble, id: ++lumiSeq, at: Date.now() }) });
 
     switch (e.t) {
       case 'snapshot': {
@@ -685,7 +732,7 @@ export const useHub = create<HubState>((set, get) => ({
         // Forwarded notices name their source repo; the `[repo] ` prefix is added here, never translated.
         const coded: UiText = { msg: e.msg, fallback: e.msg.message };
         const shown: UiText = e.repo ? [`[${e.repo}] `, coded] : coded;
-        pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text: shown });
+        if (!bubble) pushToast({ kind: e.tone === 'warn' ? 'warn' : 'info', text: shown });
         const text = uiText(shown);
         const code = e.msg.code;
         if (code === 'tests.failed') notifySystem('testsFailed', t('toasts.testsFailedTitle'), text);
@@ -882,16 +929,17 @@ export const useHub = create<HubState>((set, get) => ({
             url: e.url,
           },
         }));
-        pushToast({ kind: e.ok ? 'info' : 'error', text });
+        if (!bubble) pushToast({ kind: e.ok ? 'info' : 'error', text });
         break;
       }
       case 'workflow.finished':
-        pushToast({
-          kind: 'info',
-          text: { key: 'toasts.workflowFinished' },
-          actionLabel: { key: 'toasts.viewChanges' },
-          onAction: () => get().openDiff(e.taskId),
-        });
+        if (!bubble)
+          pushToast({
+            kind: 'info',
+            text: { key: 'toasts.workflowFinished' },
+            actionLabel: { key: 'toasts.viewChanges' },
+            onAction: () => get().openDiff(e.taskId),
+          });
         notifySystem(
           'workflowFinished',
           t('toasts.workflowFinishedTitle'),
