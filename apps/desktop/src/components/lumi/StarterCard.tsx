@@ -1,7 +1,7 @@
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { starterActions } from './starterActions';
-import { dockBox } from './lumiDock';
+import { dockBox, sectionLift } from './lumiDock';
 import { hasExploreBubble } from '../../state/lumiBubbles';
 
 const focusNewTask = (): void => void setTimeout(() => document.getElementById('new-task')?.focus(), 20);
@@ -17,13 +17,16 @@ export default function StarterCard() {
   const drawerOpen = useHub((s) => Boolean(s.openTaskId));
   // "After the exploration": Lumi's bubbles come first, the card takes their place once they are gone.
   const exploring = useHub((s) => hasExploreBubble(s.lumiBubbles));
+  const onPrs = useHub((s) => s.section === 'prs');
   const send = useHub((s) => s.send);
   const setSection = useHub((s) => s.setSection);
   if (!repo || starterFor !== repo || exploring) return null;
 
   // Same corner, margin and drawer offset as Lumi; one Lumi-height further in so it never covers her.
-  const box = dockBox(mascot ? dock : { corner: 'br', min: false }, drawerOpen);
-  const place = { position: 'fixed', zIndex: 45, [box.edge]: box.edgeOffset + box.px + 8, [box.side]: box.sideOffset, width: 320 } as const;
+  const dk = mascot ? dock : { corner: 'br' as const, min: false };
+  const box = dockBox(dk, drawerOpen);
+  const lift = sectionLift(onPrs ? 'prs' : '', dk.corner, globalThis.innerHeight ?? 0);
+  const place = { position: 'fixed', zIndex: 45, [box.edge]: box.edgeOffset + box.px + 8, [box.side]: box.sideOffset, width: 320, transform: lift ? `translateY(-${lift}px)` : undefined, transition: 'transform .5s cubic-bezier(.2,.8,.2,1)' } as const;
 
   const act = starterActions({
     send,

@@ -19,6 +19,18 @@ describe('<LumiFloating>', () => {
     setLocale('es');
     setState({ settings: undefined, tasks: [], lumiBubbles: { queue: [] }, lumiFlash: undefined, lumiHistory: [], lumiDock: { corner: 'br', min: false }, section: 'map', mapView: 'plan', openTaskId: undefined });
   });
+  it('lifts Lumi, her bubble and keeps the transition on the PRs screen (bottom corner only)', () => {
+    const g = globalThis as { innerHeight?: number };
+    g.innerHeight = 800;
+    try {
+      setState({ section: 'prs' });
+      expect(renderToString(<LumiFloating />)).toContain('transform:translateY(-320px)');
+      setState({ lumiDock: { corner: 'tr', min: false } });
+      expect(renderToString(<LumiFloating />)).not.toContain('translateY(-');
+    } finally {
+      delete g.innerHeight;
+    }
+  });
   it('renders nothing when the mascot is off', () => {
     setState({ settings: { mascot: false } as never });
     expect(renderToString(<LumiFloating />)).toBe('');
@@ -46,7 +58,7 @@ describe('<LumiFloating>', () => {
   it('keeps the bubble above the z-50 modals and toasts', () => {
     setState({ lumiBubbles: { current: { id: 1, mood: 'success', kind: 'taskReady', at: 0, text: 'hi' } as never, shownAt: 0, queue: [] } });
     const out = renderToString(<LumiFloating />);
-    expect(out).toMatch(/role="status"[^>]*style="position:fixed;z-index:55;bottom:92px;right:20px"/);
+    expect(out).toMatch(/role="status"[^>]*style="position:fixed;z-index:55;bottom:92px;right:20px;transition:/);
     // A sibling of the z-40 wrapper, not a child (a child would be capped at z-40 by its stacking context).
     expect(out).toContain('</div><div role="status"');
   });

@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Lumi, useMascotEnabled } from './Lumi';
 import { useLumiState } from './useLumiState';
-import { BUBBLE_GAP, dockBox, isDrag, nearestCorner, type LumiCorner } from './lumiDock';
+import { BUBBLE_GAP, dockBox, isDrag, nearestCorner, sectionLift, type LumiCorner } from './lumiDock';
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
@@ -30,6 +30,7 @@ function Floating() {
   const drawerOpen = useHub((s) => Boolean(s.openTaskId));
   // The city is on screen: Lumi herself hides (she lives in the pond), only her bubbles keep coming.
   const cityVisible = useHub((s) => s.section === 'map' && s.mapView === 'city');
+  const onPrs = useHub((s) => s.section === 'prs');
   const lumiTick = useHub((s) => s.lumiTick);
   const lumiHover = useHub((s) => s.lumiHover);
   const lumiOpenTarget = useHub((s) => s.lumiOpenTarget);
@@ -47,6 +48,13 @@ function Floating() {
   const bottom = corner[0] === 'b';
   const right = corner[1] === 'r';
   const px = min ? 28 : 64;
+  // Read the viewport once per section/corner change; the lift is transform-only so it stays composited.
+  const lift = useMemo(() => sectionLift(onPrs ? 'prs' : '', corner, globalThis.innerHeight ?? 0), [onPrs, corner]);
+  const liftTf = lift ? `translateY(-${lift}px)` : '';
+  const slide: CSSProperties = {
+    transform: liftTf || undefined,
+    transition: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? undefined : 'transform .5s cubic-bezier(.2,.8,.2,1)',
+  };
 
   // The tick runs only while there is a bubble showing or waiting.
   useEffect(() => {
@@ -81,6 +89,7 @@ function Floating() {
     height: px,
     [box.edge]: box.edgeOffset,
     [box.side]: box.sideOffset,
+    ...slide,
     ...(cityVisible ? { pointerEvents: 'none' } : null),
   };
 
@@ -98,7 +107,7 @@ function Floating() {
     const dy = e.clientY - p.y;
     if (!dragged.current && !isDrag(dx, dy)) return;
     dragged.current = true;
-    wrap.current.style.transform = `translate(${dx}px, ${dy}px)`;
+    wrap.current.style.transform = `translate(${dx}px, ${dy}px) ${liftTf}`;
   };
   const onPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
     const p = press.current;
@@ -106,7 +115,7 @@ function Floating() {
     if (!p) return;
     e.currentTarget.releasePointerCapture(p.id);
     if (dragged.current) {
-      if (wrap.current) wrap.current.style.transform = '';
+      if (wrap.current) wrap.current.style.transform = liftTf;
       const next: LumiCorner = nearestCorner(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
       if (next !== corner) setLumiDock({ ...dock, corner: next });
     } else {
@@ -115,7 +124,7 @@ function Floating() {
   };
   const onPointerCancel = () => {
     press.current = null;
-    if (wrap.current) wrap.current.style.transform = '';
+    if (wrap.current) wrap.current.style.transform = liftTf;
   };
 
   return (
@@ -199,6 +208,7 @@ function Floating() {
             zIndex: 55,
             [box.edge]: box.edgeOffset + px + BUBBLE_GAP,
             [box.side]: box.sideOffset,
+            ...slide,
           }}
           className="flex w-max max-w-[340px] cursor-pointer items-center gap-2 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
         >

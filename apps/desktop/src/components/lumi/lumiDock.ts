@@ -46,10 +46,16 @@ export function dockBox(dock: LumiDock, drawerOpen: boolean): { px: number; edge
   };
 }
 
+/** Screens where a bottom-docked Lumi sits higher (a fraction of the viewport height) so she does not cover the content. */
+const SECTION_LIFT: Partial<Record<string, number>> = { prs: 0.4 };
+
+/** Px a bottom-docked Lumi rises in this section; top corners never move. */
+export const sectionLift = (section: string, corner: LumiCorner, vh: number): number => (corner[0] === 'b' ? Math.round(vh * (SECTION_LIFT[section] ?? 0)) : 0);
+
 /** Bottom offset for the toast stack, or undefined to leave it at its default spot. */
-export function toastLift(o: { mascot: boolean; dock: LumiDock; drawerOpen: boolean; cityVisible: boolean; bubble: boolean }): number | undefined {
+export function toastLift(o: { mascot: boolean; dock: LumiDock; drawerOpen: boolean; cityVisible: boolean; bubble: boolean; lifted?: boolean }): number | undefined {
   // Lumi (or her bubble) only shares the toasts' corner when she is bottom-right and the drawer has not moved her.
-  if (!o.mascot || o.dock.corner !== 'br' || o.drawerOpen) return undefined;
+  if (!o.mascot || o.dock.corner !== 'br' || o.drawerOpen || o.lifted) return undefined;
   const px = o.dock.min ? 28 : 64;
   if (o.bubble) return DOCK_MARGIN + px + BUBBLE_GAP + BUBBLE_H + BUBBLE_GAP;
   return o.cityVisible ? undefined : DOCK_MARGIN + px + 16;

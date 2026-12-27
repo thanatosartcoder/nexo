@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LUMI_DOCK_KEY, dockBox, toastLift, isDrag, nearestCorner, readLumiDock, writeLumiDock } from './lumiDock';
+import { LUMI_DOCK_KEY, dockBox, toastLift, sectionLift, isDrag, nearestCorner, readLumiDock, writeLumiDock } from './lumiDock';
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -52,6 +52,13 @@ describe('lumiDock', () => {
     expect(dockBox({ corner: 'tl', min: false }, true)).toMatchObject({ edge: 'top', side: 'left', sideOffset: 20 });
   });
 
+  it('sectionLift raises bottom docks on the PRs screen only', () => {
+    expect(sectionLift('prs', 'br', 800)).toBe(320);
+    expect(sectionLift('prs', 'bl', 801)).toBe(320);
+    expect(sectionLift('prs', 'tr', 800)).toBe(0);
+    expect(sectionLift('map', 'br', 800)).toBe(0);
+  });
+
   it('toastLift clears Lumi or her bubble only where they share the corner', () => {
     const base = { mascot: true, dock: { corner: 'br' as const, min: false }, drawerOpen: false, cityVisible: false, bubble: false };
     expect(toastLift(base)).toBe(100);
@@ -61,5 +68,6 @@ describe('lumiDock', () => {
     expect(toastLift({ ...base, drawerOpen: true, bubble: true })).toBeUndefined();
     expect(toastLift({ ...base, dock: { corner: 'bl', min: false } })).toBeUndefined();
     expect(toastLift({ ...base, mascot: false })).toBeUndefined();
+    expect(toastLift({ ...base, bubble: true, lifted: true })).toBeUndefined();
   });
 });
