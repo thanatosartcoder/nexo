@@ -1169,6 +1169,7 @@ export const es = {
     filterAll: 'Todos',
     filterUnlocked: 'Desbloqueados',
     filterProgress: 'En progreso',
+    empty: 'Nada por aquí todavía.',
     mapNote: 'Los premios equipados se ven en el Mapa del código.',
     first_floor: { name: 'Primer piso', description: 'Completa 1 flujo.' },
     saver: { name: 'Ahorrador', description: '10 tareas terminadas bajo el presupuesto estimado.' },

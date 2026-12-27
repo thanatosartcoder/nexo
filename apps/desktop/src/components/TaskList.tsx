@@ -40,9 +40,12 @@ export function TaskList({ title }: { title?: string }) {
             ctaLabel={t('tasks.list.openDetail')}
           />
         ))}
-        {visible.length === 0 && (
-          <EmptyState pose="notebook" title={t('empty.tasks')} hint={t('tasks.list.empty')} />
-        )}
+        {visible.length === 0 &&
+          (tasks.length === 0 ? (
+            <EmptyState pose="notebook" title={t('empty.tasks')} />
+          ) : (
+            <p className="px-1 py-6 text-sm text-text-muted">{t('tasks.list.empty')}</p>
+          ))}
       </div>
     </section>
   );

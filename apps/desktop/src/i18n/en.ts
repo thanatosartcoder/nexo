@@ -1168,6 +1168,7 @@ export const en: EnMessages = {
     filterAll: 'All',
     filterUnlocked: 'Unlocked',
     filterProgress: 'In progress',
+    empty: 'Nothing here yet.',
     mapNote: 'Equipped rewards show up on the Code map.',
     first_floor: { name: 'First floor', description: 'Complete 1 flow.' },
     saver: { name: 'Saver', description: '10 tasks finished under the estimated budget.' },

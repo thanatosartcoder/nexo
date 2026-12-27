@@ -274,11 +274,14 @@ export function AchievementsScreen() {
             {list.map((a) => (
               <AchievementCard key={a.id} a={a} active={current?.id === a.id} onClick={() => setSelected(a.id)} />
             ))}
-            {!list.length && (
-              <div className="col-span-full">
-                <EmptyState pose="trophy" title={t('empty.achievements')} />
-              </div>
-            )}
+            {!list.length &&
+              (unlockedCount === 0 ? (
+                <div className="col-span-full">
+                  <EmptyState pose="trophy" title={t('empty.achievements')} />
+                </div>
+              ) : (
+                <p className="col-span-full py-6 text-center text-sm text-text-muted">{t('achievements.empty')}</p>
+              ))}
           </div>
           {current && <Detail a={current} cosmetic={game.cosmetics.find((c) => c.id === current.cosmetic)} />}
         </div>
