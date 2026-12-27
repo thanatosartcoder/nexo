@@ -116,7 +116,7 @@ export function TasksScreen() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         {defaultModel ? (
           <Glass className="flex w-fit items-center gap-3 px-4 py-3">

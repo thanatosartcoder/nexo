@@ -153,7 +153,7 @@ export const MiniCiBar = memo(function MiniCiBar({ checks }: { checks: PrCheckRu
             <span
               key={c.id}
               title={`${c.name}: ${t(statusKey(c))}`}
-              className={cx('h-1.5 flex-1 rounded-full transition-colors', segmentClass(bucket))}
+              className={cx('h-1.5 min-w-0 flex-1 rounded-full transition-colors', segmentClass(bucket))}
             />
           );
         })}
@@ -559,7 +559,7 @@ export function PrCiPipeline({
     <section className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface/60">
       {/* Segmented animated progress bar across top of CI card */}
       {sortedChecks.length > 0 && (
-        <div className="flex gap-1 bg-bg-deep/70 px-3 py-2" aria-label={t('prs.ci.progressAria')}>
+        <div className="flex min-w-0 gap-0.5 bg-bg-deep/70 px-3 py-2" aria-label={t('prs.ci.progressAria')}>
           {sortedChecks.map((c) => {
             const bucket = classifyCheck(c);
             return (

@@ -206,7 +206,7 @@ export function AchievementsScreen() {
   const unlockedCount = game.achievements.filter((a) => a.unlockedAt).length;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-5xl space-y-4 pb-8">
         <div className="flex items-baseline justify-between px-1">
           <h1 className="text-3xl font-light tracking-tight text-text">{t('achievements.title')}</h1>
