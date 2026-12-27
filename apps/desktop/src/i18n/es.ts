@@ -307,6 +307,7 @@ export const es = {
       allExhausted: 'Sin cuota en toda la cadena; pauso hasta que vuelva',
       prMerged: '¡PR #{n} mergeado!',
       ciFailed: 'El CI del PR #{n} falló',
+      ciFailedMany: 'El CI falló en {count} PRs',
     },
   },
   topbar: {

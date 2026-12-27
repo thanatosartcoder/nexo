@@ -2,6 +2,7 @@ import type { HubEvent, NotificationPrefs, PrSummary, RoutePreview, Task } from 
 import { allChainsExhausted } from './lumi';
 import type { LumiBubble } from './lumiBubbles';
 import type { SwitchProposal } from './store';
+import type { UiText } from './uiText';
 
 export interface LumiEventContext {
   tasks: Task[];
@@ -42,8 +43,11 @@ function build(e: HubEvent, ctx: LumiEventContext): Omit<LumiBubble, 'id' | 'at'
         ? { mood: 'success', text: { key: 'lumi.bubble.prMerged', params: { n: e.number } }, target: { type: 'pr', number: e.number }, kind: 'prOrCi' }
         : undefined;
     case 'pr.listed': {
-      const failing = e.prs.find((pr) => pr.state === 'OPEN' && hasFailedCheck(pr) && !ctx.prevPrs.some((p) => p.number === pr.number && hasFailedCheck(p)));
-      return failing ? { mood: 'error', text: { key: 'lumi.bubble.ciFailed', params: { n: failing.number } }, target: { type: 'pr', number: failing.number }, kind: 'prOrCi' } : undefined;
+      const newly = e.prs.filter((pr) => pr.state === 'OPEN' && hasFailedCheck(pr) && ctx.prevPrs.some((p) => p.number === pr.number && !hasFailedCheck(p)));
+      const first = newly[0];
+      if (!first) return undefined;
+      const text: UiText = newly.length > 1 ? { key: 'lumi.bubble.ciFailedMany' as const, params: { count: newly.length } } : { key: 'lumi.bubble.ciFailed' as const, params: { n: first.number } };
+      return { mood: 'error', text, target: { type: 'pr', number: first.number }, kind: 'prOrCi' };
     }
     default:
       return undefined;

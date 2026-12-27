@@ -48,9 +48,17 @@ describe('bubbleFor', () => {
     const b = bubbleFor(listed([pr(3, 'failure')]), { ...ctx, prevPrs: [pr(3, 'success')] });
     expect(b).toMatchObject({ mood: 'error', text: { key: 'lumi.bubble.ciFailed', params: { n: 3 } }, target: { type: 'pr', number: 3 }, kind: 'prOrCi' });
   });
+  it('pr.listed ignores PRs new to prevPrs (app start, filter switch)', () => {
+    expect(bubbleFor(listed([pr(3, 'failure')]), ctx)).toBeUndefined();
+    expect(bubbleFor(listed([pr(3, 'failure')]), { ...ctx, prevPrs: [pr(9, 'success')] })).toBeUndefined();
+  });
+  it('pr.listed with several newly failing PRs -> one summary bubble', () => {
+    const b = bubbleFor(listed([pr(3, 'failure'), pr(5, 'timed_out')]), { ...ctx, prevPrs: [pr(3, 'success'), pr(5, 'success')] });
+    expect(b).toEqual({ mood: 'error', text: { key: 'lumi.bubble.ciFailedMany', params: { count: 2 } }, target: { type: 'pr', number: 3 }, kind: 'prOrCi' });
+  });
   it('pr.listed ignores already-failing and closed PRs', () => {
     expect(bubbleFor(listed([pr(3, 'failure')]), { ...ctx, prevPrs: [pr(3, 'failure')] })).toBeUndefined();
-    expect(bubbleFor(listed([pr(4, 'failure', 'CLOSED')]), ctx)).toBeUndefined();
+    expect(bubbleFor(listed([pr(4, 'failure', 'CLOSED')]), { ...ctx, prevPrs: [pr(4, 'success', 'CLOSED')] })).toBeUndefined();
   });
   it('respects a disabled preference', () => {
     expect(bubbleFor(ev({ t: 'workflow.finished', id: 'w', taskId: 't1', module: 'm', slug: 's' }), { ...ctx, prefs: { workflowFinished: false } })).toBeUndefined();

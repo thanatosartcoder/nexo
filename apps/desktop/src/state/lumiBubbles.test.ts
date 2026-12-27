@@ -32,4 +32,18 @@ describe('bubble queue', () => {
     for (let i = 1; i <= LUMI_QUEUE_MAX + 2; i++) q = enqueue(q, b(i));
     expect(q.queue.map((x) => x.id)).toEqual([3, 4, 5, 6, 7]);
   });
+  it('resume without pause returns the same queue', () => {
+    const q = tick(enqueue(empty, b(1)), 0);
+    expect(resume(q, 100)).toBe(q);
+  });
+  it('tick while paused keeps current even after its time', () => {
+    const q = tick(pause(tick(enqueue(enqueue(empty, b(1)), b(2)), 0), 10), 10 * LUMI_BUBBLE_MS);
+    expect(q.current?.id).toBe(1);
+  });
+  it('enqueue while paused keeps current and pausedAt', () => {
+    const q = enqueue(pause(tick(enqueue(empty, b(1)), 0), 10), b(2));
+    expect(q.current?.id).toBe(1);
+    expect(q.pausedAt).toBe(10);
+    expect(q.queue.map((x) => x.id)).toEqual([2]);
+  });
 });

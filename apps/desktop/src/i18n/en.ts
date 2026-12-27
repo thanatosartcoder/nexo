@@ -307,6 +307,7 @@ export const en: EnMessages = {
       allExhausted: "Out of quota on every step; pausing until it's back",
       prMerged: 'PR #{n} merged!',
       ciFailed: 'CI failed on PR #{n}',
+      ciFailedMany: 'CI failed on {count} PRs',
     },
   },
   topbar: {
