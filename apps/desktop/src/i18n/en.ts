@@ -87,7 +87,6 @@ export const en: EnMessages = {
       defaultModelAria: 'Default model',
       claudeAria: 'Claude for level {levels}',
       geminiAria: 'Gemini for level {levels}',
-      neonNote: 'Level 3 uses Neon: "Gemini 4 Argon" does not exist as a model in Antigravity, only as an orchestrator.',
       notInstalled: '{model} (not installed)',
       row: {
         l1_2: 'Renames, simple tests, docs',

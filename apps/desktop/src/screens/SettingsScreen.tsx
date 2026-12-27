@@ -443,9 +443,6 @@ export function SettingsScreen() {
               ))}
             </tbody>
           </table>
-          <p className="mt-3 text-xs text-text-muted">
-            {t('settings.routing.neonNote')}
-          </p>
         </Section>
 
         <Section title={t('settings.switching.title')} hint={t('settings.switching.hint')}>

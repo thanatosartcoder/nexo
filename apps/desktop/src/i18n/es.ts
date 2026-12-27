@@ -87,7 +87,6 @@ export const es = {
       defaultModelAria: 'Modelo por defecto',
       claudeAria: 'Claude para nivel {levels}',
       geminiAria: 'Gemini para nivel {levels}',
-      neonNote: 'Nivel 3 usa Neon: «Gemini 4 Argon» no existe como modelo en Antigravity, solo como orquestador.',
       notInstalled: '{model} (no instalado)',
       row: {
         l1_2: 'Renombrar, tests simples, docs',

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { AdapterEvent } from '@hub/shared';
 import { AntigravityAdapter, agyModelId, decidePermission } from './adapter';
 import { parseAgyUsage } from './usage';
+import { FALLBACK_MODELS, parseAgyModels } from './models';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (name: string) => join(root, 'fixtures', name);
@@ -150,5 +151,62 @@ describe('AntigravityAdapter (fake agy acp)', () => {
     const r = await a.structured({ prompt: 'x', model: 'gemini-4-hydrogen', schema: {}, cwd });
     expect(r.output).toContain('"level":4');
     expect(r.usage).toMatchObject({ input: 14877, output: 259, reasoning: 159, cached: 10472 });
+  });
+});
+
+describe('agy models', () => {
+  const out = readFileSync(new URL('./fixtures/agy-models.txt', import.meta.url), 'utf8');
+
+  it('groups effort variants and drops orchestrators and Claude', () => {
+    const { models, variants } = parseAgyModels(out);
+    expect(models).toEqual([
+      { id: 'gemini-4-neon', label: 'Gemini Neon', provider: 'gemini' },
+      { id: 'gemini-4-carbon', label: 'Gemini Carbon', provider: 'gemini' },
+      { id: 'gemini-helium', label: 'Gemini Helium', provider: 'gemini' },
+      { id: 'gemini-4-hydrogen', label: 'Gemini Hydrogen', provider: 'gemini' },
+    ]);
+    expect(variants.get('gemini-4-carbon')).toEqual(['medium', 'high', 'low']);
+  });
+  it('picks the nearest existing effort variant', () => {
+    const { variants } = parseAgyModels(out);
+    expect(agyModelId('gemini-4-carbon', 'xhigh', variants)).toBe('gemini-4-carbon-high');
+    expect(agyModelId('gemini-4-neon', 'low', variants)).toBe('gemini-4-neon-low');
+    expect(agyModelId('gemini-4-neon', undefined, variants)).toBe('gemini-4-neon-medium');
+    expect(agyModelId('gemini-4-neon-high')).toBe('gemini-4-neon-high');
+  });
+  it('returns no models for empty or broken output', () => {
+    expect(parseAgyModels('').models).toEqual([]);
+    expect(parseAgyModels('garbage\nno tabs here').models).toEqual([]);
+  });
+
+  function fakeBin(body: string) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agy-models-')));
+    const bin = join(dir, 'agy');
+    writeFileSync(bin, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return { bin, dir };
+  }
+
+  it('lists from the command, caches for an hour and refetches after clearModelCache', async () => {
+    const { bin, dir } = fakeBin(`echo x >> "${'$'}0.calls"\ncat "${fileURLToPath(new URL('./fixtures/agy-models.txt', import.meta.url))}"`);
+    let t = 0;
+    const adapter = new AntigravityAdapter({ bin, quotaCheck: false, now: () => t });
+    const calls = () => readFileSync(join(dir, 'agy.calls'), 'utf8').split('\n').filter(Boolean).length;
+    expect((await adapter.listModels()).map((m) => m.id)).toContain('gemini-helium');
+    t = 30 * 60_000;
+    await adapter.listModels();
+    expect(calls()).toBe(1);
+    t = 61 * 60_000;
+    await adapter.listModels();
+    expect(calls()).toBe(2);
+    adapter.clearModelCache();
+    await adapter.listModels();
+    expect(calls()).toBe(3);
+  });
+  it('falls back when the command fails or lists no Gemini model', async () => {
+    const failing = new AntigravityAdapter({ bin: fakeBin('exit 1').bin, quotaCheck: false });
+    expect(await failing.listModels()).toEqual(FALLBACK_MODELS);
+    const empty = new AntigravityAdapter({ bin: fakeBin('echo "Fetching available models..."').bin, quotaCheck: false });
+    expect(await empty.listModels()).toEqual(FALLBACK_MODELS);
+    expect(FALLBACK_MODELS.map((m) => m.label)).toEqual(['Gemini Neon', 'Gemini Carbon', 'Gemini Hydrogen']);
   });
 });

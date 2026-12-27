@@ -636,6 +636,7 @@ export class Orchestrator {
           if (cmd.patch.locale !== undefined) this.emit({ t: 'flows.updated', flows: this.library.entries() });
           break;
         case 'models.refresh':
+          for (const a of this.cfg.adapters) a.clearModelCache?.();
           await this.refreshCatalog();
           break;
         case 'local.test':

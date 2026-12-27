@@ -84,6 +84,8 @@ export interface ProviderAdapter {
   isInstalled(): Promise<boolean>;
   isAuthenticated(): Promise<boolean>;
   listModels(): Promise<ModelInfo[]>;
+  /** Optional: forget a cached model list so the next listModels() is fresh (`models.refresh`). */
+  clearModelCache?(): void;
   run(input: RunInput): AsyncIterable<AdapterEvent>;
   cancel(runId: string): Promise<void>;
   /** Optional: structured answer from a cheap model, no tools. */
