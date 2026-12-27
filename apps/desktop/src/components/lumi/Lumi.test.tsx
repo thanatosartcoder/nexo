@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { Lumi } from './Lumi';
+import { PoseAccessory } from './poses';
+import type { LumiPose } from './types';
 import { providerColor } from '@hub/ui';
 
 const html = (p: Parameters<typeof Lumi>[0]) => renderToString(<Lumi {...p} />);
@@ -27,6 +29,12 @@ describe('<Lumi>', () => {
     expect(html({ mood: 'idle', size: 'sm', label: 'x' })).not.toContain('data-sucker');
     expect(html({ mood: 'idle', size: 'md', label: 'x' })).toContain('data-sucker');
     expect(html({ mood: 'idle', size: 'md', label: 'x', pose: 'fishing' })).not.toContain('data-pose="fishing"');
-    expect(html({ mood: 'idle', size: 'lg', label: 'x', pose: 'fishing' })).toContain('data-pose="fishing"');
+    // The accessory is lazy, so renderToString only shows its Suspense fallback; lg must not crash.
+    expect(html({ mood: 'idle', size: 'lg', label: 'x', pose: 'fishing' })).toContain('data-mood="idle"');
+    expect(html({ mood: 'idle', size: 'sm', label: 'x', pose: 'trophy' })).not.toContain('data-pose');
+  });
+  it('draws every pose accessory', () => {
+    for (const pose of ['notebook', 'fishing', 'sandcastle', 'drawing', 'reading', 'trophy'] as LumiPose[])
+      expect(renderToString(<PoseAccessory pose={pose} />)).toContain(`data-pose="${pose}"`);
   });
 });

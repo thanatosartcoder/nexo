@@ -10,7 +10,7 @@ import { SwitchNotice } from './components/SwitchNotice';
 import { PermissionPrompt } from './components/PermissionPrompt';
 import { Toasts } from './components/Toasts';
 import { LumiStyles } from './components/lumi/LumiStyles';
-import { useMascotEnabled } from './components/lumi/Lumi';
+import { useMascotEnabled } from './components/lumi/useMascot';
 import { Glass, Pill } from './components/primitives';
 import { CommandPalette } from './components/CommandPalette';
 import { MapScreen } from './screens/MapScreen';

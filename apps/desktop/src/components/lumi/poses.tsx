@@ -1,4 +1,4 @@
-import type { LumiPose } from './Lumi';
+import type { LumiPose } from './types';
 
 /** Props Lumi holds at lg size. Drawn in front of the tentacles, inside the 100x90 viewBox. */
 export function PoseAccessory({ pose }: { pose: LumiPose }) {

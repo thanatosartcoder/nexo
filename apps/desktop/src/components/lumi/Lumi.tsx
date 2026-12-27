@@ -1,12 +1,14 @@
-import { useId } from 'react';
+import { Suspense, lazy, useId } from 'react';
 import type { Provider } from '@hub/shared';
 import { providerColor } from '@hub/ui';
-import { useHub } from '../../state/store';
-import { PoseAccessory } from './poses';
+import type { LumiMood, LumiPose, LumiSize } from './types';
 
-export type LumiMood = 'idle' | 'working' | 'success' | 'error' | 'sleeping';
-export type LumiPose = 'default' | 'notebook' | 'fishing' | 'sandcastle' | 'drawing' | 'reading' | 'trophy';
-export type LumiSize = 'sm' | 'md' | 'lg';
+export type { LumiMood, LumiPose, LumiSize } from './types';
+export { useMascotEnabled } from './useMascot';
+
+// Props only render at lg with a pose, so keep them out of the main chunk.
+const PoseAccessory = lazy(() => import('./poses').then((m) => ({ default: m.PoseAccessory })));
+
 
 const PX: Record<LumiSize, number> = { sm: 28, md: 64, lg: 160 };
 /** Mantle gradient per mood (light, mid, dark), from the approved sketch. Shared with the 3D city. */
@@ -26,54 +28,58 @@ const TENTACLES = [
 // Lit order: centre outwards, so 1-2 agents read clearly.
 const LIT_ORDER = [3, 4, 2, 5, 1, 6, 0, 7];
 
-/** Whether the mascot is on. Undefined setting = on. */
-export function useMascotEnabled(): boolean {
-  return useHub((s) => s.settings?.mascot !== false);
-}
-
-function Face({ mood }: { mood: LumiMood }) {
+function Face({ mood, size }: { mood: LumiMood; size: LumiSize }) {
   const ink = '#141a24';
+  const sm = size === 'sm';
+  const sw = sm ? 4 : 2.2;
+  const line = { fill: 'none', stroke: ink, strokeWidth: sw, strokeLinecap: 'round' } as const;
+  const cheeks = !sm && mood !== 'sleeping' && (
+    <g fill="#ff9fb0" opacity=".35">
+      <ellipse cx="32" cy="48" rx="3.5" ry="2" />
+      <ellipse cx="68" cy="48" rx="3.5" ry="2" />
+    </g>
+  );
   if (mood === 'sleeping')
     return (
-      <g fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round">
-        <path d="M34 40 q6 4 12 0" />
-        <path d="M54 40 q6 4 12 0" />
+      <g {...line}>
+        <path d="M34 40 q6 4 12 0M54 40 q6 4 12 0" />
         <path d="M46 49 q4 2 8 0" />
       </g>
     );
   if (mood === 'success')
     return (
-      <g fill="none" stroke={ink} strokeWidth="2.4" strokeLinecap="round">
-        <path d="M34 41 q6 -7 12 0" />
-        <path d="M54 41 q6 -7 12 0" />
-        <path d="M42 47 q8 8 16 0" />
+      <g>
+        <g {...line}>
+          <path d="M34 41 q6 -7 12 0M54 41 q6 -7 12 0" />
+          <path d="M42 47 q8 8 16 0" />
+        </g>
+        {cheeks}
       </g>
     );
-  const eyeY = mood === 'working' ? 38 : 39;
-  const px = mood === 'working' ? 1.4 : 0;
+  if (mood === 'working')
+    return (
+      <g>
+        <g {...line}>
+          <path d="M34 39 q6 -5 12 0M54 39 q6 -5 12 0" />
+        </g>
+        <circle cx="50" cy="49" r={sm ? 2.6 : 2.2} fill={ink} />
+        {cheeks}
+      </g>
+    );
   return (
     <g>
       <g className={mood === 'idle' ? 'lumi-blink' : undefined}>
-        <ellipse cx="40" cy={eyeY} rx="6.5" ry="7.5" fill="#fff" />
-        <ellipse cx="60" cy={eyeY} rx="6.5" ry="7.5" fill="#fff" />
-        <circle cx={40 + px} cy={eyeY + 1} r="3.6" fill={ink} />
-        <circle cx={60 + px} cy={eyeY + 1} r="3.6" fill={ink} />
-        <circle cx={41.2 + px} cy={eyeY - 0.6} r="1.2" fill="#fff" />
-        <circle cx={61.2 + px} cy={eyeY - 0.6} r="1.2" fill="#fff" />
+        <ellipse cx="40" cy="39" rx="6.5" ry="7.5" fill="#fff" />
+        <ellipse cx="60" cy="39" rx="6.5" ry="7.5" fill="#fff" />
+        <circle cx="40" cy="40" r="3.6" fill={ink} />
+        <circle cx="60" cy="40" r="3.6" fill={ink} />
+        {!sm && <circle cx="41.2" cy="38.4" r="1.2" fill="#fff" />}
+        {!sm && <circle cx="61.2" cy="38.4" r="1.2" fill="#fff" />}
       </g>
-      {mood === 'error' && (
-        <g stroke={ink} strokeWidth="2" strokeLinecap="round">
-          <path d="M33 29 l11 4" />
-          <path d="M67 29 l-11 4" />
-        </g>
-      )}
-      <path
-        d={mood === 'error' ? 'M44 52 q6 -5 12 0' : mood === 'working' ? 'M46 50 h8' : 'M44 49 q6 5 12 0'}
-        fill="none"
-        stroke={ink}
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
+      <g {...line}>
+        {mood === 'error' ? <path d="M33 29 l11 4M67 29 l-11 4M42 51 q2 -3 4 0 t4 0 t4 0 t4 0" /> : <path d="M44 49 q6 5 12 0" />}
+      </g>
+      {cheeks}
     </g>
   );
 }
@@ -179,8 +185,12 @@ export function Lumi({
             <circle cx="33" cy="32" r="1.6" />
           </g>
         )}
-        <Face mood={mood} />
-        {size === 'lg' && pose !== 'default' && <PoseAccessory pose={pose} />}
+        <Face mood={mood} size={size} />
+        {size === 'lg' && pose !== 'default' && (
+          <Suspense fallback={null}>
+            <PoseAccessory pose={pose} />
+          </Suspense>
+        )}
         {mood === 'success' && <Sparkles />}
         {mood === 'error' && <Ink />}
         {mood === 'sleeping' && <Zzz />}
