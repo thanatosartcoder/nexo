@@ -309,7 +309,7 @@ export const es = {
       prMerged: '¡PR #{n} mergeado!',
       ciFailed: 'El CI del PR #{n} falló',
       ciFailedMany: 'El CI falló en {count} PRs',
-      cheer: '{n, plural, =6 {¡Ya dominas Nexo!} other {¡Paso # de 6 hecho!}}',
+      cheer: '{n, plural, =6 {¡Ya dominas Nexo!} other {# de 6 pasos hechos}}',
     },
     explore: {
       modules: 'Estoy recorriendo {name}… encontré {n, plural, one {1 módulo} other {# módulos}}.',

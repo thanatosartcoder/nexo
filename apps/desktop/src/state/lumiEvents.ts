@@ -29,8 +29,8 @@ export const LUMI_EVENT_TYPES: ReadonlySet<HubEvent['t']> = new Set<HubEvent['t'
 
 export function bubbleFor(e: HubEvent, ctx: LumiEventContext): Omit<LumiBubble, 'id' | 'at'> | undefined {
   const b = build(e, ctx);
-  // 'explore' bubbles never come through here, and would not depend on the preferences anyway.
-  if (b && b.kind !== 'explore' && ctx.prefs?.[b.kind] === false) return undefined;
+  // 'explore' and 'cheer' bubbles never come through here, and would not depend on the preferences anyway.
+  if (b && b.kind !== 'explore' && b.kind !== 'cheer' && ctx.prefs?.[b.kind] === false) return undefined;
   return b;
 }
 

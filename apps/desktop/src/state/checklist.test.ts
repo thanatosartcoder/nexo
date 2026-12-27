@@ -71,6 +71,8 @@ describe('read/write', () => {
   it('defaults on nothing, junk or unknown items', () => {
     expect(readChecklist(mem())).toEqual({ done: [], dismissed: false });
     expect(readChecklist({ getItem: () => 'not json' })).toEqual({ done: [], dismissed: false });
+    // A string also has .includes: only a real array counts.
+    expect(readChecklist({ getItem: () => JSON.stringify({ done: 'ai task' }) })).toEqual({ done: [], dismissed: false });
     expect(readChecklist({ getItem: () => JSON.stringify({ done: ['ai', 'nope', 3] }) })).toEqual({ done: ['ai'], dismissed: false });
   });
   it('survives a storage that throws', () => {

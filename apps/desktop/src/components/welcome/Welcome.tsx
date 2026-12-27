@@ -371,6 +371,7 @@ export function Welcome() {
     pickIdea(
       {
         finish,
+        dismissStarter: () => useHub.getState().dismissStarter(),
         // After the overlay is gone (same delay as StarterCard's focusNewTask).
         later: (fn) => void setTimeout(fn, 20),
         fill: (p) => fillNewTask(document.getElementById('new-task') as HTMLInputElement | null, p),
@@ -380,6 +381,7 @@ export function Welcome() {
   const onFlow = () =>
     generateFlow({
       send,
+      dismissStarter: () => useHub.getState().dismissStarter(),
       dismiss: () => finish({ fly: false }),
       isGenerating: () => useHub.getState().generating,
       setGenerating: (generating) => useHub.setState({ generating }),

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { MSG_EN, formatMessage, type Msg, type MsgCode, type MsgParams } from '@hub/shared';
+import { readKey, writeKey } from '../state/safeStorage';
 import { flatten, pseudoize } from './dict';
 import { es, type MessageKey } from './es';
 import type { WelcomeKey } from './ns/welcome.es';
@@ -138,11 +139,7 @@ export async function setLocale(l: Locale, opts: { persist?: boolean } = {}): Pr
   active = await dictionaryFor(l);
   current = l;
   if (opts.persist !== false) {
-    try {
-      localStorage.setItem(LOCALE_KEY, l);
-    } catch {
-      // Storage may be unavailable; the choice still applies to this session.
-    }
+    writeKey(LOCALE_KEY, l);
   }
   if (typeof document !== 'undefined') document.documentElement.lang = intlLocale();
   useLocale.setState({ locale: l });
@@ -150,12 +147,7 @@ export async function setLocale(l: Locale, opts: { persist?: boolean } = {}): Pr
 
 /** Picks the start-up language and loads its dictionary before the first paint. Never rejects. */
 export async function initLocale(): Promise<void> {
-  let stored: string | null = null;
-  try {
-    stored = localStorage.getItem(LOCALE_KEY);
-  } catch {
-    // Ignore storage access errors.
-  }
+  const stored = readKey(LOCALE_KEY);
   const nav = typeof navigator !== 'undefined' ? navigator.language : undefined;
   try {
     await setLocale(detectLocale(stored, nav, import.meta.env.DEV), { persist: false });

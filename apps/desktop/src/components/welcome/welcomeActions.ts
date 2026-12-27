@@ -42,9 +42,11 @@ export function fillNewTask(el: HTMLInputElement | null, prompt: string): boolea
  * the user submits the task. `later` runs after the welcome unmounts (it cannot be cleaned up with it, by design).
  */
 export function pickIdea(
-  d: { finish: (o?: { fly?: boolean }) => void; later: (fn: () => void) => void; fill: (prompt: string) => boolean },
+  d: { finish: (o?: { fly?: boolean }) => void; later: (fn: () => void) => void; fill: (prompt: string) => boolean; dismissStarter: () => void },
   prompt: string,
 ): void {
+  // The person already chose what to do: no second card offering the same thing after the bubbles.
+  d.dismissStarter();
   d.finish({ fly: false });
   d.later(() => d.fill(prompt));
 }
@@ -60,7 +62,9 @@ export function generateFlow(d: {
   setGenerating: (on: boolean) => void;
   send: (cmd: HubCommand) => void;
   setSection: (s: 'workflows') => void;
+  dismissStarter: () => void;
 }): void {
+  d.dismissStarter();
   d.dismiss();
   if (d.isGenerating()) return;
   d.setGenerating(true);

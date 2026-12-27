@@ -38,7 +38,7 @@ describe('getting-started checklist in the store', () => {
     apply(snap());
     apply({ t: 'task.created', task: { id: 't' } });
     expect(useHub.getState().checklist.done).toEqual(['task']);
-    expect(texts()).toEqual([{ kind: 'explore', mood: 'success', celebrate: true, text: { key: 'lumi.bubble.cheer', params: { n: 1 } } }]);
+    expect(texts()).toEqual([{ kind: 'cheer', mood: 'success', celebrate: true, text: { key: 'lumi.bubble.cheer', params: { n: 1 } } }]);
   });
 
   it('celebrates a repo opened after the first snapshot', () => {
@@ -97,5 +97,23 @@ describe('getting-started checklist in the store', () => {
     useHub.getState().dismissChecklist();
     expect(useHub.getState().checklist.dismissed).toBe(true);
     expect(JSON.parse(store.m.get(CHECKLIST_KEY)!).dismissed).toBe(true);
+  });
+
+  it('queues the explore narration before the cheer of the same snapshot', () => {
+    store.setItem('nexo.lumi.seenRepos', '[]');
+    useHub.setState({ checklistSynced: true, cliSynced: true, welcomeOpen: true });
+    apply(snap({ repoPath: '/new', buildings: [{ module: 'a', baseHeight: 1, footprint: { w: 1, d: 1 }, position: { x: 0, y: 0 }, activeAgents: [] }] }));
+    const kinds = texts().map((b) => b.kind);
+    expect(kinds.length).toBeGreaterThan(1);
+    expect(kinds.at(-1)).toBe('cheer');
+    expect(kinds.slice(0, -1).every((k) => k === 'explore')).toBe(true);
+  });
+
+  it('a cheer is not an explore bubble: it does not hide the starter card', async () => {
+    const { hasExploreBubble } = await import('./lumiBubbles');
+    apply(snap());
+    apply({ t: 'task.created', task: { id: 't' } });
+    expect(texts()).toHaveLength(1);
+    expect(hasExploreBubble(useHub.getState().lumiBubbles)).toBe(false);
   });
 });

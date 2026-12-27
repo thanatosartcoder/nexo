@@ -10,8 +10,8 @@ export interface LumiBubble {
   mood: LumiMood;
   text: UiText;
   target?: LumiTarget;
-  /** 'explore' is Lumi's own first-visit narration: it does not depend on notification preferences. */
-  kind: NotificationKind | 'explore';
+  /** 'explore' is Lumi's first-visit narration, 'cheer' a checklist step: neither depends on notification preferences. */
+  kind: NotificationKind | 'explore' | 'cheer';
   at: number;
   /** A checklist step was done: the floating Lumi throws confetti. */
   celebrate?: true;

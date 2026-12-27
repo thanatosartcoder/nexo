@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useHub } from '../../state/store';
 
 export const CONFETTI_MS = 1100;
@@ -78,8 +78,10 @@ export default function LumiFx({ px, min }: { px: number; min: boolean }) {
   const cheer = useHub((s) => (s.lumiBubbles.current?.celebrate ? s.lumiBubbles.current.id : undefined));
   // The bubble id the confetti is for; cleared when it ends.
   const [shown, setShown] = useState<number | undefined>();
+  // The cheer already current at mount belongs to the past (left the city and came back): only new ones burst.
+  const initial = useRef(cheer);
   useEffect(() => {
-    if (cheer !== undefined) setShown(cheer);
+    if (cheer !== undefined && cheer !== initial.current) setShown(cheer);
   }, [cheer]);
   const end = useCallback(() => setShown(undefined), []);
   return (

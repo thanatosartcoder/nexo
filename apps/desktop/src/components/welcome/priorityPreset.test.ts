@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AssignmentTable } from '@hub/shared';
+// Relative import on purpose (see routingRows.test.ts): only this test reads the router's defaults.
+import { DEFAULT_TABLE } from '../../../../../packages/router/src/table';
 import { PRESETS, presetOf, priorityPreset } from './priorityPreset';
 
 /** The router's DEFAULT_TABLE (packages/router/src/table.ts), labels shortened. */
@@ -66,5 +68,13 @@ describe('presetOf', () => {
   it('is undefined for a hand-made table', () => {
     expect(presetOf({ ...DEFAULT, defaultChain: ['claude-opus-5-5'] }, [...both])).toBeUndefined();
     expect(presetOf(undefined, [...both])).toBeUndefined();
+  });
+});
+
+describe('tier drift', () => {
+  it('balanced over the router defaults reproduces DEFAULT_TABLE chains', () => {
+    const t = priorityPreset('balanced', ['claude', 'gemini'], DEFAULT_TABLE);
+    expect(t?.defaultChain).toEqual(DEFAULT_TABLE.defaultChain);
+    expect(t?.rows.map((r) => r.chain)).toEqual(DEFAULT_TABLE.rows.map((r) => r.chain));
   });
 });

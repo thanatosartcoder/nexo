@@ -656,26 +656,8 @@ export const useHub = create<HubState>((set, get) => ({
       : undefined;
     if (bubble) set({ lumiBubbles: enqueue(get().lumiBubbles, { ...bubble, id: ++lumiSeq, at: Date.now() }) });
 
-    // Getting-started checklist: an event that really does the thing checks it off (never unchecks).
-    const cl = get().checklist;
-    if (cl.done.length < CHECKLIST.length) {
-      // The core starts with no CLI status and sends it later (cli.status): that first one is a sync too.
-      const first = (e.t === 'snapshot' && !get().checklistSynced) || (e.t === 'cli.status' && !get().cliSynced);
-      const fresh = checklistFrom(e, { rules: get().rules.length }, cl.done, first);
-      if (fresh.length) {
-        const checklist = { ...cl, done: [...cl.done, ...fresh] };
-        writeChecklist(checklist);
-        set({ checklist });
-        // The first snapshot only records what was already true: no congratulations on opening the app.
-        const mascot = (e.t === 'snapshot' ? e.snapshot.settings?.mascot : get().settings?.mascot) !== false;
-        if (mascot && !first) {
-          const n = checklist.done.length;
-          set({ lumiBubbles: enqueue(get().lumiBubbles, { id: ++lumiSeq, at: Date.now(), kind: 'explore', mood: 'success', celebrate: true, text: { key: 'lumi.bubble.cheer', params: { n } } }) });
-        }
-      }
-    }
-    if (e.t === 'snapshot' && !get().checklistSynced) set({ checklistSynced: true });
-    if (e.t === 'cli.status' && !get().cliSynced) set({ cliSynced: true });
+    // Read before the switch mutates state; the checklist itself runs after it, so a cheer queues behind the narration.
+    const prevRules = get().rules.length;
 
     switch (e.t) {
       case 'snapshot': {
@@ -1225,5 +1207,26 @@ export const useHub = create<HubState>((set, get) => ({
       default:
         break;
     }
+
+    // Getting-started checklist: an event that really does the thing checks it off (never unchecks).
+    const cl = get().checklist;
+    if (cl.done.length < CHECKLIST.length) {
+      // The core starts with no CLI status and sends it later (cli.status): that first one is a sync too.
+      const first = (e.t === 'snapshot' && !get().checklistSynced) || (e.t === 'cli.status' && !get().cliSynced);
+      const fresh = checklistFrom(e, { rules: prevRules }, cl.done, first);
+      if (fresh.length) {
+        const checklist = { ...cl, done: [...cl.done, ...fresh] };
+        writeChecklist(checklist);
+        set({ checklist });
+        // The first snapshot only records what was already true: no congratulations on opening the app.
+        const mascot = (e.t === 'snapshot' ? e.snapshot.settings?.mascot : get().settings?.mascot) !== false;
+        if (mascot && !first) {
+          const n = checklist.done.length;
+          set({ lumiBubbles: enqueue(get().lumiBubbles, { id: ++lumiSeq, at: Date.now(), kind: 'cheer', mood: 'success', celebrate: true, text: { key: 'lumi.bubble.cheer', params: { n } } }) });
+        }
+      }
+    }
+    if (e.t === 'snapshot' && !get().checklistSynced) set({ checklistSynced: true });
+    if (e.t === 'cli.status' && !get().cliSynced) set({ cliSynced: true });
   },
 }));

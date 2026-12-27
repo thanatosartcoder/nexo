@@ -81,14 +81,14 @@ export function AiOrbit({ lumi, onConnect, onSetUpLocal }: { lumi?: (agents: Pro
             const label = x.ready ? t('welcome.ais.ready', { name: x.name }) : t(`welcome.ais.${x.need!}`, { name: x.name });
             const dot = <span aria-hidden className="nx-wl-dot" style={x.ready && on ? { background: providerColor[x.provider] } : undefined} />;
             return (
-              <li key={x.provider} data-in={on} className="nx-wl-ai" style={SPOTS[x.provider]}>
+              <li key={x.provider} data-in={on} aria-hidden={on ? undefined : true} className="nx-wl-ai" style={SPOTS[x.provider]}>
                 {x.ready ? (
                   <span data-ready="true" className="nx-wl-pill">
                     {dot}
                     {label}
                   </span>
                 ) : (
-                  <button type="button" data-ready="false" className="nx-wl-pill" onClick={x.need === 'setUp' ? onSetUpLocal : onConnect}>
+                  <button type="button" data-ready="false" tabIndex={on ? undefined : -1} className="nx-wl-pill" onClick={x.need === 'setUp' ? onSetUpLocal : onConnect}>
                     {dot}
                     {label}
                   </button>

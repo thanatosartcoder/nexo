@@ -16,7 +16,7 @@ export function readChecklist(storage?: Pick<Storage, 'getItem'>): ChecklistStat
   } catch {
     /* junk: start over */
   }
-  return { done: CHECKLIST.filter((i) => raw?.done?.includes?.(i)), dismissed: raw?.dismissed === true };
+  return { done: CHECKLIST.filter((i) => Array.isArray(raw?.done) && raw.done.includes(i)), dismissed: raw?.dismissed === true };
 }
 
 export const writeChecklist = (s: ChecklistState, storage?: Pick<Storage, 'setItem'>): void => writeKey(CHECKLIST_KEY, JSON.stringify(s), storage);

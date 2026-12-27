@@ -69,7 +69,7 @@ describe('<Welcome>', () => {
     expect(out).toContain('data-vignette="city"');
     expect(count(out, /class="nx-wl-iso"/g)).toBe(6);
     expect(out).toContain('01 / 06');
-    expect(out).toMatch(/aria-live="polite"><span[^>]*>Tu código como una ciudad/);
+    expect(out).toMatch(/aria-live="off"><span[^>]*>Tu código como una ciudad/);
     expect(out).toContain('Capas del mapa');
     // Both halves of the scene are buttons, like the arrow keys.
     expect(out).toContain('aria-label="Función anterior"');

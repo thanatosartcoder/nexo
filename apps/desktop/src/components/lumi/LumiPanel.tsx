@@ -83,7 +83,7 @@ export function LumiPanel({
       role="dialog"
       aria-label={t('lumi.panel.title')}
       style={{ [placement === 'up' ? 'bottom' : 'top']: 'calc(100% + 8px)', [align]: 0 }}
-      className="absolute z-40 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
+      className="absolute z-40 max-h-[70vh] w-80 overflow-y-auto rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
     >
       <div className="flex items-center gap-2 px-2 py-1">
         <Lumi size="md" mood={mood} agents={agents} label={label} />

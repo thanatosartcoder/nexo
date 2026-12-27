@@ -71,6 +71,7 @@ describe('step 6 actions', () => {
     pickIdea(
       {
         finish: (o) => calls.push(`finish:${o?.fly}`),
+        dismissStarter: () => calls.push('dismissStarter'),
         later: (fn) => {
           calls.push('later');
           fn();
@@ -82,7 +83,7 @@ describe('step 6 actions', () => {
       },
       'Add tests',
     );
-    expect(calls).toEqual(['finish:false', 'later', 'fill:Add tests']);
+    expect(calls).toEqual(['dismissStarter', 'finish:false', 'later', 'fill:Add tests']);
     expect(send).not.toHaveBeenCalled();
   });
 });
@@ -93,6 +94,7 @@ describe('custom flow pill', () => {
     return {
       log,
       d: {
+        dismissStarter: () => log.push('dismissStarter'),
         dismiss: () => log.push('dismiss'),
         isGenerating: () => generating,
         setGenerating: (on: boolean) => log.push(`generating:${on}`),
@@ -104,11 +106,11 @@ describe('custom flow pill', () => {
   it('does what starterActions.flow does', () => {
     const { log, d } = deps(false);
     generateFlow(d);
-    expect(log).toEqual(['dismiss', 'generating:true', 'flow.generateFromRepo', 'section:workflows']);
+    expect(log).toEqual(['dismissStarter', 'dismiss', 'generating:true', 'flow.generateFromRepo', 'section:workflows']);
   });
   it('only closes while another generation runs', () => {
     const { log, d } = deps(true);
     generateFlow(d);
-    expect(log).toEqual(['dismiss']);
+    expect(log).toEqual(['dismissStarter', 'dismiss']);
   });
 });

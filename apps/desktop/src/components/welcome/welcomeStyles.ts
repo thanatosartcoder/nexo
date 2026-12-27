@@ -91,7 +91,7 @@ button.nx-wl-pill:hover{background:var(--color-glass-hover)}
 .nx-wl-orbit{position:relative;width:100%;max-width:640px;height:280px;flex:none}
 .nx-wl-orbit>.nx-wl-hero{position:absolute;left:50%;top:50%;margin:-110px 0 0 -130px}
 .nx-wl-ai{position:absolute;white-space:nowrap;transition:opacity .6s ${POP},transform .6s ${POP}}
-.nx-wl-ai[data-in=false]{opacity:0;transform:scale(.6)}
+.nx-wl-ai[data-in=false]{opacity:0;transform:scale(.6);pointer-events:none}
 .nx-wl-stat{display:flex;flex-direction:column;gap:2px}
 .nx-wl-stat b{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-text)}
 .nx-wl-ideas{display:flex;flex-direction:column;gap:9px;width:100%;max-width:560px;margin:0;padding:0;list-style:none}

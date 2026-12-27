@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { FEATURE_IDS, chipList, type FeatureId } from './welcomeLogic';
-import { STORY_MS, nextStory } from './stories';
+import { STORY_MS, nextStory, storyAuto } from './stories';
 import { reducedMotion } from './sceneTiming';
 
 const N = FEATURE_IDS.length;
@@ -117,19 +118,31 @@ export function FeatureStories() {
   const t = useT();
   const [i, setI] = useState(0);
   const [reduced] = useState(reducedMotion);
+  // Hover or focus inside the stories pauses them; any manual change ends the auto-advance for good.
+  const [paused, setPaused] = useState(false);
+  const [manual, setManual] = useState(false);
   const id = FEATURE_IDS[i]!;
+  const auto = storyAuto({ i, n: N, paused, reduced, manual });
+  const go = (dir: 1 | -1) => {
+    setManual(true);
+    setI((x) => nextStory(x, dir, N));
+  };
 
   useEffect(() => {
-    if (reduced) return;
+    if (!auto) return;
     const timer = setTimeout(() => setI((x) => nextStory(x, 1, N)), STORY_MS);
     return () => clearTimeout(timer);
-  }, [i, reduced]);
+  }, [i, auto]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      // Not while typing in a field, nor with the command palette open on top.
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (useHub.getState().paletteOpen || el?.closest('input,textarea,[contenteditable]')) return;
       e.preventDefault();
+      setManual(true);
       setI((x) => nextStory(x, e.key === 'ArrowRight' ? 1 : -1, N));
     };
     window.addEventListener('keydown', onKey);
@@ -137,7 +150,16 @@ export function FeatureStories() {
   }, []);
 
   return (
-    <div className="nx-wl-rise" style={{ width: '100%', gap: 20 }}>
+    <div
+      className="nx-wl-rise"
+      style={{ width: '100%', gap: 20 }}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setPaused(false);
+      }}
+    >
       <h2 id="welcome-title" className="sr-only">
         {t('welcome.features.title')}
       </h2>
@@ -145,19 +167,19 @@ export function FeatureStories() {
         {FEATURE_IDS.map((f, k) => (
           // The current segment remounts on each story so its fill animation starts over.
           <i key={k === i ? `cur-${i}` : f} data-s={k < i ? 'done' : k === i ? 'cur' : 'todo'}>
-            <b />
+            <b style={paused || manual ? { animationPlayState: 'paused' } : undefined} />
           </i>
         ))}
       </div>
       <div className="nx-wl-feat">
         <div className="nx-wl-vign">
           <Vignette key={i} id={id} />
-          <button type="button" className="nx-wl-half" style={{ left: 0 }} aria-label={t('welcome.stories.prev')} onClick={() => setI(nextStory(i, -1, N))} />
-          <button type="button" className="nx-wl-half" style={{ right: 0 }} aria-label={t('welcome.stories.next')} onClick={() => setI(nextStory(i, 1, N))} />
+          <button type="button" className="nx-wl-half" style={{ left: 0 }} aria-label={t('welcome.stories.prev')} onClick={() => go(-1)} />
+          <button type="button" className="nx-wl-half" style={{ right: 0 }} aria-label={t('welcome.stories.next')} onClick={() => go(1)} />
         </div>
         <div className="nx-wl-ftext">
           <span className="label-mono">{`0${i + 1} / 0${N}`}</span>
-          <p className="nx-wl-t1" style={{ fontSize: 22 }} aria-live="polite">
+          <p className="nx-wl-t1" style={{ fontSize: 22 }} aria-live={auto ? 'off' : 'polite'}>
             <span key={i} className="nx-wl-swap" style={{ display: 'inline-flex' }}>
               {t(`welcome.features.${id}.title`)}
             </span>
