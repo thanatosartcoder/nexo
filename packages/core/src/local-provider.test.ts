@@ -15,14 +15,28 @@ const CLAUDE = [
 let srv: Server;
 let base = '';
 let now = 1_000_000;
+let ollama = false;
+const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84 };
 
 beforeEach(async () => {
   now = 1_000_000;
+  ollama = false;
   srv = createServer((req, res) => {
     req.resume();
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
-      if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'qwen2.5-coder:14b' }, { id: 'llama3.2' }] }));
+      if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'qwen2.5-coder:14b' }, { id: 'llama3.2' }, ...(ollama ? [{ id: 'gemma4:31b-cloud' }] : [])] }));
+      if (ollama && req.url === '/api/tags')
+        return res.end(
+          JSON.stringify({
+            models: [
+              { name: 'gemma4:31b-cloud', size: 342, details: {} },
+              { name: 'qwen2.5-coder:14b', size: 9_000_000_000, details: { parameter_size: '14.8B' } },
+            ],
+          }),
+        );
+      if (ollama && req.url === '/api/show') return res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: {} }));
+      if (ollama && req.url === '/api/ps') return res.end(JSON.stringify({ models: [{ name: 'qwen2.5-coder:14b', context_length: 32768 }] }));
       if (req.url === '/v1/chat/completions') return res.end(JSON.stringify({ choices: [{ message: { content: '{"level":1}' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }));
       res.statusCode = 404;
       res.end('{}');
@@ -144,13 +158,30 @@ describe('local provider in the core', () => {
 
   it('local.test reports models, latency and json_schema support without saving anything', async () => {
     const { orch, events } = await setup();
+    orch.machineReader = async () => M24;
     await orch.handle({ c: 'local.test', baseUrl: base, apiKey: 'k' });
     const res = events.findLast((e) => e.t === 'local.testResult') as Extract<HubEvent, { t: 'local.testResult' }>;
-    expect(res).toMatchObject({ ok: true, models: ['qwen2.5-coder:14b', 'llama3.2'], jsonSchema: true });
+    expect(res).toMatchObject({ ok: true, ids: ['qwen2.5-coder:14b', 'llama3.2'], jsonSchema: true });
+    expect(res.machine).toEqual(M24);
+    expect(res.recommendations).toHaveLength(4);
+    expect(res.fits?.map((f) => f.id)).toEqual(['qwen2.5-coder:14b', 'llama3.2']);
+    expect(res.fits?.every((f) => f.fit === 'unknown')).toBe(true);
     expect(orch.routing.settings().local).toBeUndefined();
     await orch.handle({ c: 'local.test', baseUrl: 'http://127.0.0.1:9/v1' });
     const bad = events.findLast((e) => e.t === 'local.testResult') as Extract<HubEvent, { t: 'local.testResult' }>;
-    expect(bad).toMatchObject({ ok: false, models: [], msg: { code: 'local.unreachable' } });
+    expect(bad).toMatchObject({ ok: false, ids: [], msg: { code: 'local.unreachable' } });
+  });
+
+  it('local.test on an Ollama server carries fits, machine and recommendations', async () => {
+    ollama = true;
+    const { orch, events } = await setup();
+    orch.machineReader = async () => M24;
+    await orch.handle({ c: 'local.test', baseUrl: base });
+    const res = events.findLast((e) => e.t === 'local.testResult') as Extract<HubEvent, { t: 'local.testResult' }>;
+    expect(res.machine).toEqual(M24);
+    expect(res.recommendations).toHaveLength(4);
+    expect(res.fits?.find((f) => f.id === 'gemma4:31b-cloud')).toMatchObject({ cloud: true, fit: 'unknown' });
+    expect(res.fits?.find((f) => f.id === 'qwen2.5-coder:14b')).toMatchObject({ cloud: false, agent: 'yes', loadedContext: 32768 });
   });
 
   it('a local agent run that loses its server proposes a switch to the next model', async () => {

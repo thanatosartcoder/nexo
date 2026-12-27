@@ -1016,3 +1016,36 @@ export interface PrPanelError {
   /** `pr.noGh`, `pr.noAuth`, `pr.noRemote`, `pr.ghFailed`, … or `error.raw` with gh's output (Fase 18). */
   msg?: Msg;
 }
+
+/** This computer, as far as local AI is concerned. */
+export interface MachineInfo {
+  totalRamGb: number;
+  freeRamGb: number;
+  chip: string;
+  unifiedMemory: boolean;
+  diskFreeGb?: number;
+}
+export interface LocalModelDetails {
+  id: string;
+  sizeGb?: number;
+  paramsB?: number;
+  loadedContext?: number;
+  tools?: boolean;
+  cloud: boolean;
+}
+export type FitVerdict = 'good' | 'tight' | 'no' | 'unknown';
+export interface LocalModelFit extends LocalModelDetails {
+  fit: FitVerdict;
+  needGb?: number;
+  agent: 'yes' | 'internalOnly' | 'unknown';
+  notes: Msg[];
+}
+export interface LocalRecommendation {
+  id: string;
+  label: string;
+  pull: string;
+  sizeGb: number;
+  paramsB: number;
+  fit: FitVerdict;
+  fitsDisk: boolean;
+}

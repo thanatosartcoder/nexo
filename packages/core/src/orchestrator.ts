@@ -43,6 +43,8 @@ import {
 import { budgetLevel, type FlowStep } from '@hub/workflows';
 import { HubError, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
+import { fitModel, recommend } from '@hub/router';
+import { readMachine } from './machine';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
@@ -166,6 +168,8 @@ interface ActiveRun {
  */
 export class Orchestrator {
   private readonly repo: CoreRepo;
+  /** Reads RAM, chip and disk for `local.test`; tests inject a fixed machine. */
+  machineReader: typeof readMachine = readMachine;
   readonly store: ContextStore;
   private readonly memory: Memory;
   private readonly listeners = new Set<(e: HubEvent) => void>();
@@ -990,31 +994,40 @@ export class Orchestrator {
   private async testLocal(baseUrl: string, apiKey?: string): Promise<void> {
     const client = new LocalClient({ baseUrl, apiKey });
     const t0 = Date.now();
-    let models: string[] = [];
+    let ids: string[] = [];
     try {
-      models = (await client.listModels()).map((m) => m.id);
+      ids = (await client.listModels()).map((m) => m.id);
     } catch {
       // Reported below as unreachable.
     }
     const ms = Date.now() - t0;
-    if (!models.length) {
-      this.emit({ t: 'local.testResult', ok: false, models: [], ms, msg: msg('local.unreachable', { url: baseUrl }) });
+    if (!ids.length) {
+      this.emit({ t: 'local.testResult', ok: false, ids: [], ms, msg: msg('local.unreachable', { url: baseUrl }) });
       return;
     }
-    // A tiny schema call on the first model tells whether the server honours response_format.
+    const details = await client.ollamaDetails();
+    // The probe runs on the first model that really runs here (not Ollama cloud); it also times the first answer.
+    const probeModel = details ? details.find((d) => !d.cloud)?.id : ids[0];
     let jsonSchema = false;
-    try {
-      const r = await client.chatJson({
-        model: models[0]!,
-        prompt: 'Reply with {"ok": true}.',
-        schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
-        timeoutMs: 30_000,
-      });
-      jsonSchema = r.schemaUsed;
-    } catch {
-      jsonSchema = false;
+    let firstMs: number | undefined;
+    if (probeModel) {
+      const p0 = Date.now();
+      try {
+        const r = await client.chatJson({
+          model: probeModel,
+          prompt: 'Reply with {"ok": true}.',
+          schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+          timeoutMs: 30_000,
+        });
+        jsonSchema = r.schemaUsed;
+        firstMs = Date.now() - p0;
+      } catch {
+        jsonSchema = false;
+      }
     }
-    this.emit({ t: 'local.testResult', ok: true, models, ms, jsonSchema });
+    const machine = await this.machineReader();
+    const fits = (details ?? ids.map((id) => ({ id, cloud: false }))).map((d) => fitModel(d, machine, d.id === probeModel ? firstMs : undefined));
+    this.emit({ t: 'local.testResult', ok: true, ids, fits, machine, recommendations: recommend(machine), ms, jsonSchema });
   }
 
   private emitSettings(): void {

@@ -2124,6 +2124,9 @@ export const es = {
       needsOpencode: 'Para hacer tareas de agente con un modelo local hace falta tener OpenCode instalado.',
       agentUnavailable: 'Los modelos locales aún no pueden hacer tareas de agente.',
       unreachable: 'El servidor local en {url} no responde.',
+      smallContext: 'Cargado con un contexto de {context} tokens; las tareas de agente necesitan 32768. Pon OLLAMA_CONTEXT_LENGTH=32768 (o el ajuste de contexto del servidor) y reinícialo.',
+      slowFirstToken: 'La primera respuesta tardó {seconds} s; este modelo es demasiado pesado para tareas de agente en este equipo.',
+      cloudModel: 'Se ejecuta en la nube de Ollama, no en este equipo: tu código sale del ordenador.',
       internalFallback: 'El modelo local no respondió; Nexo usó {model} en su lugar.',
     },
     routing: {

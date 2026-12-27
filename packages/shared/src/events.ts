@@ -1,5 +1,8 @@
 import type { Msg } from './messages';
 import type {
+  LocalModelFit,
+  LocalRecommendation,
+  MachineInfo,
   FlowIssueView,
   WorktreeView,
   SimilarWork,
@@ -66,7 +69,17 @@ export type HubEvent =
   | { t: 'memory.docs'; candidates: DocCandidate[] }
   | { t: 'task.similar'; taskId: string; matches: SimilarWork[] }
   | { t: 'report.ready'; report: WeeklyReport }
-  | { t: 'local.testResult'; ok: boolean; models: string[]; ms?: number; jsonSchema?: boolean; msg?: Msg }
+  | {
+      t: 'local.testResult';
+      ok: boolean;
+      ids: string[];
+      fits?: LocalModelFit[];
+      machine?: MachineInfo;
+      recommendations?: LocalRecommendation[];
+      ms?: number;
+      jsonSchema?: boolean;
+      msg?: Msg;
+    }
   | { t: 'settings.updated'; settings: HubSettings; prices: ModelPrice[]; models?: ModelRef[] }
   | {
       t: 'switch.proposed';

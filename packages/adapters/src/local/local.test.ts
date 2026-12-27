@@ -21,6 +21,8 @@ let base = '';
 let srv: Server;
 let schemaSupported = true;
 let lastAuth: string | undefined;
+let ollama = false;
+let showCalls: string[] = [];
 let chatBodies: { model?: string; response_format?: unknown }[] = [];
 
 const listen = async () => {
@@ -40,6 +42,28 @@ const listen = async () => {
         }
         return res.end(JSON.stringify({ choices: [{ message: { content: '{"level":2}', reasoning: 'ignored' } }], usage: { prompt_tokens: 10, completion_tokens: 3 } }));
       }
+      if (ollama && req.url === '/api/tags')
+        return res.end(
+          JSON.stringify({
+            models: [
+              { name: 'qwen3:14b', size: 9276198565, details: { parameter_size: '14.8B' } },
+              { name: 'gemma4:31b-cloud', size: 342, details: {} },
+              { name: 'gemma4:e4b', size: 9461576343, details: { parameter_size: '' } },
+            ],
+          }),
+        );
+      if (ollama && req.url === '/api/show') {
+        const model = JSON.parse(body).model as string;
+        showCalls.push(model);
+        return res.end(
+          JSON.stringify(
+            model === 'gemma4:e4b'
+              ? { capabilities: ['completion', 'tools'], model_info: { 'general.parameter_count': 8074934862 } }
+              : { capabilities: ['completion', 'tools', 'thinking'], model_info: {} },
+          ),
+        );
+      }
+      if (ollama && req.url === '/api/ps') return res.end(JSON.stringify({ models: [{ name: 'gemma4:e4b', context_length: 32768 }] }));
       res.statusCode = 404;
       res.end('{}');
     });
@@ -52,6 +76,8 @@ beforeEach(async () => {
   schemaSupported = true;
   lastAuth = undefined;
   chatBodies = [];
+  ollama = false;
+  showCalls = [];
   await listen();
 });
 afterEach(() => {
@@ -91,6 +117,26 @@ describe('LocalClient', () => {
     expect(lastAuth).toBe('Bearer k');
     await new LocalClient({ baseUrl: base }).listModels();
     expect(lastAuth).toBeUndefined();
+  });
+});
+
+describe('LocalClient Ollama details', () => {
+  it('reads size, parameters, tools and loaded context, and skips cloud models', async () => {
+    ollama = true;
+    expect(await new LocalClient({ baseUrl: base }).ollamaDetails()).toEqual([
+      { id: 'qwen3:14b', sizeGb: 8.6, paramsB: 14.8, tools: true, cloud: false },
+      { id: 'gemma4:31b-cloud', cloud: true },
+      { id: 'gemma4:e4b', sizeGb: 8.8, paramsB: 8.1, loadedContext: 32768, tools: true, cloud: false },
+    ]);
+    expect(showCalls).not.toContain('gemma4:31b-cloud');
+  });
+  it('returns undefined for a server that is not Ollama', async () => {
+    expect(await new LocalClient({ baseUrl: base }).ollamaDetails()).toBeUndefined();
+  });
+  it('times a 1-token chat call', async () => {
+    const ms = await new LocalClient({ baseUrl: base }).firstTokenMs('llama3.2');
+    expect(ms).toBeGreaterThanOrEqual(0);
+    expect(chatBodies.at(-1)).toMatchObject({ model: 'llama3.2', max_tokens: 1 });
   });
 });
 
