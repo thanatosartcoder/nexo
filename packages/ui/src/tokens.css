@@ -46,11 +46,11 @@
   --logo-a: #EBC77A;
   --logo-b: #C29B5E;
 }
-[data-theme='ocean'] { --logo-a: #9CC6EE; --logo-b: #6E9EC9; }
-[data-theme='forest'] { --logo-a: #A8D8B6; --logo-b: #6FA88A; }
-[data-theme='amethyst'] { --logo-a: #D2B6EE; --logo-b: #A984C9; }
-[data-theme='sunset'] { --logo-a: #F0B09E; --logo-b: #CC7E6E; }
-[data-theme='obsidian'] { --logo-a: #D7DCE3; --logo-b: #9AA1AB; }
+[data-theme='ocean'] { --logo-a: #9CC6EE; --logo-b: #6E9EC9; --color-text: #E8EFF6; --color-text-2: #B9C7D6; --color-text-muted: #8A9DB2; }
+[data-theme='forest'] { --logo-a: #A8D8B6; --logo-b: #6FA88A; --color-text: #E8F1EB; --color-text-2: #BCCDC2; --color-text-muted: #8DA597; }
+[data-theme='amethyst'] { --logo-a: #D2B6EE; --logo-b: #A984C9; --color-text: #F0EAF6; --color-text-2: #CABDD8; --color-text-muted: #A08FB4; }
+[data-theme='sunset'] { --logo-a: #F0B09E; --logo-b: #CC7E6E; --color-text: #F6EBE8; --color-text-2: #D6C0BA; --color-text-muted: #B0928A; }
+[data-theme='obsidian'] { --logo-a: #D7DCE3; --logo-b: #9AA1AB; --color-text: #EDEEF0; --color-text-2: #C2C6CC; --color-text-muted: #969BA3; }
 
 @layer base {
   html,

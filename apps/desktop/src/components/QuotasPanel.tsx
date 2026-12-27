@@ -33,7 +33,7 @@ function resetsIn(t: ReturnType<typeof useT>, iso: string, now: number): string 
 }
 
 function toneColor(pct: number): string {
-  return pct >= 95 ? color.danger : pct >= 80 ? color.warning : color.text2;
+  return pct >= 95 ? color.danger : pct >= 80 ? color.warning : 'var(--color-text-2)';
 }
 
 /** Account window if present (model '*'), else the busiest model window. */
@@ -145,7 +145,7 @@ const ProviderCard = memo(function ProviderCard({ provider, now }: { provider: P
             <li
               key={i}
               className="text-[13px] leading-snug"
-              style={{ color: f.tone === 'danger' ? color.danger : f.tone === 'warn' ? color.warning : color.text2 }}
+              style={{ color: f.tone === 'danger' ? color.danger : f.tone === 'warn' ? color.warning : 'var(--color-text-2)' }}
             >
               {describeMsg(f.msg, f.text)}
             </li>

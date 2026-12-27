@@ -291,7 +291,7 @@ export function Logo() {
       {/* Front warm-ivory left loop */}
       <path
         d="M5.5 9.5V26.5L22.5 18L5.5 9.5Z"
-        stroke={color.text}
+        stroke="var(--color-text)"
         strokeWidth="2.4"
         strokeLinejoin="round"
         strokeLinecap="round"

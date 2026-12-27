@@ -6,10 +6,10 @@ import { Pill, ProviderBadge, cx } from './primitives';
 import { useT, type MessageKey } from '../i18n';
 
 const STATUS: Record<TaskStatus, { labelKey: MessageKey; fg: string; bg: string }> = {
-  todo: { labelKey: 'common.status.todo', fg: color.text2, bg: 'rgb(255 236 214 / 0.08)' },
+  todo: { labelKey: 'common.status.todo', fg: 'var(--color-text-2)', bg: 'rgb(255 236 214 / 0.08)' },
   running: { labelKey: 'common.status.running', fg: color.gemini, bg: 'rgb(125 179 142 / 0.14)' },
   review: { labelKey: 'common.status.review', fg: color.warning, bg: 'rgb(227 178 94 / 0.14)' },
-  done: { labelKey: 'common.status.done', fg: color.text2, bg: 'rgb(255 236 214 / 0.06)' },
+  done: { labelKey: 'common.status.done', fg: 'var(--color-text-2)', bg: 'rgb(255 236 214 / 0.06)' },
 };
 
 export function StatusBadge({ status }: { status: TaskStatus }) {

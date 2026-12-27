@@ -73,7 +73,7 @@ function StepNode({ data }: NodeProps<Node<StepData>>) {
   const t = useT();
   const isApproval = data.role === 'approval';
   const p = isApproval ? undefined : providerOf(data.model, data.modelId);
-  const accent = isApproval ? color.warning : p ? providerColor[p] : color.textMuted;
+  const accent = isApproval ? color.warning : p ? providerColor[p] : 'var(--color-text-muted)';
   const cap = data.max ?? data.estimate;
   const pct = cap && data.tokens !== undefined ? Math.min(100, (data.tokens / cap) * 100) : undefined;
   return (
@@ -294,7 +294,7 @@ function Timeline({ steps, budget }: { steps: { label: string; tokens?: number; 
             className="flex h-full min-w-0 items-center overflow-hidden px-2"
             style={{
               width: `${(values[i]! / scale) * 100}%`,
-              background: s.provider ? providerColor[s.provider] : color.textMuted,
+              background: s.provider ? providerColor[s.provider] : 'var(--color-text-muted)',
               opacity: s.tokens === undefined ? 0.45 : 0.9,
             }}
           >
@@ -666,7 +666,7 @@ function Pipeline({ target }: { target: Target }) {
             target: dst,
             type: 'smoothstep',
             animated: next.state === 'active',
-            style: { stroke: next.state === 'pending' ? 'rgb(255 236 214 / 0.18)' : color.textMuted, strokeWidth: 1.5 },
+            style: { stroke: next.state === 'pending' ? 'rgb(255 236 214 / 0.18)' : 'var(--color-text-muted)', strokeWidth: 1.5 },
           });
         }
       }
