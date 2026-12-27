@@ -8,6 +8,7 @@ import { notifySystem } from './notifications';
 import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
 import { dismiss, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
 import { LUMI_EVENT_TYPES, bubbleFor } from './lumiEvents';
+import { CHECKLIST, checklistFrom, readChecklist, writeChecklist, type ChecklistState } from './checklist';
 import { REVEAL_MS, exploreBubbles, markRepoSeen, readSeenRepos, seedSeenRepos } from './lumiExplore';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, intlLocale, t } from '../i18n';
@@ -286,6 +287,11 @@ interface HubState {
   openMemory: (opts?: { module?: string; entryId?: string }) => void;
   apply: (e: HubEvent) => void;
 
+  /** Getting-started checklist (Lumi's panel). Replaced only when an item is added or dismissed. */
+  checklist: ChecklistState;
+  /** False until the first snapshot: what it already satisfies is marked without a celebration. */
+  checklistSynced: boolean;
+  dismissChecklist: () => void;
   lumiBubbles: BubbleQueue;
   lumiFlash?: { mood: 'success' | 'error'; until: number };
   /** Last 5 bubbles shown, newest first. */
@@ -394,6 +400,13 @@ export const useHub = create<HubState>((set, get) => ({
   prices: [],
   forecasts: [],
   routePreview: [],
+  checklist: readChecklist(),
+  checklistSynced: false,
+  dismissChecklist: () => {
+    const checklist = { ...get().checklist, dismissed: true };
+    writeChecklist(checklist);
+    set({ checklist });
+  },
   lumiBubbles: { queue: [] },
   lumiHistory: [],
   lumiUndone: [],
@@ -649,6 +662,26 @@ export const useHub = create<HubState>((set, get) => ({
         })
       : undefined;
     if (bubble) set({ lumiBubbles: enqueue(get().lumiBubbles, { ...bubble, id: ++lumiSeq, at: Date.now() }) });
+
+    // Getting-started checklist: an event that really does the thing checks it off (never unchecks).
+    const cl = get().checklist;
+    if (cl.done.length < CHECKLIST.length) {
+      const fresh = checklistFrom(e, { rules: get().rules.length }, cl.done);
+      const first = e.t === 'snapshot' && !get().checklistSynced;
+      if (fresh.length) {
+        const checklist = { ...cl, done: [...cl.done, ...fresh] };
+        writeChecklist(checklist);
+        set({ checklist });
+        // The first snapshot only records what was already true: no congratulations on opening the app.
+        const mascot = (e.t === 'snapshot' ? e.snapshot.settings?.mascot : get().settings?.mascot) !== false;
+        if (mascot && !first) {
+          const n = checklist.done.length;
+          const text: UiText = n === CHECKLIST.length ? { key: 'lumi.bubble.cheerAll' } : { key: 'lumi.bubble.cheer', params: { n } };
+          set({ lumiBubbles: enqueue(get().lumiBubbles, { id: ++lumiSeq, at: Date.now(), kind: 'explore', mood: 'success', text }) });
+        }
+      }
+    }
+    if (e.t === 'snapshot' && !get().checklistSynced) set({ checklistSynced: true });
 
     switch (e.t) {
       case 'snapshot': {

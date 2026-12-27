@@ -3,6 +3,8 @@ import { flatten } from './dict';
 import { hasKey, loadNamespace, setLocale, t } from './locale';
 import { welcome as welcomeEs } from './ns/welcome.es';
 import { welcome as welcomeEn } from './ns/welcome.en';
+import { checklist as checklistEs } from './ns/checklist.es';
+import { checklist as checklistEn } from './ns/checklist.en';
 
 describe('loadNamespace', () => {
   afterEach(async () => setLocale('es', { persist: false }));
@@ -46,5 +48,23 @@ describe('welcome namespace parity', () => {
     const ph = (s: string) => [...s.matchAll(/\{(\w+)/g)].map((m) => m[1]).sort();
     const en = flatten(welcomeEn);
     for (const [k, v] of flatten(welcomeEs)) expect(ph(en.get(k) ?? ''), k).toEqual(ph(v));
+  });
+});
+
+describe('checklist namespace', () => {
+  afterEach(async () => setLocale('es', { persist: false }));
+  it('loads on demand and follows the language', async () => {
+    expect(hasKey('checklist.title')).toBe(false);
+    await loadNamespace('checklist');
+    expect(t('checklist.title')).toBe(checklistEs.title);
+    await setLocale('en', { persist: false });
+    expect(t('checklist.title')).toBe(checklistEn.title);
+  });
+  it('has the same flattened keys and placeholders in es and en', () => {
+    const ph = (s: string) => [...s.matchAll(/\{(\w+)/g)].map((m) => m[1]).sort();
+    const es = flatten(checklistEs);
+    const en = flatten(checklistEn);
+    expect([...en.keys()].sort()).toEqual([...es.keys()].sort());
+    for (const [k, v] of es) expect(ph(en.get(k) ?? ''), k).toEqual(ph(v));
   });
 });

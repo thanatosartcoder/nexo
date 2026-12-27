@@ -5,9 +5,16 @@ import { BUBBLE_GAP, dockBox, isDrag, nearestCorner, type LumiCorner } from './l
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
+import { CHECKLIST } from '../../state/checklist';
 
 // Only opens on click, so it stays out of the main chunk.
 const LumiPanel = lazy(() => import('./LumiPanel').then((m) => ({ default: m.LumiPanel })));
+// Only mounts when a checklist step is celebrated.
+const Confetti = lazy(() => import('./Confetti').then((m) => ({ default: m.Confetti })));
+
+const isCheer = (b?: { text: unknown }): boolean => !!(b?.text as { key?: string } | undefined)?.key?.startsWith('lumi.bubble.cheer');
+const RING_R = 29;
+const RING_C = 2 * Math.PI * RING_R;
 
 export function LumiFloating() {
   const enabled = useMascotEnabled();
@@ -31,7 +38,12 @@ function Floating() {
   const lumiHover = useHub((s) => s.lumiHover);
   const lumiOpenTarget = useHub((s) => s.lumiOpenTarget);
   const lumiDismiss = useHub((s) => s.lumiDismiss);
+  const stepsLeft = useHub((s) => CHECKLIST.length - s.checklist.done.length);
+  const checklistHidden = useHub((s) => s.checklist.dismissed);
   const [open, setOpen] = useState(false);
+  // The bubble id the confetti is for; cleared when it ends.
+  const [confetti, setConfetti] = useState<number | undefined>();
+  const endConfetti = useCallback(() => setConfetti(undefined), []);
   const [hover, setHover] = useState(false);
   const [overBubble, setOverBubble] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -59,6 +71,11 @@ function Floating() {
   useEffect(() => {
     lumiHover(paused, Date.now());
   }, [currentId, paused, lumiHover]);
+
+  const cheerId = isCheer(current) ? current?.id : undefined;
+  useEffect(() => {
+    if (cheerId !== undefined) setConfetti(cheerId);
+  }, [cheerId]);
 
   const tooltip = useMemo(() => {
     if (agents.length === 0) return t('lumi.tooltip.idle');
@@ -166,6 +183,36 @@ function Floating() {
             <span aria-hidden>{min ? '+' : '\u2212'}</span>
           </button>
         </>
+      )}
+      {!cityVisible && !min && !checklistHidden && stepsLeft > 0 && stepsLeft < CHECKLIST.length && (
+        // Quiet progress: a thin arc around Lumi, drawn only once a step is done and never animated at rest.
+        <svg
+          aria-hidden
+          width={px}
+          height={px}
+          viewBox="0 0 64 64"
+          style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+          data-checklist-arc={CHECKLIST.length - stepsLeft}
+        >
+          <circle
+            cx="32"
+            cy="32"
+            r={RING_R}
+            fill="none"
+            stroke="var(--color-gemini)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeOpacity="0.7"
+            strokeDasharray={RING_C}
+            strokeDashoffset={RING_C * (stepsLeft / CHECKLIST.length)}
+            transform="rotate(-90 32 32)"
+          />
+        </svg>
+      )}
+      {confetti !== undefined && !cityVisible && (
+        <Suspense fallback={null}>
+          <Confetti key={confetti} onDone={endConfetti} />
+        </Suspense>
       )}
       {open && !cityVisible && (
         <Suspense fallback={null}>

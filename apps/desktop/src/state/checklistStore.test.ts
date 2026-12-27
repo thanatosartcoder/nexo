@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useHub } from './store';
+import { CHECKLIST, CHECKLIST_KEY } from './checklist';
+
+const mem = () => {
+  const m = new Map<string, string>();
+  return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+};
+const snap = (extra: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) =>
+  ({
+    t: 'snapshot',
+    snapshot: { mode: 'live', models: [], runs: [], projectName: 'd', tasks: [], buildings: [], settings, quotas: [], player: { xp: 0, streakDays: 0 }, ...extra },
+  }) as never;
+const apply = (e: unknown) => useHub.getState().apply(e as never);
+const texts = () => {
+  const q = useHub.getState().lumiBubbles;
+  return [q.current, ...q.queue].filter(Boolean).map((b) => ({ kind: b!.kind, mood: b!.mood, text: b!.text }));
+};
+
+describe('getting-started checklist in the store', () => {
+  let store: ReturnType<typeof mem>;
+  beforeEach(() => {
+    store = mem();
+    vi.stubGlobal('localStorage', store);
+    useHub.setState({ checklist: { done: [], dismissed: false }, checklistSynced: false, lumiBubbles: { queue: [] }, rules: [], settings: undefined, repoPath: undefined, welcomeOpen: false });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('marks ai and repo silently on the first snapshot', () => {
+    apply(snap({ repoPath: '/r', cliTools: [{ id: 'claude-code', installed: true }] }));
+    expect(useHub.getState().checklist.done).toEqual(['ai', 'repo']);
+    expect(texts().filter((b) => b.kind === 'explore' && JSON.stringify(b.text).includes('checklist'))).toEqual([]);
+    expect(JSON.parse(store.m.get(CHECKLIST_KEY)!).done).toEqual(['ai', 'repo']);
+  });
+
+  it('celebrates a later item with an explore success bubble', () => {
+    apply(snap());
+    apply({ t: 'task.created', task: { id: 't' } });
+    expect(useHub.getState().checklist.done).toEqual(['task']);
+    expect(texts()).toEqual([{ kind: 'explore', mood: 'success', text: { key: 'lumi.bubble.cheer', params: { n: 1 } } }]);
+  });
+
+  it('celebrates a repo opened after the first snapshot', () => {
+    apply(snap());
+    apply(snap({ repoPath: '/r' }));
+    expect(useHub.getState().checklist.done).toEqual(['repo']);
+    expect(texts()).toHaveLength(1);
+  });
+
+  it('detects merge, flow and rule', () => {
+    apply(snap());
+    apply({ t: 'notice', tone: 'info', msg: { code: 'task.merged', message: '' } });
+    apply({ t: 'workflow.step', taskId: 't', module: 'm', step: 1, total: 3, role: 'plan' });
+    apply({ t: 'library.updated', rules: [{ id: 'r' }], prompts: [] });
+    expect(useHub.getState().checklist.done).toEqual(['merge', 'flow', 'rule']);
+  });
+
+  it('says it is all done on the sixth', () => {
+    useHub.setState({ checklist: { done: ['ai', 'repo', 'task', 'merge', 'flow'], dismissed: false }, checklistSynced: true });
+    apply({ t: 'library.updated', rules: [{ id: 'r' }], prompts: [] });
+    expect(useHub.getState().checklist.done).toEqual(CHECKLIST);
+    expect(texts()[0]?.text).toEqual({ key: 'lumi.bubble.cheerAll' });
+  });
+
+  it('tracks but stays quiet with the mascot off', () => {
+    apply(snap({}, { mascot: false }));
+    apply({ t: 'task.created', task: { id: 't' } });
+    expect(useHub.getState().checklist.done).toEqual(['task']);
+    expect(texts()).toEqual([]);
+  });
+
+  it('keeps the same checklist object when an event adds nothing', () => {
+    apply(snap());
+    const before = useHub.getState().checklist;
+    apply({ t: 'run.finished', runId: 'x', ok: true, underBudget: true });
+    expect(useHub.getState().checklist).toBe(before);
+  });
+
+  it('dismissChecklist persists', () => {
+    useHub.getState().dismissChecklist();
+    expect(useHub.getState().checklist.dismissed).toBe(true);
+    expect(JSON.parse(store.m.get(CHECKLIST_KEY)!).dismissed).toBe(true);
+  });
+});

@@ -3,6 +3,7 @@ import { MSG_EN, formatMessage, type Msg, type MsgCode, type MsgParams } from '@
 import { flatten, pseudoize } from './dict';
 import { es, type MessageKey } from './es';
 import type { WelcomeKey } from './ns/welcome.es';
+import type { ChecklistKey } from './ns/checklist.es';
 
 export type Locale = 'es' | 'en' | 'xx';
 export const LOCALE_KEY = 'nexo.locale';
@@ -27,15 +28,19 @@ let EN: Map<string, string> | undefined;
 let enLoading: Promise<Map<string, string>> | undefined;
 
 /** Lazy namespaces (spec §13.4): dictionaries kept out of the index, merged into ES/EN when a lazy chunk needs them. */
-export type Namespace = 'welcome';
+export type Namespace = 'welcome' | 'checklist';
 /** Any key `t()` knows: the main dictionary plus every lazy namespace (only valid once its namespace is loaded). */
-export type AnyKey = MessageKey | WelcomeKey;
+export type AnyKey = MessageKey | WelcomeKey | ChecklistKey;
 type Tree = Record<string, unknown>;
 type Loaders = { es: () => Promise<Tree>; en: () => Promise<Tree> };
 const NAMESPACES: Record<Namespace, Loaders> = {
   welcome: {
     es: () => import('./ns/welcome.es').then((m) => m.welcome),
     en: () => import('./ns/welcome.en').then((m) => m.welcome),
+  },
+  checklist: {
+    es: () => import('./ns/checklist.es').then((m) => m.checklist),
+    en: () => import('./ns/checklist.en').then((m) => m.checklist),
   },
 };
 /** Namespaces whose Spanish is merged into ES (English follows them into EN). */

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Provider } from '@hub/shared';
 import { providerColor } from '@hub/ui';
 import { Lumi } from './Lumi';
+import { ChecklistSection } from './ChecklistSection';
 import { useLumiState } from './useLumiState';
 import { useHub } from '../../state/store';
 import { intlLocale, useT } from '../../i18n';
@@ -98,6 +99,7 @@ export function LumiPanel({
       >
         {t('lumi.dock.move')}
       </button>
+      <ChecklistSection onClose={onClose} />
       <p className="label-mono px-2 pt-2">{t('lumi.panel.running')}</p>
       {running.length === 0 && <p className="px-2 py-1 text-[13px] text-text-muted">{t('lumi.panel.none')}</p>}
       {running.map((x) => (

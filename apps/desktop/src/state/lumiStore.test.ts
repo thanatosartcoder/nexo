@@ -6,7 +6,7 @@ const task = { id: 't1', title: 'Add login', status: 'review', model: { provider
 
 describe('Lumi store wiring', () => {
   beforeEach(() =>
-    useHub.setState({ toasts: [], lumiBubbles: { queue: [] }, lumiHistory: [], lumiUndone: [], lumiFlash: undefined, settings: {} as never, prs: [], routePreview: [], tasks: [task] as never }),
+    useHub.setState({ checklist: { done: ['ai', 'repo', 'task', 'merge', 'flow', 'rule'], dismissed: true }, toasts: [], lumiBubbles: { queue: [] }, lumiHistory: [], lumiUndone: [], lumiFlash: undefined, settings: {} as never, prs: [], routePreview: [], tasks: [task] as never }),
   );
 
   it('turns an important event into a bubble instead of a toast when the mascot is on', () => {
