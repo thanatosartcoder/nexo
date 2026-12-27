@@ -26,7 +26,12 @@ Lumi aparece en cuatro sitios:
 - `<EmptyState>` con Lumi en 6 poses, para las pantallas vacías.
 - Un interruptor «Lumi» en Ajustes → General.
 
-**No entra (fases futuras):** onboarding con Lumi, cosméticos o logros de Lumi, Lumi en el informe semanal y Lumi en la ventana de la bandeja (tray).
+**Entra (ampliación del 27-12, tras probar la app; ver §12):**
+- Lumi flotante en una esquina, que sustituye al compañero de la barra superior.
+- La bienvenida de primera instalación, guiada por Lumi.
+- La exploración de la ciudad la primera vez que se abre un repositorio, con sugerencias para empezar.
+
+**No entra (fases futuras):** cosméticos o logros de Lumi, Lumi en el informe semanal, Lumi en la ventana de la bandeja (tray) y el recorrido guiado por la interfaz.
 
 ## 3. Ajustes por secciones
 
@@ -144,6 +149,8 @@ function lumiMood(x: LumiInput): { mood: LumiMood; agents: Provider[] };
 ## 6. Lumi en la barra superior
 
 ### 6.1 El compañero
+
+> **Sustituido por §12.1:** Lumi deja la barra superior y pasa a flotar en una esquina. El tooltip, los globos (§6.2) y el panel (§6.3) se mantienen, pero ahora salen de la Lumi flotante.
 
 - Va a la izquierda de la barra superior (`TopBar.tsx`), como un logo vivo, con `<Lumi size="sm">`.
 - Al pasar el ratón crece un poco (escala unos 1.15, transición de transform) y muestra un tooltip con el resumen, por ejemplo «3 agentes trabajando · Claude al 90%».
@@ -273,6 +280,100 @@ function lumiMood(x: LumiInput): { mood: LumiMood; agents: Provider[] };
   - ver a Lumi en la ciudad;
   - comprobar las pantallas vacías;
   - comprobar el interruptor apagado.
+
+## 12. Lumi más presente y primer uso (ampliación)
+
+**Motivo.** En la prueba con la app real, la Lumi de 28 px en la barra superior quedaba demasiado escondida. Además, no había nada pensado para la primera instalación ni para la primera vez que se abre un repositorio. Las decisiones se tomaron con bocetos en el navegador: `lumi-presence-v2.html`, `first-install.html` y `first-repo.html`.
+
+### 12.1 Lumi flotante
+
+- **Posición:** `<LumiFloating>` reemplaza a `LumiCompanion` en la barra superior.
+  - Por defecto va abajo a la derecha, con `position: fixed` y un margen de 20 px.
+  - Usa `<Lumi size="md">` (64 px) con el ánimo, los tentáculos y la animación de siempre.
+- **Globos y panel:**
+  - El globo sale de Lumi hacia el centro de la ventana: a la izquierda si Lumi está en una esquina derecha, a la derecha si está en una izquierda.
+  - Se mantienen la pausa al pasar el ratón, el clic que lleva al destino y el clic que lo descarta.
+  - El panel (§6.3) se abre hacia arriba, o hacia abajo si Lumi está arriba.
+- **Arrastrar:**
+  - Lumi se puede arrastrar con el puntero. Al soltarla se ajusta a la esquina más cercana (4 posibles).
+  - Un movimiento de menos de 4 px cuenta como clic, no como arrastre.
+  - Con el teclado, el menú contextual o el panel ofrecen «Mover a otra esquina».
+- **Minimizar:** Lumi se puede minimizar a una burbuja de 28 px con su cara.
+  - Un clic la vuelve a abrir.
+  - Mientras está minimizada, los globos siguen saliendo.
+- **Persistencia:** la esquina y el estado minimizado se guardan en `localStorage`, en la clave `nexo.lumi.dock` con el formato `{ corner: 'br'|'bl'|'tr'|'tl', min: boolean }`. Un valor desconocido se trata como `{ corner: 'br', min: false }`.
+- **Convivencia con otras piezas de la esquina:**
+  - Los toasts (`Toasts.tsx`, `fixed bottom-6 right-6`) se apilan por encima de Lumi cuando Lumi ocupa esa esquina. La distancia al borde inferior es el alto de Lumi más un margen, y se da en estilo en línea.
+  - Con el `TaskDrawer` abierto (480 px a la derecha), si Lumi está a la derecha se desplaza a la izquierda del drawer, también en estilo en línea.
+  - `PermissionPrompt` y los modales (`z-50`) quedan por encima de Lumi, que va en `z-40`. El globo mantiene el `zIndex: 55` de la corrección final.
+- **Pantallas donde se oculta:**
+  - En la ciudad (`section === 'map'` con la ciudad visible), porque allí ya vive el Lumi 3D (§7). Su globo sí se muestra, anclado a la esquina.
+  - Durante la bienvenida (§12.2), que tiene su propia Lumi grande.
+- **Interruptor:** con «Mostrar a Lumi» apagado no se renderiza (§8).
+- **Coste:** sustituye al compañero de la barra superior, así que el index no crece de forma apreciable.
+
+### 12.2 Bienvenida de primera instalación
+
+- **Cuándo se abre:** reemplaza la apertura automática de la guía del Doctor (`App.tsx`, efecto de primer uso con `nexo:onboarding-seen`).
+  - Solo se abre en las mismas condiciones que hoy: modo `live`, conexión `ws`, sin `nexo:onboarding-seen` y sin tareas.
+  - Quien ya vio la guía no la ve.
+- **Formato:** `<Welcome>` es un componente cargado en diferido (lazy) que ocupa toda la ventana, por encima de todo, con `z-50`. Tiene cuatro pasos, con puntos de progreso y la opción «Saltar» siempre visible:
+  1. **Hola.** `<Lumi size="lg">` con el texto: «¡Hola! Soy Lumi. Coordino a tus IAs: reparto el trabajo y te aviso de lo importante». Botón «Empezar».
+  2. **Tus IAs.**
+     - Muestra los CLIs de `snapshot.cliTools` y la IA local, si está configurada, como chips verde o gris.
+     - Lumi enciende un tentáculo por cada proveedor disponible, con `agents` = proveedores listos.
+     - Si no hay ninguno, el texto lo dice y enlaza a Ajustes → Proveedores, reutilizando el mismo chequeo que el paso 1 del Doctor.
+  3. **Tu primer proyecto.**
+     - Si ya hay un repositorio abierto, el paso lo confirma («Ya tengo hub-ia») y sigue.
+     - Si no, ofrece «Elegir carpeta…» con el mismo diálogo y comando (`workspace.addRepo`) que la barra superior.
+  4. **Dos extras.** El monitor de cuota de Claude y el atajo de captura rápida, con los mismos chequeos y acciones que los pasos 2 y 3 del Doctor. Botón «Listo».
+- **Al terminar o saltar:**
+  - Se guarda `nexo:onboarding-seen`.
+  - Lumi hace la animación de «vuelo» hacia su esquina: transform en ~0.6 s, sin animación con movimiento reducido.
+- **La guía clásica:** el Doctor sigue disponible desde la paleta de comandos.
+- **Comprobaciones:** se reutilizan las del Doctor, sin lógica duplicada. Si hace falta, se extrae a un hook compartido.
+
+### 12.3 Primera vez que se abre un repositorio
+
+- **Qué cuenta como primera vez:**
+  - Un repositorio es nuevo si su ruta no está en `nexo.lumi.seenRepos` (`localStorage`, lista de rutas, máximo 50).
+  - En el primer arranque con esta fase se siembra la lista con los repositorios ya abiertos, para que solo se exploren los que se abran después.
+  - El repositorio elegido en la bienvenida sí se explora.
+- **Exploración:**
+  - Cuando el repositorio nuevo pasa a ser el activo y llega su snapshot con edificios, la ciudad los muestra apareciendo uno a uno, del más pequeño al más grande, en unos 3,5 s. Es una animación de escala vertical en el propio componente de edificio, con invalidaciones solo mientras dura.
+  - A la vez, Lumi encadena tres o cuatro globos construidos con datos del snapshot:
+    - el número de módulos (`buildings.length`);
+    - el módulo más grande;
+    - el lenguaje principal (`repoLanguages[0]`);
+    - si se detectaron tests (`detectedTestCommand`).
+  - Los globos usan la cola de §6.2, con `kind` nuevo `'explore'`. Este tipo no depende de las preferencias de notificaciones.
+  - Al terminar, Lumi pasa a `success` (flash) y se marca el repositorio como visto.
+  - Si el usuario sale del mapa durante la exploración, la animación se corta y el repositorio queda visto.
+- **Sugerencias para empezar:**
+  - Tras la exploración, una tarjeta junto a la Lumi flotante, o en el mapa si está oculta, ofrece hasta tres acciones que ya existen:
+    - «Primera tarea»: abre el compositor de nueva tarea.
+    - «Flujo a medida»: `flow.generateFromRepo`. Solo se muestra si el repositorio tiene CLAUDE.md o el comando está disponible; si no hay forma fiable de saberlo, se muestra siempre.
+    - «Importar un ticket»: abre la importación existente.
+  - La tarjeta se cierra con ✕ y desaparece sola cuando el repositorio tiene su primera tarea.
+- **Movimiento reducido o `lowGpu`:** los edificios aparecen sin animación, pero los globos y la tarjeta se muestran igual.
+- **Con «Mostrar a Lumi» apagado:** no hay exploración ni globos. Solo se muestra la tarjeta de sugerencias, sin Lumi.
+
+### 12.4 Restricciones y pruebas (ampliación)
+
+- **Presupuestos:** `<Welcome>` y la tarjeta de sugerencias van en chunks lazy. `<LumiFloating>` sustituye al compañero, así que el index más el chunk Lumi siguen en torno a 163,7 kB, con un margen de +0,5 kB.
+- **Tests unitarios:**
+  - el ajuste a la esquina más cercana;
+  - la lectura y escritura de `nexo.lumi.dock`;
+  - el seeding y el límite de `seenRepos`;
+  - los textos de exploración generados a partir de un snapshot: con y sin lenguajes, con y sin tests;
+  - la condición de apertura de la bienvenida.
+- **Tests de render:** `<Welcome>` en cada paso y `<LumiFloating>` minimizada y normal, con la mascota apagada.
+- **Prueba manual:**
+  - arrastrar Lumi a las 4 esquinas;
+  - minimizarla;
+  - abrir el drawer y los toasts;
+  - borrar `nexo:onboarding-seen` y ver la bienvenida;
+  - abrir un repositorio nuevo y ver la exploración y las sugerencias.
 
 ## 11. Notas de implementación
 

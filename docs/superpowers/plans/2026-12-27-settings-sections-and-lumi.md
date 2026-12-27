@@ -995,7 +995,234 @@ lumiOpenTarget: (b) => {
 
 ---
 
-### Tarea 8 (controlador y usuario): gate final, prueba real y documentación
+### Tarea 9: Lumi flotante en una esquina (spec §12.1)
+
+**Archivos:**
+- Crear:
+  - `apps/desktop/src/components/lumi/lumiDock.ts`
+  - `apps/desktop/src/components/lumi/lumiDock.test.ts`
+  - `apps/desktop/src/components/lumi/LumiFloating.tsx`
+  - `apps/desktop/src/components/lumi/LumiFloating.test.tsx`
+- Modificar:
+  - `components/TopBar.tsx`: quitar `<LumiCompanion />`.
+  - `App.tsx`: montar `<LumiFloating />` junto a `<Toasts />`.
+  - `components/Toasts.tsx`: añadir el desplazamiento cuando Lumi ocupa esa esquina.
+  - `components/lumi/LumiPanel.tsx`: añadir la acción «Mover a otra esquina» y la dirección de apertura.
+  - `i18n/es.ts` y `i18n/en.ts`: claves `lumi.dock.*`.
+- Borrar: `LumiCompanion.tsx` y su test. Antes, mover su lógica de globo, pausa y descarte a `LumiFloating`. Los tests se reaprovechan.
+
+**Interfaces que produce:**
+
+- Tipos:
+
+```ts
+type LumiCorner = 'br' | 'bl' | 'tr' | 'tl';
+interface LumiDock { corner: LumiCorner; min: boolean }
+```
+
+- Funciones:
+  - `readLumiDock(storage?)`. Devuelve `LumiDock`; ante un valor desconocido o un error devuelve `{ corner: 'br', min: false }`.
+  - `writeLumiDock(d, storage?)`.
+  - `nearestCorner(x, y, w, h)`. Devuelve `LumiCorner` según el cuadrante en el que cae el punto.
+  - `isDrag(dx, dy)`. Devuelve true si `Math.hypot(dx, dy) >= 4`.
+- Store:
+  - Campo `lumiDock: LumiDock`, que se inicializa con `readLumiDock()`.
+  - Acción `setLumiDock(d)`, que escribe y hace `set`.
+
+- [ ] **Paso 1: test de `lumiDock.ts`.** Probar los cuatro cuadrantes de `nearestCorner` con `w=1000`, `h=800`:
+  - `(900, 700)` da `'br'`.
+  - `(100, 700)` da `'bl'`.
+  - `(900, 100)` da `'tr'`.
+  - `(100, 100)` da `'tl'`.
+  - Un punto justo en el centro da `'br'`, porque se usa `>=`.
+
+  Probar `isDrag(3, 0) === false` e `isDrag(3, 3) === true`. Probar la lectura de un valor inválido o de un almacenamiento que lanza error, y el ciclo de ida y vuelta (escribir y volver a leer). Usar el mismo patrón que `sections.test.ts`, con el acceso a `localStorage` dentro del `try`.
+- [ ] **Paso 2: comprobar que falla, implementar y comprobar que pasa.**
+- [ ] **Paso 3: `<LumiFloating>`.**
+  - **Contenedor:**
+    - `position: fixed`, en `z-40` (clase existente) o con `zIndex` en estilo.
+    - La esquina va con `style` según `corner`, con 20 px de margen.
+    - Si `taskDrawerOpen` (comprobar el nombre real en el store) y la esquina es derecha, añadir `right: 20 + 480 + 12`.
+  - **Contenido:**
+    - `<Lumi size={min ? 'sm' : 'md'}>`, con `useLumiState()`.
+    - El globo con `zIndex: 55`, `role="status"` y `aria-live="polite"`.
+    - El globo va a la izquierda de Lumi si la esquina es derecha y a la derecha si es izquierda; encima si la esquina es inferior y debajo si es superior.
+    - Se conservan la pausa por hover/panel, el clic que va al destino y el descarte de `LumiCompanion`.
+  - **Arrastre con pointer events:**
+    - `pointerdown` guarda el origen y hace `setPointerCapture`.
+    - `pointermove`, si `isDrag`, mueve el elemento con `transform` en estilo, sin pasar por el estado de React en cada movimiento: usa una ref y `style.transform`.
+    - `pointerup`: si fue arrastre, `setLumiDock({ ...dock, corner: nearestCorner(...) })` y se resetea el transform; si no, cuenta como clic y abre o cierra el panel.
+  - **Botón de minimizar:** un pequeño botón en hover, con `aria-label` `lumi.dock.minimize`, que hace `setLumiDock({ ...dock, min: !min })`.
+  - **Cuándo no se renderiza:** devuelve `null` si `!useMascotEnabled()`, si la ciudad está visible (comprobar cómo sabe la app que el mapa muestra la ciudad: `section === 'map'` y el modo ciudad del store) o si la bienvenida está abierta (`welcomeOpen`, que crea la Tarea 10; de momento usar `false` hasta que exista). Si la ciudad está visible y hay un globo actual, se renderiza solo el globo, anclado a la esquina.
+  - **Accesibilidad:** el botón de Lumi lleva `aria-haspopup="dialog"` y `aria-expanded`. El panel recibe `placement` ('up' o 'down') y `anchor`.
+- [ ] **Paso 4: `LumiPanel`.**
+  - Añadir la prop `placement`. Las clases del popover se mantienen; la posición `top` o `bottom` va en `style`.
+  - Añadir el botón «Mover a otra esquina» (`lumi.dock.move`), que rota `br → bl → tl → tr → br`.
+- [ ] **Paso 5: Toasts.** Si la mascota está activa, no minimizada y en `'br'`, el contenedor de toasts recibe `style={{ bottom: 20 + 64 + 16 }}`. Si Lumi está minimizada, `bottom: 20 + 28 + 12`. Las clases no cambian.
+- [ ] **Paso 6: tests de render de `LumiFloating`.** Con el patrón de `getInitialState()`:
+  - Con la mascota apagada, renderiza vacío.
+  - En `corner: 'tl'`, el estilo contiene `top:20px` y `left:20px`.
+  - Con `min`, renderiza el SVG pequeño (`width="28"`).
+  - Con un globo, el globo tiene `z-index:55`.
+  - Pasar a este archivo los tests útiles de `LumiCompanion.test.tsx`.
+- [ ] **Paso 7: textos.**
+  - es:
+    - `lumi.dock.minimize`: «Minimizar a Lumi»
+    - `lumi.dock.restore`: «Mostrar a Lumi»
+    - `lumi.dock.move`: «Mover a otra esquina»
+  - en: «Minimize Lumi», «Show Lumi», «Move to another corner».
+- [ ] **Paso 8: gate y commit.**
+  - El index más el chunk `Lumi-*.js` debe quedar en ≤ 164,2 kB.
+  - Mensaje del commit: `feat(desktop): Lumi floats in a corner, draggable and collapsible`, con el trailer.
+
+---
+
+### Tarea 10: bienvenida de primera instalación (spec §12.2)
+
+**Archivos:**
+- Crear:
+  - `apps/desktop/src/components/welcome/Welcome.tsx` (cargado en diferido)
+  - `apps/desktop/src/components/welcome/welcome.ts` (funciones puras)
+  - `apps/desktop/src/components/welcome/welcome.test.ts`
+  - `apps/desktop/src/components/welcome/Welcome.test.tsx`
+  - Si hace falta, `apps/desktop/src/state/setupChecks.ts`: los chequeos extraídos del Doctor.
+- Modificar:
+  - `App.tsx`: el efecto de primer uso abre `welcomeOpen` en vez de `openDoctor('onboarding')`, con `lazy(() => import('./components/welcome/Welcome'))`.
+  - `state/store.ts`: añadir `welcomeOpen: boolean` y `setWelcomeOpen(b)`.
+  - `components/DoctorModal.tsx`: si se extraen los chequeos, que los consuma desde el hook. Su comportamiento no cambia.
+  - `components/lumi/LumiFloating.tsx`: ocultarlo mientras `welcomeOpen`.
+  - i18n: claves `welcome.*`.
+
+**Interfaces que produce:**
+- `shouldOpenWelcome({ mode, connected, seen, taskCount })`. Devuelve true solo si `mode === 'live'`, `connected === 'ws'`, `!seen` y `taskCount === 0`.
+- `readyProviders(cliTools, localConfigured)`. Devuelve `Provider[]`: los CLIs instalados y con sesión, más `'local'` si la IA local está configurada. Revisar la forma real de `CliToolStatus` en `packages/shared/src/types.ts`.
+
+- [ ] **Paso 1: tests de `welcome.ts`.**
+  - `shouldOpenWelcome`: cubrir las 5 combinaciones, la que devuelve true y una por cada condición que la hace false.
+  - `readyProviders`: un CLI sin sesión no cuenta; IA local configurada sí suma `'local'`.
+- [ ] **Paso 2: comprobar que falla, implementar y comprobar que pasa.**
+- [ ] **Paso 3: extraer los chequeos.** Leer `DoctorModal.tsx`, en especial los pasos de `OnboardingStep`: `aiReady`, `statusLineCheck`, el atajo y la primera tarea. Extraer lo que necesita la bienvenida a un hook `useSetupChecks()`, sin cambiar lo que hace el Doctor. Si la extracción es grande, la bienvenida usa las mismas lecturas del store y comandos que el Doctor, sin duplicar lógica compleja; anótalo en el informe.
+- [ ] **Paso 4: `<Welcome>`.**
+  - **Contenedor:** ocupa toda la ventana (`fixed inset-0`, con `z-50`, clase existente), con fondo sólido (`bg-panel-solid` o el que use el Doctor) y sin backdrop-blur.
+  - **Cuatro pasos,** con estado local `step`:
+    1. `<Lumi size="lg" mood="idle">`, título `welcome.hello.title` y texto `welcome.hello.body`. Botón «Empezar».
+    2. Chips por cada CLI conocido, más la IA local, con un punto verde o gris. `<Lumi size="lg" mood="working" agents={readyProviders(...)}>`. Si no hay ninguno, `welcome.ais.none` y un botón que hace `openSettings('providers')`.
+    3. Si `repos.length > 0`, `welcome.repo.have` con el nombre del repositorio. Si no, el botón «Elegir carpeta…» reutiliza el diálogo y el comando de `TopBar.tsx:578`. Extraer una pequeña función compartida `pickAndAddRepo()` si el código de la barra superior está en línea.
+    4. Los dos extras con su estado y sus acciones, tomados del hook o del Doctor. Botón «Listo».
+  - **En todos los pasos:** los puntos de progreso (`aria-current` en el actual), «Saltar» (`welcome.skip`) y «Atrás» desde el paso 2.
+  - **Al terminar o saltar:**
+    - `localStorage.setItem('nexo:onboarding-seen', '1')`, dentro de `try`.
+    - Animación de vuelo: la Lumi grande se traslada con `transform` hacia la esquina guardada en `lumiDock`, en 600 ms. Con movimiento reducido, sin animación.
+    - Después, `setWelcomeOpen(false)`.
+  - **Accesibilidad:** `role="dialog"`, `aria-modal="true"`, `aria-labelledby` apuntando al título del paso, foco en el botón principal de cada paso y Escape equivale a «Saltar».
+- [ ] **Paso 5: textos, en es y en.**
+
+  | Clave | es |
+  |---|---|
+  | `welcome.hello.title` | «¡Hola! Soy Lumi» |
+  | `welcome.hello.body` | «Coordino a tus IAs: reparto el trabajo y te aviso de lo importante.» |
+  | `welcome.start` | «Empezar» |
+  | `welcome.ais.title` | «Tus IAs» |
+  | `welcome.ais.body` | «Encontré estas en tu equipo. Cada una enciende un tentáculo.» |
+  | `welcome.ais.none` | «Aún no encuentro ninguna. Conecta al menos una para empezar.» |
+  | `welcome.repo.title` | «Tu primer proyecto» |
+  | `welcome.repo.body` | «Elige la carpeta de un repositorio git y construyo tu ciudad.» |
+  | `welcome.repo.pick` | «Elegir carpeta…» |
+  | `welcome.repo.have` | «Ya tengo {name}. Seguimos.» |
+  | `welcome.extras.title` | «Dos extras» |
+  | `welcome.done` | «Listo» |
+  | `welcome.skip` | «Saltar» |
+  | `welcome.back` | «Atrás» |
+  | `welcome.next` | «Siguiente» |
+
+  Las traducciones en inglés deben ser naturales. Reutilizar los textos de los pasos 2 y 3 del Doctor para los extras.
+- [ ] **Paso 6: tests de render.** Con `renderToString` y el patrón de `getInitialState()`, el paso 1 muestra el título, `role="dialog"` y un SVG. Para probar los demás pasos, exportar un `WelcomeStep({ step })` puro y renderizar cada uno. El paso 2 sin CLIs muestra `welcome.ais.none`.
+- [ ] **Paso 7: gate y commit.**
+  - El chunk de la bienvenida debe ser aparte y el index no debe crecer más de unos 0,3 kB.
+  - Mensaje: `feat(desktop): first-install welcome guided by Lumi`, con el trailer.
+
+---
+
+### Tarea 11: primera vez en un repositorio, con exploración y sugerencias (spec §12.3)
+
+**Archivos:**
+- Crear:
+  - `apps/desktop/src/state/lumiExplore.ts`
+  - `apps/desktop/src/state/lumiExplore.test.ts`
+  - `apps/desktop/src/components/lumi/StarterCard.tsx` (cargado en diferido)
+  - `apps/desktop/src/components/lumi/StarterCard.test.tsx`
+- Modificar:
+  - `state/store.ts`: añadir el disparo de la exploración, `exploring?: { repo: string; startedAt: number }`, `starterFor?: string` y la acción `dismissStarter()`.
+  - `state/lumiBubbles.ts`: `NotificationKind` debe aceptar `'explore'`, o se crea un tipo propio. Comprobar dónde se aplica `prefs[kind]` y hacer que `'explore'` no dependa de las preferencias.
+  - `city/BuildingMesh.tsx` o el componente de edificio que corresponda: la animación de aparición.
+  - `city/City.tsx`: pasar `exploring` a los edificios.
+  - `App.tsx`: montar la `StarterCard` en diferido.
+  - i18n: claves `lumi.explore.*` y `starter.*`.
+
+**Interfaces que produce:**
+- `SEEN_REPOS_KEY = 'nexo.lumi.seenRepos'` y `SEEN_REPOS_MAX = 50`.
+- `readSeenRepos(storage?)`: devuelve `string[] | null`. `null` significa que la clave no existe, que es el caso del seeding.
+- `markRepoSeen(path, storage?)`: deja la ruta al final, sin duplicados y recortando a 50.
+- `seedSeenRepos(paths, storage?)`: solo escribe si la clave no existe.
+- `exploreBubbles(s: { projectName, buildings, repoLanguages?, detectedTestCommand? }): UiText[]`. Devuelve de 2 a 4 textos:
+  - `lumi.explore.modules {n, name}`
+  - `lumi.explore.biggest {module}`: solo si hay más de un edificio. El mayor se decide por el campo real de tamaño del edificio; comprobar `Building` en types.ts.
+  - `lumi.explore.language {lang}`: solo si hay `repoLanguages`.
+  - `lumi.explore.tests` o `lumi.explore.noTests`.
+- `buildingRevealDelay(index, count, totalMs = 3500)`: devuelve los ms de retraso de cada edificio, ordenados por tamaño ascendente.
+
+- [ ] **Paso 1: tests de `lumiExplore.ts`.**
+  - `seenRepos`: lectura con la clave ausente (`null`), seeding que solo ocurre una vez, `mark` que deduplica y recorta a 50, y almacenamiento que lanza error.
+  - `exploreBubbles`: un snapshot completo da 4 textos; sin lenguajes ni tests da 2 o 3; con un solo edificio no se genera `biggest`.
+  - `buildingRevealDelay`: el primero es 0, el último es menor que `totalMs`, y la serie es monótona.
+- [ ] **Paso 2: comprobar que falla, implementar y comprobar que pasa.**
+- [ ] **Paso 3: disparo en el store.**
+  - En el `snapshot` o en el cambio de repositorio activo, con `repoPath`, en modo `live` y con la mascota activada:
+    - Si `readSeenRepos()` devuelve `null`, sembrar con todas las rutas de `snapshot.repos` y no explorar. Excepción: si `welcomeOpen` es true o la bienvenida acaba de añadir este repositorio, sí explorar. Para eso, la bienvenida marca `pendingExplore = path` antes de llamar a `workspace.addRepo`.
+    - Si la ruta no está en la lista y hay edificios: `set({ exploring: { repo, startedAt: Date.now() } })` y encolar `exploreBubbles(...)` como globos con `kind: 'explore'` y `mood: 'working'`. El último lleva `mood: 'success'`.
+    - Llamar a `markRepoSeen(repo)` y `set({ starterFor: repo })` si el repositorio no tiene tareas.
+  - `exploring` se limpia a los 3,5 s más un margen (un `setTimeout` único) o al cambiar de sección. `starterFor` se limpia con `dismissStarter()` o cuando llega la primera tarea de ese repositorio (`task.created`).
+  - Con la mascota apagada: no hay `exploring` ni globos, pero sí `starterFor`.
+- [ ] **Paso 4: aparición de los edificios en la ciudad.**
+  - Si `exploring` está activo y no hay `lowGpu` ni movimiento reducido, cada edificio anima su `scale.y` de 0.01 a 1 con su `buildingRevealDelay`.
+  - Durante la animación se llama a `invalidate()` cada frame y se para al terminar, con el mismo patrón que `Lumi3D`.
+  - Sin `exploring`, el edificio se muestra a escala 1 sin trabajo extra.
+- [ ] **Paso 5: `<StarterCard>`.** Se carga en diferido, se monta en App y se ve solo si `starterFor === repo activo`.
+  - **Posición:** fija, junto a la esquina de Lumi según `lumiDock`, o abajo a la derecha si la mascota está apagada. Clases del popover existentes.
+  - **Acciones:**
+    - «Primera tarea»: la acción existente que abre el compositor; buscarla en `TasksScreen.tsx` y en la paleta.
+    - «Flujo a medida»: `send({ c: 'flow.generateFromRepo' })`, con navegación a la pantalla que muestra el flujo si existe.
+    - «Importar un ticket»: la acción existente de importar.
+  - Cada acción cierra la tarjeta. Tiene un botón ✕ con `aria-label`.
+- [ ] **Paso 6: textos, en es y en.**
+
+  | Clave | es |
+  |---|---|
+  | `lumi.explore.modules` | «Estoy recorriendo {name}… encontré {n, plural, one {1 módulo} other {# módulos}}.» |
+  | `lumi.explore.biggest` | «El más grande es {module}: es el edificio más alto.» |
+  | `lumi.explore.language` | «Está escrito sobre todo en {lang}.» |
+  | `lumi.explore.tests` | «Y tiene tests. ¡Bien!» |
+  | `lumi.explore.noTests` | «No encontré tests; te los puedo ayudar a crear.» |
+  | `starter.title` | «¡Tu ciudad está lista! ¿Por dónde empezamos?» |
+  | `starter.task` | «Primera tarea» |
+  | `starter.taskHint` | «Escribe qué quieres y yo elijo el modelo.» |
+  | `starter.flow` | «Flujo a medida» |
+  | `starter.flowHint` | «Lo genero a partir de tu repositorio.» |
+  | `starter.ticket` | «Importar un ticket» |
+  | `starter.ticketHint` | «Pega un enlace de Jira o GitHub Issues.» |
+  | `starter.close` | «Cerrar sugerencias» |
+
+  En inglés, con un plural ICU como en los textos que ya existen.
+- [ ] **Paso 7: tests.**
+  - Store: un snapshot de un repositorio nuevo encola los globos `'explore'` y fija `starterFor`. La segunda vez no lo hace. En el primer arranque se hace el seeding y no se explora. Con la mascota apagada no hay globos y sí hay `starterFor`. `task.created` limpia `starterFor`.
+  - Render de `StarterCard`: las tres acciones y el botón ✕.
+- [ ] **Paso 8: gate y commit.**
+  - El index más el chunk de Lumi deben quedar en ≤ 164,2 kB, y la tarjeta en su propio chunk.
+  - Mensaje: `feat(desktop): Lumi explores a new repo and suggests where to start`, con el trailer.
+
+---
+
+### Tarea 12 (controlador y usuario): gate final, prueba real y documentación
 
 - [ ] **Paso 1: gate completo.**
   - `pnpm turbo run typecheck test --force` → todo en verde;
