@@ -12,8 +12,9 @@ import { Roads } from './Roads';
 import { THEMES, color } from '@hub/ui';
 import { useHub } from '../state/store';
 import { BuildingMesh } from './BuildingMesh';
+import { buildingRevealDelay, buildingSize } from '../state/lumiExplore';
 import { useT } from '../i18n';
-import { hash } from './constants';
+import { hash, prefersReducedMotion } from './constants';
 import { useMascotEnabled } from '../components/lumi/useMascot';
 import type { CameraViewport, CityLayer } from './Minimap';
 
@@ -325,6 +326,13 @@ export function City({
     buildings.some((x) => x.activeAgents.length > 0 || !!x.currentStage) ||
     celebrations.length > 0 ||
     (!lowGpu && (equipped.has('drone') || equipped.has('watchtower') || rank === 'ciudad' || rank === 'metropolis'));
+  // First visit: buildings rise smallest first. Off with low GPU or reduced motion (they just appear).
+  const exploringAt = useHub((s) => s.exploring?.startedAt);
+  const revealDelays = useMemo(() => {
+    if (exploringAt === undefined || lowGpu || prefersReducedMotion()) return undefined;
+    const order = [...buildings].sort((a, b) => buildingSize(a) - buildingSize(b));
+    return new Map(order.map((x, i) => [x.module, buildingRevealDelay(i, order.length)]));
+  }, [exploringAt, lowGpu, buildings]);
   const frameloop = lowGpu || !hasActiveMotion ? 'demand' : 'always';
   const mascot = useMascotEnabled();
   const invalidateKey = `${scopeKey}|${quarterTurns}|${selected ?? ''}|${themeId}|${layer}|${impactActive ? impactModules?.size ?? 0 : -1}|${night}|${lowGpu}|${buildings.length}|${roads.length}|${resetSeq ?? 0}`;
@@ -423,6 +431,7 @@ export function City({
             impactActive={impactActive}
             impactCount={impactCounts?.get(x.module) ?? 0}
             celebration={celebrations.findLast((c) => c.module === x.module)}
+            revealDelay={revealDelays?.get(x.module)}
           />
         ))}
         </group>

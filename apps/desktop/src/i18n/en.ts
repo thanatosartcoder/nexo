@@ -333,6 +333,13 @@ export const en: EnMessages = {
       ciFailed: 'CI failed on PR #{n}',
       ciFailedMany: 'CI failed on {count} PRs',
     },
+    explore: {
+      modules: 'Walking through {name}… I found {n, plural, one {1 module} other {# modules}}.',
+      biggest: 'The biggest is {module}: the tallest building.',
+      language: 'It is mostly written in {lang}.',
+      tests: 'And it has tests. Nice!',
+      noTests: 'I found no tests; I can help you create them.',
+    },
     tooltip: {
       summary: '{n, plural, one {# agent working} other {# agents working}} · {quota}',
       summaryNoQuota: '{n, plural, one {# agent working} other {# agents working}}',
@@ -350,6 +357,16 @@ export const en: EnMessages = {
       history: 'Latest',
       none: 'Nothing yet',
     },
+  },
+  starter: {
+    title: 'Your city is ready! Where do we start?',
+    task: 'First task',
+    taskHint: 'Say what you want and I pick the model.',
+    flow: 'Custom flow',
+    flowHint: 'I generate it from your repository.',
+    ticket: 'Import a ticket',
+    ticketHint: 'Paste a Jira or GitHub Issues link.',
+    close: 'Close suggestions',
   },
   topbar: {
     simulated: 'Simulated',

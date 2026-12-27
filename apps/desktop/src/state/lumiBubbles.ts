@@ -10,7 +10,8 @@ export interface LumiBubble {
   mood: LumiMood;
   text: UiText;
   target?: LumiTarget;
-  kind: NotificationKind;
+  /** 'explore' is Lumi's own first-visit narration: it does not depend on notification preferences. */
+  kind: NotificationKind | 'explore';
   at: number;
 }
 export interface BubbleQueue {

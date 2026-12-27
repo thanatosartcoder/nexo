@@ -333,6 +333,13 @@ export const es = {
       ciFailed: 'El CI del PR #{n} falló',
       ciFailedMany: 'El CI falló en {count} PRs',
     },
+    explore: {
+      modules: 'Estoy recorriendo {name}… encontré {n, plural, one {1 módulo} other {# módulos}}.',
+      biggest: 'El más grande es {module}: es el edificio más alto.',
+      language: 'Está escrito sobre todo en {lang}.',
+      tests: 'Y tiene tests. ¡Bien!',
+      noTests: 'No encontré tests; te los puedo ayudar a crear.',
+    },
     tooltip: {
       summary: '{n, plural, one {# agente trabajando} other {# agentes trabajando}} · {quota}',
       summaryNoQuota: '{n, plural, one {# agente trabajando} other {# agentes trabajando}}',
@@ -350,6 +357,16 @@ export const es = {
       history: 'Lo último',
       none: 'Nada por ahora',
     },
+  },
+  starter: {
+    title: '¡Tu ciudad está lista! ¿Por dónde empezamos?',
+    task: 'Primera tarea',
+    taskHint: 'Escribe qué quieres y yo elijo el modelo.',
+    flow: 'Flujo a medida',
+    flowHint: 'Lo genero a partir de tu repositorio.',
+    ticket: 'Importar un ticket',
+    ticketHint: 'Pega un enlace de Jira o GitHub Issues.',
+    close: 'Cerrar sugerencias',
   },
   topbar: {
     simulated: 'Simulado',

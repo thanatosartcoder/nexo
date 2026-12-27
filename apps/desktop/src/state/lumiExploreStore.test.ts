@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useHub } from './store';
+import { SEEN_REPOS_KEY } from './lumiExplore';
+
+const mem = () => {
+  const m = new Map<string, string>();
+  return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+};
+const building = (module: string, baseHeight: number) => ({ module, baseHeight, footprint: { w: 1, d: 1 }, position: { x: 0, y: 0 }, activeAgents: [] });
+const snap = (repoPath: string, extra: Record<string, unknown> = {}) =>
+  ({
+    t: 'snapshot',
+    snapshot: {
+      mode: 'live',
+      models: [],
+      runs: [],
+      projectName: 'demo',
+      repoPath,
+      repos: [{ path: repoPath }, { path: '/other' }],
+      tasks: [],
+      buildings: [building('a', 1), building('b', 2)],
+      repoLanguages: [{ name: 'Go', color: '', loc: 1, pct: 100 }],
+      detectedTestCommand: 'go test',
+      settings: {},
+      quotas: [],
+      player: { xp: 0, streakDays: 0 },
+      ...extra,
+    },
+  }) as never;
+
+describe('Lumi first-visit exploration', () => {
+  let store: ReturnType<typeof mem>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    store = mem();
+    vi.stubGlobal('localStorage', store);
+    useHub.setState({ lumiBubbles: { queue: [] }, exploring: undefined, starterFor: undefined, pendingExplore: undefined, welcomeOpen: false, repoPath: undefined, tasks: [] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const seed = (paths: string[]) => store.setItem(SEEN_REPOS_KEY, JSON.stringify(paths));
+
+  it('explores a new repo once: explore bubbles, exploring and starterFor', () => {
+    seed(['/old']);
+    useHub.getState().apply(snap('/new'));
+    const q = useHub.getState().lumiBubbles.queue;
+    expect(q.map((b) => b.kind)).toEqual(['explore', 'explore', 'explore', 'explore']);
+    expect(q.at(-1)?.mood).toBe('success');
+    expect(q[0]?.mood).toBe('working');
+    expect(useHub.getState().exploring?.repo).toBe('/new');
+    expect(useHub.getState().starterFor).toBe('/new');
+    useHub.setState({ lumiBubbles: { queue: [] }, exploring: undefined, starterFor: undefined });
+    useHub.getState().apply(snap('/new'));
+    expect(useHub.getState().lumiBubbles.queue).toHaveLength(0);
+    expect(useHub.getState().starterFor).toBeUndefined();
+  });
+  it('clears exploring after the reveal', () => {
+    seed([]);
+    useHub.getState().apply(snap('/new'));
+    expect(useHub.getState().exploring).toBeDefined();
+    vi.advanceTimersByTime(4500);
+    expect(useHub.getState().exploring).toBeUndefined();
+  });
+  it('seeds every known repo on the first run and does not explore', () => {
+    useHub.getState().apply(snap('/first'));
+    expect(JSON.parse(store.getItem(SEEN_REPOS_KEY)!)).toEqual(['/first', '/other']);
+    expect(useHub.getState().lumiBubbles.queue).toHaveLength(0);
+    expect(useHub.getState().exploring).toBeUndefined();
+  });
+  it('explores on the first run when the welcome added that repo', () => {
+    useHub.setState({ pendingExplore: '/first' });
+    useHub.getState().apply(snap('/first'));
+    expect(useHub.getState().exploring?.repo).toBe('/first');
+    expect(useHub.getState().pendingExplore).toBeUndefined();
+    expect(JSON.parse(store.getItem(SEEN_REPOS_KEY)!)).toEqual(['/other', '/first']);
+  });
+  it('with the mascot off: no bubbles, no exploring, but the starter card', () => {
+    seed([]);
+    useHub.getState().apply(snap('/new', { settings: { mascot: false } }));
+    expect(useHub.getState().lumiBubbles.queue).toHaveLength(0);
+    expect(useHub.getState().exploring).toBeUndefined();
+    expect(useHub.getState().starterFor).toBe('/new');
+  });
+  it('no starter when the repo already has tasks; task.created clears it', () => {
+    seed([]);
+    useHub.getState().apply(snap('/new', { tasks: [{ id: 'x' }] }));
+    expect(useHub.getState().starterFor).toBeUndefined();
+    seed([]);
+    useHub.getState().apply(snap('/new2'));
+    expect(useHub.getState().starterFor).toBe('/new2');
+    useHub.getState().apply({ t: 'task.created', task: { id: 'n' } } as never);
+    expect(useHub.getState().starterFor).toBeUndefined();
+  });
+  it('dismissStarter clears it', () => {
+    useHub.setState({ starterFor: '/r' });
+    useHub.getState().dismissStarter();
+    expect(useHub.getState().starterFor).toBeUndefined();
+  });
+  it('does nothing without buildings', () => {
+    seed([]);
+    useHub.getState().apply(snap('/new', { buildings: [] }));
+    expect(useHub.getState().exploring).toBeUndefined();
+    expect(useHub.getState().starterFor).toBeUndefined();
+  });
+});

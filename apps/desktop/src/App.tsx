@@ -25,6 +25,7 @@ import { shouldSendLocale } from './i18n/localeSync';
 const TaskDrawer = lazy(() => import('./components/TaskDrawer').then((m) => ({ default: m.TaskDrawer })));
 const DiffView = lazy(() => import('./components/DiffView').then((m) => ({ default: m.DiffView })));
 const ArenaView = lazy(() => import('./components/ArenaView').then((m) => ({ default: m.ArenaView })));
+const StarterCard = lazy(() => import('./components/lumi/StarterCard'));
 const Welcome = lazy(() => import('./components/welcome/Welcome').then((m) => ({ default: m.Welcome })));
 const DoctorModal = lazy(() => import('./components/DoctorModal').then((m) => ({ default: m.DoctorModal })));
 const TasksScreen = lazy(() => import('./screens/TasksScreen').then((m) => ({ default: m.TasksScreen })));
@@ -208,6 +209,7 @@ export function App() {
   const arenaOpen = useHub((s) => Boolean(s.arenaTaskId));
   const doctorOpen = useHub((s) => s.doctorOpen);
   const welcomeOpen = useHub((s) => s.welcomeOpen);
+  const starterOn = useHub((s) => Boolean(s.starterFor)) && !welcomeOpen;
   const tr = useT();
   return (
     <div className="flex h-full">
@@ -277,6 +279,11 @@ export function App() {
       <SwitchNotice />
       <Toasts />
       <LumiFloating />
+      {starterOn && (
+        <Suspense fallback={null}>
+          <StarterCard />
+        </Suspense>
+      )}
       {mascot && <LumiStyles />}
     </div>
   );

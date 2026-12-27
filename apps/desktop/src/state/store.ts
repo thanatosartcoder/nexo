@@ -8,6 +8,7 @@ import { notifySystem } from './notifications';
 import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
 import { dismiss, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
 import { LUMI_EVENT_TYPES, bubbleFor } from './lumiEvents';
+import { REVEAL_MS, exploreBubbles, markRepoSeen, readSeenRepos, seedSeenRepos } from './lumiExplore';
 import { emitShellEvent } from './shellBus';
 import { describeMsg, intlLocale, t } from '../i18n';
 import { flowIssueList } from './flowIssues';
@@ -301,8 +302,13 @@ interface HubState {
   /** First-install welcome (Task 10) is on screen; Lumi stays hidden meanwhile. */
   welcomeOpen: boolean;
   setWelcomeOpen: (b: boolean) => void;
-  /** Path of the repo the welcome just asked to add; Task 11's first exploration reads it. Nothing reads it yet. */
+  /** Path of the repo the welcome just asked to add: its first snapshot is explored even on the very first run. */
   pendingExplore?: string;
+  /** Set while the city reveals a repo seen for the first time; the buildings rise one by one. */
+  exploring?: { repo: string; startedAt: number };
+  /** Repo whose starter card (first task / flow / ticket) is on offer. */
+  starterFor?: string;
+  dismissStarter: () => void;
 }
 
 export interface Celebration {
@@ -330,6 +336,7 @@ const OPEN_FLOW = new Set(['running', 'paused']);
 
 let toastSeq = 0;
 let lumiSeq = 0;
+let exploreTimer: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Buffers high-frequency `run.output` chunks and flushes them once per frame so
@@ -498,7 +505,8 @@ export const useHub = create<HubState>((set, get) => ({
   toasts: [],
   send: () => {},
 
-  setSection: (section) => set({ section }),
+  setSection: (section) => set(get().exploring ? { section, exploring: undefined } : { section }),
+  dismissStarter: () => set({ starterFor: undefined }),
   openSettings: (section) => {
     const next = section ?? get().settingsSection;
     writeSettingsSection(next);
@@ -725,10 +733,33 @@ export const useHub = create<HubState>((set, get) => ({
               }
             : {}),
         });
+        if (s.mode === 'live' && s.repoPath) {
+          const repo = s.repoPath;
+          const pending = get().pendingExplore;
+          // First run: every repo already on disk counts as seen, except the one the welcome just added.
+          seedSeenRepos((s.repos ?? []).map((r) => r.path).filter((p) => p !== pending));
+          if (pending === repo) set({ pendingExplore: undefined });
+          if (!readSeenRepos()?.includes(repo) && s.buildings.length > 0) {
+            markRepoSeen(repo);
+            // The snapshot carries the setting: the pre-switch `mascotOn` still reflects the previous state.
+            if (s.settings?.mascot !== false) {
+              clearTimeout(exploreTimer);
+              set({ exploring: { repo, startedAt: Date.now() } });
+              exploreTimer = setTimeout(() => set({ exploring: undefined }), REVEAL_MS + 800);
+              const texts = exploreBubbles({ projectName: s.projectName, buildings: s.buildings, repoLanguages: s.repoLanguages, detectedTestCommand: s.detectedTestCommand });
+              let q = get().lumiBubbles;
+              texts.forEach((text, i) => {
+                q = enqueue(q, { id: ++lumiSeq, at: Date.now(), kind: 'explore', mood: i === texts.length - 1 ? 'success' : 'working', text });
+              });
+              set({ lumiBubbles: q });
+            }
+            if (s.tasks.length === 0) set({ starterFor: repo });
+          }
+        }
         break;
       }
       case 'task.created':
-        set({ tasks: [...get().tasks, e.task] });
+        set({ tasks: [...get().tasks, e.task], ...(get().starterFor ? { starterFor: undefined } : {}) });
         break;
       case 'run.started':
       case 'run.updated': {
