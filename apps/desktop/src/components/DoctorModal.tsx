@@ -26,6 +26,7 @@ const CATEGORY_LABELS: Record<DoctorCheck['category'], MessageKey> = {
   quota: 'doctor.categories.quota',
   storage: 'doctor.categories.storage',
   git: 'doctor.categories.git',
+  ai: 'doctor.categories.ai',
 };
 
 /** Titles of the fixed checks; CLI checks carry their own proper name. */
@@ -35,6 +36,10 @@ const TITLE_KEYS: Record<string, MessageKey> = {
   folderPermissions: 'doctor.folderPermissions.title',
   sqlite: 'doctor.sqlite.title',
   repoWorktrees: 'doctor.repoWorktrees.title',
+  'local.server': 'doctor.local.server.title',
+  'local.opencode': 'doctor.local.opencode.title',
+  'local.context': 'doctor.local.context.title',
+  'routing.staleModels': 'doctor.routing.staleModels.title',
 };
 
 const FIX_KEYS: Record<DoctorFixAction, MessageKey> = {
@@ -43,7 +48,7 @@ const FIX_KEYS: Record<DoctorFixAction, MessageKey> = {
   'refresh-cli': 'doctor.fix.refreshCli',
 };
 
-const CATEGORY_ORDER: DoctorCheck['category'][] = ['cli', 'quota', 'storage', 'git'];
+const CATEGORY_ORDER: DoctorCheck['category'][] = ['cli', 'ai', 'quota', 'storage', 'git'];
 
 function formatShortcutBadge(raw: string | undefined, off: string): string {
   const s = raw === undefined ? 'CommandOrControl+Alt+N' : raw;

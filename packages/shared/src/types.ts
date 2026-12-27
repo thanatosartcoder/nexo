@@ -582,11 +582,21 @@ export type DoctorFixAction = 'install-statusline' | 'clean-orphans' | 'refresh-
  * Stable codes of the Doctor checks (Fase 18 §4.2). CLI checks use `cli.<toolId>` (e.g. `cli.claude-code`);
  * the desktop titles them with `name` (a proper name), the rest with `doctor.<code>.title`.
  */
-export type DoctorCheckCode = 'git' | 'claudeQuotaMonitor' | 'folderPermissions' | 'sqlite' | 'repoWorktrees' | `cli.${string}`;
+export type DoctorCheckCode =
+  | 'git'
+  | 'claudeQuotaMonitor'
+  | 'folderPermissions'
+  | 'sqlite'
+  | 'repoWorktrees'
+  | 'local.server'
+  | 'local.opencode'
+  | 'local.context'
+  | 'routing.staleModels'
+  | `cli.${string}`;
 
 export interface DoctorCheck {
   id: string;
-  category: 'cli' | 'quota' | 'storage' | 'git';
+  category: 'cli' | 'quota' | 'storage' | 'git' | 'ai';
   /** Stable check code (Fase 18): the desktop picks the title by it. */
   code: DoctorCheckCode;
   /** Proper name for checks titled by data (CLI tools: "Claude Code", "GitHub CLI"). */

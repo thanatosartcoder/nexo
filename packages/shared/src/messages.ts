@@ -190,6 +190,15 @@ export const MSG_EN = {
   'doctor.repo.orphans':
     '{count, plural, one {# orphan worktree} other {# orphan worktrees}} in .hub/worktrees taking up space.',
   'doctor.repo.ok': '{count, plural, one {# active worktree} other {# active worktrees}} · no orphans.',
+  // Local AI and priority table checks (Fase 19).
+  'doctor.local.serverOk': 'Local server at {url} answers with {models, plural, one {# model} other {# models}}.',
+  'doctor.local.serverDown': 'The local server at {url} is not responding. Start Ollama or LM Studio, or check the URL in Settings.',
+  'doctor.local.needsOpencode': 'Install OpenCode to run agent tasks on local models. Internal work runs without it.',
+  'doctor.local.opencodeOk': 'OpenCode is installed.',
+  'doctor.local.contextOk': 'The local model is loaded with a context of {context} tokens.',
+  'doctor.routing.stale':
+    '{count, plural, one {# priority step points} other {# priority steps point}} to models that no longer exist: {models}.',
+  'doctor.routing.ok': 'Every priority step points to an available model.',
   // CLI tool notes (CliToolStatus.noteMsg).
   'cli.notInstalled': 'Not installed in PATH',
   'cli.modelsAvailable': '{count, plural, one {# model available} other {# models available}}',

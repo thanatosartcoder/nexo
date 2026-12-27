@@ -917,12 +917,19 @@ export const es = {
       quota: 'Cuotas y telemetría local',
       storage: 'Almacenamiento y SQLite',
       git: 'Git y worktrees',
+      ai: 'IA local y tabla de prioridad',
     },
     git: { title: 'Git' },
     claudeQuotaMonitor: { title: 'Monitor de cuota de Claude' },
     folderPermissions: { title: 'Permisos de carpetas' },
     sqlite: { title: 'SQLite' },
     repoWorktrees: { title: 'Worktrees del repositorio' },
+    local: {
+      server: { title: 'Servidor de IA local' },
+      opencode: { title: 'OpenCode para modelos locales' },
+      context: { title: 'Contexto del modelo local' },
+    },
+    routing: { staleModels: { title: 'Tabla de prioridad' } },
     fix: {
       installStatusline: 'Instalar statusLine',
       cleanOrphans: 'Limpiar {count, plural, one {# huérfano} other {# huérfanos}}',
@@ -2037,6 +2044,17 @@ export const es = {
       sqlite: {
         ok: 'Bases de datos OK: {files}.',
         failed: 'Falló la comprobación de integridad: {detail}',
+      },
+      local: {
+        serverOk: 'El servidor local en {url} responde con {models, plural, one {# modelo} other {# modelos}}.',
+        serverDown: 'El servidor local en {url} no responde. Arranca Ollama o LM Studio, o revisa la URL en Ajustes.',
+        needsOpencode: 'Instala OpenCode para hacer tareas de agente con modelos locales. El trabajo interno funciona sin él.',
+        opencodeOk: 'OpenCode está instalado.',
+        contextOk: 'El modelo local está cargado con un contexto de {context} tokens.',
+      },
+      routing: {
+        stale: '{count, plural, one {# escalón de la tabla apunta} other {# escalones de la tabla apuntan}} a modelos que ya no existen: {models}.',
+        ok: 'Todos los escalones de la tabla apuntan a modelos disponibles.',
       },
       repo: {
         notGit: 'Esta carpeta no es un repositorio Git; los worktrees aislados y diffs están desactivados.',

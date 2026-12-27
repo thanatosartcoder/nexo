@@ -12,6 +12,7 @@ import type {
   CommandApprovalRequest,
   HubCommand,
   HubEvent,
+  LocalSettings,
   ModelRef,
   Msg,
   PermissionRequest,
@@ -43,7 +44,7 @@ import {
 import { budgetLevel, type FlowStep } from '@hub/workflows';
 import { HubError, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
-import { SLOW_FIRST_TOKEN_MS, fitModel, recommend } from '@hub/router';
+import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey } from '@hub/router';
 import { readMachine } from './machine';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
@@ -61,7 +62,7 @@ import { findSimilarWork, reusePrompt } from './similar';
 import { importDocuments, listDocCandidates, listMemoryEntries, searchMemoryEntries } from './memory-explorer';
 import { weeklyReport } from './report';
 import { probeCliTools } from './cli-status';
-import { installClaudeStatusLine, runDoctor } from './doctor';
+import { installClaudeStatusLine, runDoctor, type DoctorOptions } from './doctor';
 import { gatherRepoFlowContext } from './repo-flow-assistant';
 import { ShellManager } from './shell';
 import { importTicket } from './ticket-import';
@@ -2161,6 +2162,10 @@ export class Orchestrator {
       await this.refreshCliTools();
     }
     const worktrees = await this.worktrees();
+    const settings = this.routing.settings();
+    const staleSteps: { row: string; model: string }[] = [];
+    for (const m of settings.table.defaultChain) if (!this.catalog.has(m)) staleSteps.push({ row: 'default', model: m });
+    for (const r of settings.table.rows) for (const m of r.chain) if (!this.catalog.has(m)) staleSteps.push({ row: rowKey(r.levels), model: m });
     const report = await runDoctor({
       repoPath: this.cfg.repoPath,
       db: this.cfg.db,
@@ -2168,8 +2173,22 @@ export class Orchestrator {
       globalDb: this.cfg.globalDb,
       cliTools: this.cachedCliTools,
       worktrees,
+      local: await this.localDoctorState(settings.local),
+      opencodeInstalled: this.cachedCliTools.some((t) => t.id === 'opencode' && t.installed),
+      staleSteps,
     });
     this.emit({ t: 'doctor.report', report });
+  }
+
+  /** One quick look at the local server for Doctor: health, model count and the smallest loaded context. */
+  private async localDoctorState(local: LocalSettings | undefined): Promise<NonNullable<DoctorOptions['local']>> {
+    const url = local?.baseUrl ?? '';
+    if (!url) return { configured: false, ok: false, models: 0, url };
+    const client = new LocalClient({ baseUrl: url, apiKey: local?.apiKey });
+    const ids = await client.listModels().then((l) => l.map((m) => m.id), () => undefined);
+    if (!ids) return { configured: true, ok: false, models: 0, url };
+    const contexts = ((await client.ollamaDetails().catch(() => undefined)) ?? []).flatMap((d) => (d.loadedContext !== undefined ? [d.loadedContext] : []));
+    return { configured: true, ok: true, models: ids.length, url, ...(contexts.length ? { loadedContext: Math.min(...contexts) } : {}) };
   }
 
   private async applyDoctorFix(action: 'install-statusline' | 'clean-orphans' | 'refresh-cli'): Promise<void> {
