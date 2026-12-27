@@ -309,6 +309,17 @@ export const en: EnMessages = {
       ciFailed: 'CI failed on PR #{n}',
       ciFailedMany: 'CI failed on {count} PRs',
     },
+    tooltip: {
+      summary: '{n} agents working · {quota}',
+      idle: 'Nothing running',
+    },
+    panel: {
+      title: 'Lumi',
+      running: 'Running',
+      quotas: 'Quotas',
+      history: 'Latest',
+      none: 'Nothing yet',
+    },
   },
   topbar: {
     simulated: 'Simulated',

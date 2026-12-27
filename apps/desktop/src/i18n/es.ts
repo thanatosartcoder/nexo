@@ -309,6 +309,17 @@ export const es = {
       ciFailed: 'El CI del PR #{n} falló',
       ciFailedMany: 'El CI falló en {count} PRs',
     },
+    tooltip: {
+      summary: '{n} agentes trabajando · {quota}',
+      idle: 'Sin tareas en marcha',
+    },
+    panel: {
+      title: 'Lumi',
+      running: 'En marcha',
+      quotas: 'Cuotas',
+      history: 'Lo último',
+      none: 'Nada por ahora',
+    },
   },
   topbar: {
     simulated: 'Simulado',

@@ -1,0 +1,103 @@
+import { useEffect, useMemo, useRef } from 'react';
+import type { Provider } from '@hub/shared';
+import { providerColor } from '@hub/ui';
+import { Lumi } from './Lumi';
+import { useLumiState } from './LumiCompanion';
+import { useHub } from '../../state/store';
+import { intlLocale, useT } from '../../i18n';
+import { uiText } from '../../state/uiText';
+
+/** Status popover: running tasks, top quota per provider and the latest Lumi bubbles. */
+export function LumiPanel({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  const { mood, agents, label } = useLumiState();
+  const tasks = useHub((s) => s.tasks);
+  const quotas = useHub((s) => s.quotas);
+  const history = useHub((s) => s.lumiHistory);
+  const openTask = useHub((s) => s.openTask);
+  const send = useHub((s) => s.send);
+  const lumiOpenTarget = useHub((s) => s.lumiOpenTarget);
+  const running = useMemo(() => tasks.filter((x) => x.status === 'running'), [tasks]);
+  const bars = useMemo(() => {
+    const top = new Map<Provider, number>();
+    for (const q of quotas) if (q.model === '*' && !q.stale) top.set(q.provider, Math.max(top.get(q.provider) ?? 0, q.usedPct));
+    return [...top.entries()];
+  }, [quotas]);
+
+  useEffect(() => {
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label={t('lumi.panel.title')}
+      className="absolute left-0 top-[calc(100%+8px)] z-40 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
+    >
+      <div className="flex items-center gap-2 px-2 py-1">
+        <Lumi size="md" mood={mood} agents={agents} label={label} />
+        <p className="text-sm text-text">{label}</p>
+      </div>
+      <p className="label-mono px-2 pt-2">{t('lumi.panel.running')}</p>
+      {running.length === 0 && <p className="px-2 py-1 text-[13px] text-text-muted">{t('lumi.panel.none')}</p>}
+      {running.map((x) => (
+        <button
+          key={x.id}
+          type="button"
+          onClick={() => {
+            openTask(x.id);
+            onClose();
+          }}
+          className="flex h-11 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm text-text-2 hover:bg-glass-hover"
+        >
+          <span className="shrink-0 rounded-full" style={{ width: 8, height: 8, background: providerColor[x.model.provider] }} />
+          <span className="min-w-0 flex-1 truncate">{x.title}</span>
+          <span className="text-[12px] text-text-muted">{x.model.label}</span>
+        </button>
+      ))}
+      {bars.length > 0 && <p className="label-mono px-2 pt-2">{t('lumi.panel.quotas')}</p>}
+      {bars.map(([p, pct]) => (
+        <div key={p} className="px-3 py-1">
+          <div className="h-1.5 overflow-hidden rounded-full bg-surface-raised" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.max(0, pct))}%`, background: providerColor[p] }} />
+          </div>
+        </div>
+      ))}
+      <p className="label-mono px-2 pt-2">{t('lumi.panel.history')}</p>
+      {history.length === 0 && <p className="px-2 py-1 text-[13px] text-text-muted">{t('lumi.panel.none')}</p>}
+      {history.map((b) => {
+        const taskId = typeof b.text === 'object' && !Array.isArray(b.text) && 'key' in b.text && b.text.key === 'lumi.bubble.switched' && b.target?.type === 'task' ? b.target.taskId : undefined;
+        return (
+          <div key={b.id} className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => lumiOpenTarget(b)}
+              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-[10px] px-3 text-left text-[13px] text-text-2 hover:bg-glass-hover"
+            >
+              <span className="shrink-0 font-mono text-[12px] text-text-muted">{new Date(b.at).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })}</span>
+              <span className="min-w-0 flex-1">{uiText(b.text)}</span>
+            </button>
+            {taskId && (
+              <button type="button" onClick={() => send({ c: 'switch.undo', taskId })} className="h-9 rounded-full px-3 text-[12.5px] text-cta hover:bg-glass-hover">
+                {t('common.undo')}
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

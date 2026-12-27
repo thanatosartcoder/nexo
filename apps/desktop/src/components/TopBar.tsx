@@ -10,6 +10,7 @@ import { isTicketInput, isTicketUrl } from '../state/ticketInput';
 import { ProviderIcon, cx } from './primitives';
 import { LanguageBar } from './LanguageBar';
 import { QuotasPanel } from './QuotasPanel';
+import { LumiCompanion } from './lumi/LumiCompanion';
 import { chooseProject, inTauri, pickFolder } from '../state/core';
 import { describeMsg, useT } from '../i18n';
 
@@ -965,6 +966,7 @@ export function TopBar() {
   const connected = useHub((s) => s.connected);
   return (
     <header className="flex h-[72px] shrink-0 items-center gap-3 pr-5 pt-2" data-tauri-drag-region>
+      <LumiCompanion />
       <RepoSwitcher />
       <div className="mx-2 h-5 w-px bg-line-strong" aria-hidden />
       <div className="flex items-center gap-2">
