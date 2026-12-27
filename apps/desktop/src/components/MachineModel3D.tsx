@@ -1,10 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, OrbitControls, RoundedBox } from '@react-three/drei';
-import { CanvasTexture, SRGBColorSpace, type Texture } from 'three';
+import { BufferGeometry, CanvasTexture, ExtrudeGeometry, SRGBColorSpace, Shape, ShapeGeometry, Vector2, type Texture } from 'three';
 import type { MachineInfo } from '@hub/shared';
 import { color } from '@hub/ui';
 import { machineFinish, machineShape, type MachineShape } from '../state/machineVisual';
+import { planarUv, roundedRectPoints, slabParams, type CornerRadii } from '../state/roundedShape';
 import { SCREEN_H, SCREEN_W, screenContent, screenLayout, type ScreenContent, type ScreenMenu } from '../state/machineScreen';
 
 /**
@@ -240,11 +241,11 @@ function drawKeyboard(ctx: CanvasRenderingContext2D, keys: string) {
     for (let c = 0; c < cols; c++) {
       // The bottom row has a wide space bar in the middle.
       if (r === rows - 1 && c > 4 && c < 9) continue;
-      roundRect(ctx, gap + c * (kw + gap), gap + r * (kh + gap), kw, kh, 3);
+      roundRect(ctx, gap + c * (kw + gap), gap + r * (kh + gap), kw, kh, 6);
       ctx.fill();
     }
   }
-  roundRect(ctx, gap + 5 * (kw + gap), gap + (rows - 1) * (kh + gap), kw * 4 + gap * 3, kh, 3);
+  roundRect(ctx, gap + 5 * (kw + gap), gap + (rows - 1) * (kh + gap), kw * 4 + gap * 3, kh, 6);
   ctx.fill();
 }
 
@@ -260,31 +261,114 @@ function Metal({ finish, trim = false }: { finish: Finish; trim?: boolean }) {
   );
 }
 
-function Shell({ size, finish, position, radius = 0.03, trim }: { size: [number, number, number]; finish: Finish; position: [number, number, number]; radius?: number; trim?: boolean }) {
+const SEGMENTS = 12;
+const toShape = (w: number, h: number, radius: number | CornerRadii) => new Shape(roundedRectPoints(w, h, radius, SEGMENTS).map(([x, y]) => new Vector2(x, y)));
+const radiusKey = (r: number | CornerRadii) => (typeof r === 'number' ? String(r) : `${r.tl},${r.tr},${r.br},${r.bl}`);
+
+/** A geometry built once per key and disposed when the key changes or the mesh unmounts. */
+function useGeometry<T extends BufferGeometry>(key: string, build: () => T): T {
+  const buildRef = useRef(build);
+  buildRef.current = build;
+  const geo = useMemo(() => buildRef.current(), [key]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return geo;
+}
+
+/**
+ * A thin slab with rounded corners in plan and a soft bevelled rim (MacBook-style), as an extruded
+ * rounded rect. `plan` lays it flat (w along x, h along z, t up); otherwise it stands (w along x, h up,
+ * t towards the viewer). Centred on `position`. RoundedBox cannot do this: its radius is capped by `t`.
+ */
+function Slab({
+  w,
+  h,
+  t,
+  radius,
+  bevel,
+  finish,
+  position,
+  plan = false,
+  trim,
+}: {
+  w: number;
+  h: number;
+  t: number;
+  radius: number;
+  bevel: number;
+  finish: Finish;
+  position: [number, number, number];
+  plan?: boolean;
+  trim?: boolean;
+}) {
+  const p = slabParams({ w, d: h, t, radius, bevel });
+  const geo = useGeometry(`${w}|${h}|${t}|${radius}|${bevel}`, () =>
+    new ExtrudeGeometry(toShape(p.shapeW, p.shapeD, p.shapeRadius), {
+      depth: p.depth,
+      bevelEnabled: true,
+      bevelThickness: p.bevelThickness,
+      bevelSize: p.bevelSize,
+      bevelSegments: 5,
+      curveSegments: SEGMENTS,
+    }),
+  );
   return (
-    <RoundedBox args={size} radius={radius} smoothness={4} position={position}>
-      <Metal finish={finish} trim={trim} />
-    </RoundedBox>
+    <group position={position} rotation={plan ? [-Math.PI / 2, 0, 0] : [0, 0, 0]}>
+      <mesh geometry={geo} position={[0, 0, -p.depth / 2]}>
+        <Metal finish={finish} trim={trim} />
+      </mesh>
+    </group>
+  );
+}
+
+/** A flat rounded rect with 0–1 UVs (for textures), facing +z; `flat` lays it face-up. */
+function RoundedPlane({
+  w,
+  h,
+  radius,
+  position,
+  flat = false,
+  children,
+}: {
+  w: number;
+  h: number;
+  radius: number | CornerRadii;
+  position: [number, number, number];
+  flat?: boolean;
+  children: ReactNode;
+}) {
+  const geo = useGeometry(`${w}|${h}|${radiusKey(radius)}`, () => {
+    const g = new ShapeGeometry(toShape(w, h, radius), SEGMENTS);
+    const pos = g.getAttribute('position');
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < pos.count; i++) {
+      const [u, v] = planarUv(pos.getX(i), pos.getY(i), w, h);
+      uv.setXY(i, u, v);
+    }
+    uv.needsUpdate = true;
+    return g;
+  });
+  return (
+    <mesh geometry={geo} position={position} rotation={flat ? [-Math.PI / 2, 0, 0] : [0, 0, 0]}>
+      {children}
+    </mesh>
   );
 }
 
 /** Glossy screen: the fake desktop as emission under a clearcoat, so the studio lights reflect on it. */
-function Screen({ w, texture, z }: { w: number; texture: Texture; z: number }) {
+function Screen({ w, texture, z, radius }: { w: number; texture: Texture; z: number; radius: number | CornerRadii }) {
   return (
-    <mesh position={[0, 0, z]}>
-      <planeGeometry args={[w, w / SCREEN_ASPECT]} />
+    <RoundedPlane w={w} h={w / SCREEN_ASPECT} radius={radius} position={[0, 0, z]}>
       <meshPhysicalMaterial color="#000000" emissive="#ffffff" emissiveMap={texture} roughness={0.08} metalness={0} clearcoat={1} clearcoatRoughness={0.04} toneMapped={false} />
-    </mesh>
+    </RoundedPlane>
   );
 }
 
-/** Thin black bezel behind the screen. */
-function Bezel({ w, h, z }: { w: number; h: number; z: number }) {
+/** Thin black bezel behind the screen; it follows the rounding of the panel around it. */
+function Bezel({ w, h, z, radius }: { w: number; h: number; z: number; radius: number }) {
   return (
-    <mesh position={[0, 0, z]}>
-      <planeGeometry args={[w, h]} />
+    <RoundedPlane w={w} h={h} radius={radius} position={[0, 0, z]}>
       <meshPhysicalMaterial color="#060607" roughness={0.1} clearcoat={1} />
-    </mesh>
+    </RoundedPlane>
   );
 }
 
@@ -296,45 +380,62 @@ function Monitor({ finish, texture, chin = false }: { finish: Finish; texture: T
   const depth = chin ? 0.08 : 0.05;
   const front = depth / 2;
   const screenW = panelW - 0.1;
+  const radius = 0.07;
   return (
     <group>
-      <Shell size={[0.72, 0.04, 0.46]} finish={finish} position={[0, 0.02, 0]} radius={0.018} />
+      <Slab w={0.72} h={0.46} t={0.04} radius={0.1} bevel={0.012} finish={finish} position={[0, 0.02, 0]} plan />
       <Shell size={[0.18, 0.64, 0.05]} finish={finish} position={[0, 0.34, -0.08]} radius={0.02} />
-      <Shell size={[panelW, panelH, depth]} finish={finish} position={[0, panelY, 0]} radius={0.025} />
+      <Slab w={panelW} h={panelH} t={depth} radius={radius} bevel={0.012} finish={finish} position={[0, panelY, 0]} />
       <group position={[0, panelY + (chin ? 0.08 : 0), 0]}>
-        <Bezel w={panelW - 0.04} h={screenW / SCREEN_ASPECT + 0.06} z={front + 0.001} />
-        <Screen w={screenW} texture={texture} z={front + 0.002} />
+        <Bezel w={panelW - 0.04} h={screenW / SCREEN_ASPECT + 0.06} radius={radius - 0.02} z={front + 0.001} />
+        <Screen w={screenW} texture={texture} z={front + 0.002} radius={0.03} />
       </group>
     </group>
   );
 }
 
+function Shell({ size, finish, position, radius = 0.03 }: { size: [number, number, number]; finish: Finish; position: [number, number, number]; radius?: number }) {
+  return (
+    <RoundedBox args={size} radius={radius} smoothness={4} position={position}>
+      <Metal finish={finish} />
+    </RoundedBox>
+  );
+}
+
+/** MacBook Air proportions: corner radius ≈ 7 % of the width, soft bevelled rims, rounded display corners. */
 function Laptop({ finish, screen, keyboard }: { finish: Finish; screen: Texture; keyboard: Texture }) {
-  const lidW = 2.2;
+  const W = 2.2;
+  const D = 1.5;
+  const T = 0.07;
+  const R = 0.15;
   const lidH = 1.44;
+  const lidT = 0.04;
   const screenW = 2.06;
   const screenH = screenW / SCREEN_ASPECT;
   return (
     <group position={[0, 0, 0.2]}>
-      <Shell size={[2.2, 0.07, 1.5]} finish={finish} position={[0, 0.035, 0]} radius={0.03} />
-      {/* Keyboard well and trackpad. */}
-      <mesh position={[0, 0.0705, -0.22]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.86, 0.72]} />
+      <Slab w={W} h={D} t={T} radius={R} bevel={0.016} finish={finish} position={[0, T / 2, 0]} plan />
+      {/* Keyboard well, trackpad and the finger lip at the front edge. */}
+      <RoundedPlane w={1.86} h={0.72} radius={0.035} position={[0, T + 0.0005, -0.22]} flat>
         <meshStandardMaterial map={keyboard} roughness={0.75} metalness={0.1} />
-      </mesh>
-      <Shell size={[0.82, 0.006, 0.48]} finish={finish} position={[0, 0.0705, 0.45]} radius={0.003} trim />
+      </RoundedPlane>
+      <RoundedPlane w={0.82} h={0.48} radius={0.045} position={[0, T + 0.0005, 0.45]} flat>
+        <meshPhysicalMaterial color={finish.trim} metalness={finish.metalness * 0.8} roughness={0.18} clearcoat={0.6} />
+      </RoundedPlane>
+      <RoundedPlane w={0.3} h={0.03} radius={0.015} position={[0, T + 0.0005, D / 2 - 0.03]} flat>
+        <meshStandardMaterial color={finish.keys} roughness={0.6} />
+      </RoundedPlane>
       {/* Lid, hinged at the back edge and opened a little past upright. */}
-      <group position={[0, 0.07, -0.74]} rotation={[-0.24, 0, 0]}>
-        <Shell size={[lidW, lidH, 0.04]} finish={finish} position={[0, lidH / 2, 0]} radius={0.02} />
+      <group position={[0, T, -D / 2 + 0.01]} rotation={[-0.24, 0, 0]}>
+        <Slab w={W} h={lidH} t={lidT} radius={R} bevel={0.012} finish={finish} position={[0, lidH / 2, 0]} />
         <group position={[0, lidH / 2 + 0.01, 0]}>
-          <Bezel w={lidW - 0.04} h={lidH - 0.04} z={0.0205} />
-          <Screen w={screenW} texture={screen} z={0.021} />
+          <Bezel w={W - 0.04} h={lidH - 0.04} radius={R - 0.02} z={lidT / 2 + 0.0005} />
+          <Screen w={screenW} texture={screen} z={lidT / 2 + 0.001} radius={{ tl: 0.06, tr: 0.06, br: 0.012, bl: 0.012 }} />
           {/* Notch and camera dot. */}
-          <mesh position={[0, screenH / 2 - 0.018, 0.0215]}>
-            <planeGeometry args={[0.24, 0.05]} />
+          <RoundedPlane w={0.24} h={0.05} radius={{ tl: 0, tr: 0, br: 0.018, bl: 0.018 }} position={[0, screenH / 2 - 0.025, lidT / 2 + 0.0015]}>
             <meshBasicMaterial color="#060607" />
-          </mesh>
-          <mesh position={[0, screenH / 2 - 0.016, 0.022]}>
+          </RoundedPlane>
+          <mesh position={[0, screenH / 2 - 0.022, lidT / 2 + 0.002]}>
             <circleGeometry args={[0.011, 20]} />
             <meshPhysicalMaterial color="#1D2733" roughness={0.05} clearcoat={1} />
           </mesh>
@@ -353,7 +454,7 @@ const Model = memo(function Model({ shape, finish, screen, keyboard }: { shape: 
     case 'mini':
       return (
         <group>
-          <Shell size={[0.95, 0.2, 0.95]} finish={finish} position={[-1.45, 0.1, 0.35]} radius={0.08} />
+          <Slab w={0.95} h={0.95} t={0.2} radius={0.2} bevel={0.035} finish={finish} position={[-1.45, 0.1, 0.35]} plan />
           <group position={[0.35, 0, 0]} scale={0.85}>
             <Monitor finish={finish} texture={screen} />
           </group>
@@ -362,7 +463,7 @@ const Model = memo(function Model({ shape, finish, screen, keyboard }: { shape: 
     case 'tower':
       return (
         <group>
-          <Shell size={[0.55, 1.45, 1.2]} finish={finish} position={[-1.5, 0.725, 0]} radius={0.03} />
+          <Slab w={0.55} h={1.45} t={1.2} radius={0.06} bevel={0.02} finish={finish} position={[-1.5, 0.725, 0]} />
           <group position={[0.3, 0, 0]} scale={0.85}>
             <Monitor finish={finish} texture={screen} />
           </group>
