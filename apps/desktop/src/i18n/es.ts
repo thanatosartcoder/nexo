@@ -2109,11 +2109,14 @@ export const es = {
         modules: 'abarca {count} módulos',
         long: 'descripción extensa',
       },
-      discard: {
-        excluded: 'proveedor excluido',
+      skip: {
+        unknownModel: 'modelo no disponible',
+        excluded: 'el proveedor se acaba de agotar',
         session: 'sesión al {pct} %',
-        weekly: 'semana agotada',
-        noRoom: 'la cuota no alcanza para la tarea',
+        weekly: 'cuota semanal agotada',
+        noRoom: 'la tarea no cabría antes del reinicio',
+        offline: 'el servidor local no responde',
+        notInstalled: 'CLI sin instalar o sin sesión',
       },
     },
     routing: {

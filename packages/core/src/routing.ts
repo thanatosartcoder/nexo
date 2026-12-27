@@ -1,4 +1,4 @@
-import { msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type UsageEvent } from '@hub/shared';
+import { HubError, msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RouteStep, type UsageEvent } from '@hub/shared';
 import {
   CLASSIFY_SCHEMA,
   DEFAULT_CRITICAL_MODULES,
@@ -9,10 +9,12 @@ import {
   forecast,
   normalizeTable,
   parseClassification,
+  pick,
   project,
-  select,
-  type CandidateState,
+  rowKey,
+  validateTable,
   type Classification,
+  type StepState,
 } from '@hub/router';
 import { DEFAULT_ALLOWED_COMMANDS } from '@hub/adapters';
 import type { CoreRepo } from './repo';
@@ -37,6 +39,8 @@ export interface RoutingDeps {
   adapterFor: (provider: Provider) => ProviderAdapter | undefined;
   repoPath: string;
   now?: () => number;
+  /** Whether the local model server answers (wired in Fase 19 task 5); undefined counts as offline. */
+  localOnline?: () => boolean;
 }
 
 /** Fase 2: classification, quota-aware model choice and quota forecasts (SPEC §7–§8). */
@@ -68,6 +72,14 @@ export class Routing {
 
   updateSettings(patch: Partial<HubSettings>): HubSettings {
     const { testCommand, ...globalPatch } = patch;
+    // Validate before touching anything, so a bad table saves nothing.
+    if (globalPatch.table) {
+      // normalizeTable repairs bad chains silently, so the patch is validated as sent and stored normalized.
+      const sent = globalPatch.table;
+      const bad = sent.version === 2 && Array.isArray(sent.rows) && Array.isArray(sent.defaultChain) ? validateTable(sent) : undefined;
+      if (bad) throw new HubError(bad);
+      globalPatch.table = normalizeTable(sent);
+    }
     if ('testCommand' in patch) {
       this.d.repo.setSetting('test_command', testCommand ?? '');
     }
@@ -75,7 +87,7 @@ export class Routing {
     const { testCommand: _ignored, ...globalCurrent } = current;
     const nextGlobal = { ...globalCurrent, ...globalPatch };
     this.d.repo.setSetting('router', JSON.stringify(nextGlobal));
-    if (patch.table?.defaultChain[0]) this.d.repo.setSetting('default_model', patch.table.defaultChain[0]);
+    if (globalPatch.table?.defaultChain[0]) this.d.repo.setSetting('default_model', globalPatch.table.defaultChain[0]);
     return this.settings();
   }
 
@@ -185,31 +197,43 @@ export class Routing {
     return p ? (tokens * 0.8 * p.inputPerMtok + tokens * 0.2 * p.outputPerMtok) / 1e6 : undefined;
   }
 
-  /** SPEC §7.3: best installed candidate for a level, or undefined if none has quota. */
-  route(level: number, opts: { estimatedTokens?: number; manual?: string; exclude?: Provider[] } = {}): ModelRef | undefined {
+  /** Fase 19: strict priority over the level's chain (or the default chain). `after` keeps only the steps past that id. */
+  route(
+    level: number | undefined,
+    opts: { estimatedTokens?: number; manual?: string; exclude?: Provider[]; after?: string } = {},
+  ): { chosen?: ModelRef; steps: RouteStep[] } {
     const s = this.settings();
-    const catalog = this.d.catalog();
-    // Provisional (Task 3 replaces select with pick): the level chain plus the default chain, as before.
-    const ids = [...new Set([...chainFor(s.table, level), ...s.table.defaultChain])].filter((id) => catalog.has(id));
-    if (opts.manual && catalog.has(opts.manual) && !ids.includes(opts.manual)) ids.push(opts.manual);
-    const candidates: CandidateState[] = ids.map((id) => {
-      const model = catalog.get(id)!;
-      return {
-        model,
-        used5h: this.window(model.provider, '5h')?.usedPct,
-        used7d: this.window(model.provider, '7d')?.usedPct,
-        projection: this.projectionFor(model.provider, opts.estimatedTokens),
-        costUsd: opts.estimatedTokens ? this.price(id, opts.estimatedTokens) : undefined,
-      };
-    });
-    return select({
-      level,
-      candidates,
-      defaultModel: s.table.defaultChain[0]!,
-      manual: opts.manual,
-      exclude: opts.exclude,
-      switchAtPct: s.switchAtPct,
-    }).chosen;
+    let chain = chainFor(s.table, level);
+    if (opts.after) {
+      const i = chain.indexOf(opts.after);
+      chain = i >= 0 ? chain.slice(i + 1) : chain;
+    }
+    const states = new Map<string, StepState>();
+    for (const id of new Set([...chain, ...(opts.manual ? [opts.manual] : [])])) states.set(id, this.stepState(id, opts.estimatedTokens));
+    return pick({ chain, manual: opts.manual, states, exclude: opts.exclude, switchAtPct: s.switchAtPct });
+  }
+
+  private stepState(id: string, estimatedTokens?: number): StepState {
+    const model = this.d.catalog().get(id);
+    if (!model) return {};
+    if (!this.d.adapterFor(model.provider)) return { model, notInstalled: true };
+    if (model.provider === 'local') return { model, offline: !this.d.localOnline?.() };
+    return {
+      model,
+      used5h: this.window(model.provider, '5h')?.usedPct,
+      used7d: this.window(model.provider, '7d')?.usedPct,
+      projection: this.projectionFor(model.provider, estimatedTokens),
+    };
+  }
+
+  /** What each row of the table would pick right now (`key` = 'default' or the row's levels). */
+  routePreview(): { key: string; steps: RouteStep[]; chosen?: string }[] {
+    const s = this.settings();
+    const one = (key: string, chain: string[]) => {
+      const r = pick({ chain, states: new Map(chain.map((id) => [id, this.stepState(id)])), switchAtPct: s.switchAtPct });
+      return { key, steps: r.steps, chosen: r.chosen?.model };
+    };
+    return [one('default', s.table.defaultChain), ...s.table.rows.map((r) => one(rowKey(r.levels), r.chain))];
   }
 
   /** Popover messages for every provider with quota data (SPEC §8.4). */

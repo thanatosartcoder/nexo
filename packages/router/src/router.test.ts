@@ -9,10 +9,9 @@ import {
   hourlyRate,
   parseClassification,
   project,
-  quotaPenalty,
-  select,
+  pick,
   shortReason,
-  type CandidateState,
+  type StepState,
 } from './index';
 
 const H = 3_600_000;
@@ -120,50 +119,47 @@ describe('forecast', () => {
   });
 });
 
-describe('select', () => {
-  const state = (model: string, used5h = 10, used7d = 10, extra: Partial<CandidateState> = {}): CandidateState => ({
-    model: ref(model),
-    used5h,
-    used7d,
-    ...extra,
-  });
+describe('pick', () => {
+  const ref = (model: string, provider: 'claude' | 'gemini' | 'local' = model.startsWith('claude') ? 'claude' : model.startsWith('local/') ? 'local' : 'gemini'): ModelRef => ({ model, provider, label: model });
+  const states = (e: Record<string, StepState>) => new Map(Object.entries(e));
+  const chain = ['gemini-4-hydrogen', 'claude-haiku-5-5', 'local/qwen'];
 
-  it('prefers Neon for normal work and stronger models for hard work', () => {
-    const level3 = select({ level: 3, defaultModel: 'gemini-4-neon', candidates: chainFor(DEFAULT_TABLE, 3).map((m) => state(m)) });
-    expect(level3.chosen?.model).toBe('gemini-4-neon');
-    const level5 = select({ level: 5, defaultModel: 'gemini-4-neon', candidates: chainFor(DEFAULT_TABLE, 5).map((m) => state(m)) });
-    expect(['gemini-4-carbon', 'claude-opus-5-5']).toContain(level5.chosen?.model);
+  it('takes the first available step', () => {
+    const r = pick({ chain, switchAtPct: 95, states: states({ 'gemini-4-hydrogen': { model: ref('gemini-4-hydrogen') }, 'claude-haiku-5-5': { model: ref('claude-haiku-5-5') } }) });
+    expect(r.chosen?.model).toBe('gemini-4-hydrogen');
+    expect(r.steps).toEqual([{ model: 'gemini-4-hydrogen' }]);
   });
-
-  it('moves away from a provider with little quota left', () => {
-    const r = select({
-      level: 3,
-      defaultModel: 'gemini-4-neon',
-      candidates: [state('gemini-4-neon', 96), state('claude-sonnet-5-5', 20)],
+  it('skips with a coded reason and records every skipped step', () => {
+    const r = pick({
+      chain,
+      switchAtPct: 95,
+      states: states({
+        'gemini-4-hydrogen': { model: ref('gemini-4-hydrogen'), used5h: 97 },
+        'claude-haiku-5-5': { model: ref('claude-haiku-5-5'), used7d: 100 },
+        'local/qwen': { model: ref('local/qwen'), offline: false },
+      }),
     });
-    expect(r.chosen?.model).toBe('claude-sonnet-5-5');
-    expect(r.ranked.find((x) => x.model.model === 'gemini-4-neon')?.discarded).toEqual({ code: 'router.discard.session', params: { pct: 96 }, message: 'session at 96%' });
-    // Heavily used (not exhausted) also loses against a fresh provider.
-    const r2 = select({ level: 3, defaultModel: 'gemini-4-neon', candidates: [state('gemini-4-neon', 88), state('claude-sonnet-5-5', 10)] });
-    expect(r2.chosen?.model).toBe('claude-sonnet-5-5');
+    expect(r.chosen?.model).toBe('local/qwen');
+    expect(r.steps.map((s) => s.skipped?.code)).toEqual(['router.skip.session', 'router.skip.weekly', undefined]);
+    expect(r.steps[0]!.skipped?.params).toEqual({ pct: 97 });
   });
-
-  it('drops candidates whose projection does not fit and respects overrides and exclusions', () => {
-    const r = select({
-      level: 3,
-      defaultModel: 'gemini-4-neon',
-      candidates: [state('gemini-4-neon', 10, 10, { projection: { ratePerHour: 0, taskFits: false } }), state('claude-sonnet-5-5')],
-    });
-    expect(r.chosen?.model).toBe('claude-sonnet-5-5');
-    expect(select({ level: 1, defaultModel: 'gemini-4-neon', manual: 'claude-opus-5-5', candidates: [state('claude-opus-5-5', 99)] }).chosen?.model).toBe('claude-opus-5-5');
-    expect(select({ level: 3, defaultModel: 'gemini-4-neon', exclude: ['gemini'], candidates: [state('gemini-4-neon'), state('claude-sonnet-5-5')] }).chosen?.model).toBe('claude-sonnet-5-5');
-    expect(select({ level: 3, defaultModel: 'x', candidates: [state('gemini-4-neon', 99)] }).chosen).toBeUndefined();
+  it.each([
+    ['unknownModel', {}],
+    ['offline', { model: ref('local/qwen'), offline: true }],
+    ['notInstalled', { model: ref('gemini-4-hydrogen'), notInstalled: true }],
+    ['noRoom', { model: ref('gemini-4-hydrogen'), projection: { ratePerHour: 0, taskFits: false } }],
+  ] as const)('skips %s', (reason, st) => {
+    const r = pick({ chain: ['x'], switchAtPct: 95, states: states({ x: st as StepState }) });
+    expect(r.chosen).toBeUndefined();
+    expect(r.steps[0]!.skipped?.code).toBe(`router.skip.${reason}`);
   });
-
-  it('penalizes quota smoothly', () => {
-    expect(quotaPenalty(40, 50)).toBe(0);
-    expect(quotaPenalty(75, 0)).toBeCloseTo(0.15);
-    expect(quotaPenalty(100, 100)).toBeCloseTo(1);
+  it('honours exclude and manual', () => {
+    const st = states({ 'gemini-4-hydrogen': { model: ref('gemini-4-hydrogen') }, 'claude-haiku-5-5': { model: ref('claude-haiku-5-5') } });
+    expect(pick({ chain, switchAtPct: 95, states: st, exclude: ['gemini'] }).chosen?.model).toBe('claude-haiku-5-5');
+    expect(pick({ chain, switchAtPct: 95, states: st, manual: 'claude-haiku-5-5' }).chosen?.model).toBe('claude-haiku-5-5');
+  });
+  it('returns no model when every step is unavailable', () => {
+    expect(pick({ chain, switchAtPct: 95, states: states({}) }).chosen).toBeUndefined();
   });
 });
 

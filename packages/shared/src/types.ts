@@ -508,6 +508,12 @@ export interface IntegrationSettings {
   linear?: { apiKey?: string };
 }
 
+/** One step of a priority chain as the router saw it; `skipped` says why it was passed over. */
+export interface RouteStep {
+  model: string;
+  skipped?: Msg;
+}
+
 /** Router and quota settings, editable in Ajustes. */
 export interface HubSettings {
   table: AssignmentTable;

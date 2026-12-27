@@ -60,11 +60,16 @@ describe('Orchestrator (Fase 2) · router', () => {
     expect(hard.level).toBe(5);
     expect(hard.reasons).toContain('touches critical modules (pagos)');
     expect(hard.reasonMsgs).toContainEqual(expect.objectContaining({ code: 'router.reason.critical', params: { modules: 'pagos' } }));
-    expect(['gemini-4-carbon', 'claude-opus-5-5']).toContain(hard.model.model);
+    expect(hard.model.model).toBe('gemini-4-carbon');
 
+    // Strict order: level 1 takes the first step, and moves to the next one when it is spent.
+    expect(orch.routing.route(1).chosen?.model).toBe('gemini-4-hydrogen');
     // With Gemini's session nearly spent, new work goes to Claude.
     await orch.handle({ c: 'dev.simulateQuota', provider: 'gemini', pct: 97 });
     expect(orch.createTask('Exportar usuarios a CSV').model.model).toBe('claude-sonnet-5-5');
+    const spent = orch.routing.route(1);
+    expect(spent.chosen?.model).toBe('claude-haiku-5-5');
+    expect(spent.steps[0]).toMatchObject({ model: 'gemini-4-hydrogen', skipped: { code: 'router.skip.session', params: { pct: 97 } } });
     // A manual choice always wins.
     expect(orch.createTask('Otra', undefined, 'gemini-4-neon')).toMatchObject({ manual: true, model: { model: 'gemini-4-neon' } });
     orch.close();
@@ -83,7 +88,7 @@ describe('Orchestrator (Fase 2) · router', () => {
     await orch.idle();
     const after = orch.snapshot().tasks.find((x) => x.id === t.id)!;
     expect(after).toMatchObject({ level: 5, reasons: ['reescritura del núcleo'], estimatedTokens: 300_000, tokens: 4_300 });
-    expect(['gemini-4-carbon', 'claude-opus-5-5']).toContain(after.model.model);
+    expect(after.model.model).toBe('gemini-4-carbon');
     expect(events).toContainEqual({ t: 'task.classified', taskId: t.id, level: 5, reasons: ['reescritura del núcleo'] });
     orch.close();
   });
@@ -95,6 +100,17 @@ describe('Orchestrator (Fase 2) · router', () => {
     expect(orch.snapshot().tasks[0]).toMatchObject({ status: 'review', manual: true, model: { model: 'claude-opus-5-5' } });
     await orch.handle({ c: 'task.update', taskId: t.id, model: null });
     expect(orch.snapshot().tasks[0]).toMatchObject({ manual: false, model: { model: 'gemini-4-neon' } });
+    orch.close();
+  });
+
+  it('rejects an invalid table with its code and saves nothing', async () => {
+    const { orch, events } = await setup();
+    const before = orch.routing.settings();
+    const bad = { ...before.table, rows: [{ levels: [3], label: 'x', chain: [] }] };
+    await orch.handle({ c: 'settings.update', patch: { table: bad, switchAtPct: 80 } });
+    expect(events.find((e) => e.t === 'error')).toMatchObject({ msg: { code: 'routing.table.emptyChain' } });
+    expect(events.some((e) => e.t === 'settings.updated')).toBe(false);
+    expect(orch.routing.settings()).toEqual(before);
     orch.close();
   });
 
@@ -183,7 +199,7 @@ describe('Orchestrator (Fase 2) · switch with notice (SPEC §7.4)', () => {
     const warnings = events.filter((e) => e.t === 'error' && e.msg?.code.startsWith('quota.overage'));
     expect(warnings).toHaveLength(1);
     expect(orch.snapshot().runs[0]!.status).toBe('done');
-    expect(orch.routing.route(3)?.provider).toBe('gemini');
+    expect(orch.routing.route(3).chosen?.provider).toBe('gemini');
     orch.close();
   });
 });
