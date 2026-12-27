@@ -1,38 +1,12 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import type { Provider } from '@hub/shared';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Lumi, useMascotEnabled } from './Lumi';
-import type { LumiMood } from './types';
+import { useLumiState } from './useLumiState';
 import { useHub } from '../../state/store';
-import { allChainsExhausted, lumiMood, tentacleAgents } from '../../state/lumi';
 import { useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
 
 // Only opens on click, so it stays out of the main chunk.
 const LumiPanel = lazy(() => import('./LumiPanel').then((m) => ({ default: m.LumiPanel })));
-
-/** Mood, lit tentacles and aria label for Lumi, from stable store selectors. */
-export function useLumiState(): { mood: LumiMood; agents: Provider[]; label: string } {
-  const t = useT();
-  const tasks = useHub((s) => s.tasks);
-  const routePreview = useHub((s) => s.routePreview);
-  const flash = useHub((s) => s.lumiFlash);
-  const [now, setNow] = useState(() => Date.now());
-  // A clock only while a flash is live, so an idle app has no timer.
-  useEffect(() => {
-    if (!flash) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    const stop = setTimeout(() => setNow(Date.now()), Math.max(0, flash.until - Date.now()) + 50);
-    return () => {
-      clearInterval(id);
-      clearTimeout(stop);
-    };
-  }, [flash]);
-  const agents = useMemo(() => tentacleAgents(tasks), [tasks]);
-  const exhausted = useMemo(() => allChainsExhausted(routePreview), [routePreview]);
-  const mood = lumiMood({ running: agents.length, flash, exhausted, now });
-  return { mood, agents, label: t(`lumi.aria.${mood}`, { n: agents.length }) };
-}
 
 export function LumiCompanion() {
   const enabled = useMascotEnabled();
@@ -51,6 +25,7 @@ function Companion() {
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const [overBubble, setOverBubble] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   const wrap = useRef<HTMLDivElement>(null);
   const current = bubbles.current;
   const busy = !!current || bubbles.queue.length > 0;
@@ -114,7 +89,7 @@ function Companion() {
       )}
       {open && (
         <Suspense fallback={null}>
-          <LumiPanel onClose={() => setOpen(false)} />
+          <LumiPanel onClose={close} anchor={wrap} />
         </Suspense>
       )}
     </div>

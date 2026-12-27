@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { Provider } from '@hub/shared';
 import { providerColor } from '@hub/ui';
 import { Lumi } from './Lumi';
-import { useLumiState } from './LumiCompanion';
+import { useLumiState } from './useLumiState';
 import { useHub } from '../../state/store';
 import { intlLocale, useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
 
 /** Status popover: running tasks, top quota per provider and the latest Lumi bubbles. */
-export function LumiPanel({ onClose }: { onClose: () => void }) {
+export function LumiPanel({ onClose, anchor }: { onClose: () => void; anchor?: RefObject<HTMLElement | null> }) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const { mood, agents, label } = useLumiState();
@@ -26,7 +26,7 @@ export function LumiPanel({ onClose }: { onClose: () => void }) {
   }, [quotas]);
 
   useEffect(() => {
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && !anchor?.current?.contains(e.target as Node) && onClose();
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
@@ -38,7 +38,7 @@ export function LumiPanel({ onClose }: { onClose: () => void }) {
       window.removeEventListener('mousedown', close);
       window.removeEventListener('keydown', esc);
     };
-  }, [onClose]);
+  }, [onClose, anchor]);
 
   return (
     <div
@@ -78,13 +78,17 @@ export function LumiPanel({ onClose }: { onClose: () => void }) {
       ))}
       <p className="label-mono px-2 pt-2">{t('lumi.panel.history')}</p>
       {history.length === 0 && <p className="px-2 py-1 text-[13px] text-text-muted">{t('lumi.panel.none')}</p>}
-      {history.map((b) => {
-        const taskId = typeof b.text === 'object' && !Array.isArray(b.text) && 'key' in b.text && b.text.key === 'lumi.bubble.switched' && b.target?.type === 'task' ? b.target.taskId : undefined;
+      {history.map((b, i) => {
+        const newestSwitch = history.findIndex((h) => typeof h.text === 'object' && !Array.isArray(h.text) && 'key' in h.text && h.text.key === 'lumi.bubble.switched');
+        const taskId = i !== newestSwitch ? undefined : typeof b.text === 'object' && !Array.isArray(b.text) && 'key' in b.text && b.text.key === 'lumi.bubble.switched' && b.target?.type === 'task' ? b.target.taskId : undefined;
         return (
           <div key={b.id} className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => lumiOpenTarget(b)}
+              onClick={() => {
+                lumiOpenTarget(b);
+                onClose();
+              }}
               className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-[10px] px-3 text-left text-[13px] text-text-2 hover:bg-glass-hover"
             >
               <span className="shrink-0 font-mono text-[12px] text-text-muted">{new Date(b.at).toLocaleTimeString(intlLocale(), { hour: '2-digit', minute: '2-digit' })}</span>
