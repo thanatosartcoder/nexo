@@ -190,6 +190,58 @@ funciona con el proveedor inyectado: lee, edita y ejecuta un comando permitido.
 **Plan B** si no funciona: la persona configura el proveedor una vez en su OpenCode, y Nexo detecta los modelos `ollama/…`
 o `lmstudio/…` como locales: sin cuota, con estado del servidor por la URL. El resto del diseño no cambia.
 
+### 5.6 Estimaciones según el equipo (añadido el 2026-12-26)
+
+Al usar IA local, Nexo explica qué modelos le sirven a la persona según su equipo. Las cifras son **aproximadas**, y la
+interfaz lo dice.
+
+- **Datos del equipo** (`packages/core/src/machine.ts`). Se leen en local con `node:os` y `fs.statfs`, y nunca salen de
+  la máquina:
+  - la RAM total y libre;
+  - el chip (`os.cpus()[0].model`);
+  - si la memoria es compartida: macOS en arm64 (Apple Silicon) sí; en el resto se supone GPU con VRAM desconocida;
+  - el disco libre donde Ollama guarda los modelos: `OLLAMA_MODELS` o `~/.ollama/models`, o su carpeta superior si aún
+    no existe.
+- **Datos de los modelos.** Si el servidor es Ollama (responde `GET {raíz}/api/tags`, donde la raíz es `baseUrl` sin
+  `/v1`), Nexo lee:
+  - de `/api/tags`: el tamaño (`size`), `details.parameter_size` y `details.context_length`;
+  - de `/api/show`: `capabilities`, que dice si el modelo admite `tools`, y `general.parameter_count`;
+  - de `/api/ps`: el contexto con el que está cargado de verdad (`context_length`).
+
+  Con otros servidores (LM Studio, vLLM) solo hay ids, y la estimación se muestra como «sin datos».
+- **Modelos de la nube de Ollama.** Un modelo con sufijo `-cloud` o `:cloud`, o con un tamaño menor de 1 MB en
+  `/api/tags`, se marca como **«nube de Ollama»**: no se ejecuta en la máquina, sino en servidores externos. Lleva el
+  aviso de privacidad de §5.4 y no se le calcula estimación.
+- **Estimación de memoria** (función pura `estimateFit` en `packages/router` o `core`):
+  - `necesaria ≈ tamaño en disco + memoria del contexto`;
+  - `memoria del contexto ≈ 0,125 GB × (contexto / 1024) × (parámetros en miles de millones / 10)`. Con `qwen3:14b` a
+    32k da unos 15 GB, y Ollama midió 14 GB;
+  - `presupuesto` = el 75 % de la RAM total si la memoria es compartida, o el 60 % si no;
+  - el resultado es **«va bien»** si la necesaria es ≤ el 80 % del presupuesto, **«justo»** si es ≤ el presupuesto, y
+    **«no cabe»** en otro caso.
+- **¿Sirve como agente?** Un modelo sirve como agente si:
+  - admite `tools`;
+  - tiene un contexto de carga de 32 768 o más (si no se conoce, «sin datos»);
+  - no está en «no cabe»;
+  - y, si se midió en «Probar conexión», su primera respuesta tarda menos de 60 s.
+
+  En otro caso se marca **«solo trabajo interno»**.
+- **Modelos recomendados.** Es una lista fija en Nexo (`LOCAL_RECOMMENDATIONS`). Cada modelo de código va con su nombre,
+  el comando `ollama pull`, el tamaño aproximado en disco y los parámetros:
+  - pequeño: `qwen2.5-coder:3b`, unos 1,9 GB;
+  - mediano: `qwen2.5-coder:7b`, unos 4,7 GB;
+  - grande: `qwen2.5-coder:14b`, unos 9 GB;
+  - muy grande: `qwen2.5-coder:32b`, unos 20 GB.
+
+  Cada uno se marca según si cabe en la RAM y en el disco libre. Nexo **no descarga** modelos; solo muestra el comando.
+- **Avisos** (con código, en «Probar conexión» y en Doctor):
+  - `local.smallContext`: el contexto de carga es menor de 32 768. La solución es `OLLAMA_CONTEXT_LENGTH=32768` o el
+    ajuste de contexto del servidor.
+  - `local.slowFirstToken`: la primera respuesta tardó más de 60 s.
+  - `local.cloudModel`: el modelo se ejecuta en la nube de Ollama.
+  - En el texto de ayuda: Ollama atiende una petición a la vez por defecto (`OLLAMA_NUM_PARALLEL`), y OpenCode hace una
+    petición extra para el título.
+
 ## 6. Modelos de Gemini dinámicos
 
 - `AntigravityAdapter.listModels()` ejecuta `agy models`, con un timeout de 20 s y una caché en el core de 1 h. Se
@@ -212,6 +264,8 @@ Comprobaciones nuevas, con código (`doctor.local.*`):
   interno funciona sin él.
 - `routing.staleModels`: escalones de la tabla que apuntan a ids que no están en el catálogo. Lista los modelos y su
   fila.
+- `local.context`: el contexto de carga de Ollama es menor de 32 768 (§5.6). Es un aviso y solo aparece si el dato se
+  conoce.
 
 ## 8. Interfaz
 
@@ -236,6 +290,12 @@ Comprobaciones nuevas, con código (`doctor.local.*`):
 - **«Probar conexión»:** muestra los modelos, la latencia de una llamada mínima y si devuelve JSON con esquema.
 - **Selector «Trabajo interno»:** «Modelo de la nube (actual)» o uno de los modelos locales.
 - **Aviso de privacidad** de §5.4.
+- **«Tu equipo y modelos»** (§5.6): la RAM, el chip y el disco libre. Una lista de los modelos instalados, cada uno con:
+  - su estimación (va bien, justo o no cabe);
+  - «sirve como agente» o «solo trabajo interno»;
+  - la etiqueta «nube de Ollama» si corresponde.
+
+  Debajo, los modelos recomendados con su comando `ollama pull` y si caben. Todo se presenta como aproximado.
 
 ### 8.3 Otros sitios
 
@@ -274,7 +334,14 @@ Comprobaciones nuevas, con código (`doctor.local.*`):
 - **Trabajo interno:** el fallback a la nube y el aviso único.
 - **Antigravity:** el análisis de una salida grabada de `agy models` (agrupar el esfuerzo, filtrar orquestadores y
   Claude), la caché y el respaldo.
-- **Doctor:** `local.server`, `local.opencode` y `routing.staleModels`.
+- **Equipo y estimaciones:**
+  - `estimateFit` con casos conocidos (`qwen3:14b` a 32k en 24 GB compartidos da «va bien» o «justo»; un modelo de 20 GB
+    en 16 GB da «no cabe»);
+  - la detección de modelos de la nube;
+  - «sirve como agente»;
+  - el análisis de `/api/tags`, `/api/show` y `/api/ps` con un servidor falso;
+  - `readMachine` con `os` y `statfs` inyectados.
+- **Doctor:** `local.server`, `local.opencode`, `local.context` y `routing.staleModels`.
 - **Escritorio:** las funciones del resumen por fila y del reordenado o añadido (límites 1–5, sin repetidos), y el aviso
   de privacidad.
 - **Manual:** la prueba previa (§5.5) y una tarea de punta a punta con un modelo local en la app real.
@@ -283,7 +350,7 @@ Comprobaciones nuevas, con código (`doctor.local.*`):
 
 1. **Prueba previa:** OpenCode con el proveedor local inyectado (§5.5). Decide entre el plan A y el plan B.
 2. **Datos, migración y router:** §3.1–3.2 y §4.
-3. **Proveedor local y trabajo interno:** §3.3 y §5.
+3. **Proveedor local y trabajo interno:** §3.3 y §5, incluidas las estimaciones según el equipo de §5.6.
 4. **Gemini dinámico y Doctor:** §6 y §7.
 5. **Interfaz y documentación:** §8, README/README.es, STATUS/ESTADO y las notas de implementación de este spec.
 

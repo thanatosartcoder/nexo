@@ -299,7 +299,7 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
 - [ ] **Step 4: Ejecutar los tests.**
   `pnpm --filter @hub/router exec vitest run src/table.test.ts` debe pasar. `pnpm turbo run typecheck` va a fallar en
   `routing.ts`, en el escritorio y en los sitios con `Record<Provider,…>`. Lo esperable es que solo falle eso, y la
-  Task 3 y la Task 9 lo arreglan. Para que la rama compile al terminar esta tarea, añadir las entradas `local`
+  Task 3 y la Task 10 lo arreglan. Para que la rama compile al terminar esta tarea, añadir las entradas `local`
   provisionales mínimas en los `Record<Provider,…>` que rompan: nombre `'Local'`, color reutilizando un token existente
   (el mismo que OpenCode) e icono genérico existente. En `routing.ts`, sustituir temporalmente
   `candidatesFor(s.table, level)` por `chainFor(normalizeTable(s.table), level)`. La puntuación se quita en la Task 3.
@@ -905,7 +905,7 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
     `baseURL` sea local. Para eso lee `opencode models` y la URL de `local.baseUrl`.
   - `LocalAdapter.run` delega en `OpenCodeAdapter` con el id original.
 
-- [ ] **Step B2: Código.** Escribir lo anterior. En Ajustes (Task 11) se mostrará el texto «Configura el proveedor en
+- [ ] **Step B2: Código.** Escribir lo anterior. En Ajustes (Task 12) se mostrará el texto «Configura el proveedor en
   OpenCode».
 
 - [ ] **Step 4: Ejecutar la puerta.**
@@ -917,11 +917,247 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
   git commit -am "feat(adapters): run local models as agents through OpenCode" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   ```
 
+### Task 7: Equipo, estimaciones y modelos recomendados (core)
+
+**Files:**
+- Create: `packages/core/src/machine.ts`, `packages/core/src/machine.test.ts`
+- Create: `packages/router/src/local-fit.ts`, `packages/router/src/local-fit.test.ts` (y export en `index.ts`)
+- Modify: `packages/adapters/src/local/client.ts` (detalles de Ollama), `packages/adapters/src/local/local.test.ts`
+- Modify: `packages/shared/src/events.ts` (`local.testResult` gana `machine` y `models`), `packages/shared/src/types.ts`
+- Modify: `packages/core/src/orchestrator.ts` (comando `local.test` de la Task 5)
+- Modify: `packages/shared/src/messages.ts`, `apps/desktop/src/i18n/es.ts` (códigos `local.smallContext`, `local.slowFirstToken`, `local.cloudModel`)
+
+**Interfaces:**
+- Consumes: `LocalClient` (Task 5) y el comando `local.test` y el evento `local.testResult` (Task 5).
+- Produces:
+  ```ts
+  // shared/src/types.ts
+  export interface MachineInfo { totalRamGb: number; freeRamGb: number; chip: string; unifiedMemory: boolean; diskFreeGb?: number }
+  export interface LocalModelDetails { id: string; sizeGb?: number; paramsB?: number; loadedContext?: number; tools?: boolean; cloud: boolean }
+  export type FitVerdict = 'good' | 'tight' | 'no' | 'unknown';
+  export interface LocalModelFit extends LocalModelDetails { fit: FitVerdict; needGb?: number; agent: 'yes' | 'internalOnly' | 'unknown'; notes: Msg[] }
+  export interface LocalRecommendation { id: string; label: string; pull: string; sizeGb: number; paramsB: number; fit: FitVerdict; fitsDisk: boolean }
+  // router/src/local-fit.ts
+  export const AGENT_MIN_CONTEXT = 32768;
+  export const SLOW_FIRST_TOKEN_MS = 60_000;
+  export const LOCAL_RECOMMENDATIONS: { id: string; label: string; sizeGb: number; paramsB: number }[];
+  export function isCloudModel(id: string, sizeBytes?: number): boolean;
+  export function contextGb(paramsB: number, ctx: number): number;          // 0.125 * (ctx/1024) * (paramsB/10)
+  export function estimateFit(m: { sizeGb?: number; paramsB?: number; ctx?: number }, machine: MachineInfo): { fit: FitVerdict; needGb?: number };
+  export function fitModel(d: LocalModelDetails, machine: MachineInfo, firstTokenMs?: number): LocalModelFit;
+  export function recommend(machine: MachineInfo): LocalRecommendation[];
+  // core/src/machine.ts
+  export function readMachine(deps?: { os?: Pick<typeof import('node:os'), 'totalmem' | 'freemem' | 'cpus' | 'platform' | 'arch' | 'homedir'>; statfs?: (p: string) => Promise<{ bavail: number; bsize: number }>; env?: NodeJS.ProcessEnv }): Promise<MachineInfo>;
+  // adapters/src/local/client.ts (LocalClient)
+  ollamaDetails(): Promise<LocalModelDetails[] | undefined>;  // undefined = not an Ollama server
+  firstTokenMs(model: string): Promise<number>;               // time of a 1-token chat call
+  ```
+
+- [ ] **Step 1: Escribir los tests que fallan** (`packages/router/src/local-fit.test.ts`).
+  ```ts
+  import { describe, expect, it } from 'vitest';
+  import { AGENT_MIN_CONTEXT, contextGb, estimateFit, fitModel, isCloudModel, recommend } from './local-fit';
+  const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84 };
+  const M16pc = { totalRamGb: 16, freeRamGb: 8, chip: 'x86', unifiedMemory: false, diskFreeGb: 5 };
+
+  describe('local-fit', () => {
+    it('context memory grows with context and size', () => {
+      expect(contextGb(14.8, 32768)).toBeCloseTo(5.92, 1);
+      expect(contextGb(7, 4096)).toBeCloseTo(0.35, 2);
+    });
+    it('qwen3:14b at 32k fits a 24 GB Mac tightly', () => {
+      const r = estimateFit({ sizeGb: 9.28, paramsB: 14.8, ctx: AGENT_MIN_CONTEXT }, M24); // need ≈ 15.2, budget 18
+      expect(r.fit).toBe('tight');
+      expect(r.needGb).toBeCloseTo(15.2, 0);
+    });
+    it('a small model fits well and a big one does not', () => {
+      expect(estimateFit({ sizeGb: 1.9, paramsB: 3, ctx: 32768 }, M24).fit).toBe('good');
+      expect(estimateFit({ sizeGb: 20, paramsB: 32, ctx: 32768 }, M16pc).fit).toBe('no');
+      expect(estimateFit({}, M24).fit).toBe('unknown');
+    });
+    it('detects Ollama cloud models', () => {
+      expect(isCloudModel('gemma4:31b-cloud', 342)).toBe(true);
+      expect(isCloudModel('gpt-oss:120b-cloud')).toBe(true);
+      expect(isCloudModel('qwen3:14b', 9_276_198_565)).toBe(false);
+    });
+    it('agent readiness needs tools, 32k context, room and a fast first token', () => {
+      const base = { id: 'qwen3:14b', sizeGb: 9.28, paramsB: 14.8, tools: true, cloud: false };
+      expect(fitModel({ ...base, loadedContext: 32768 }, M24, 20_000).agent).toBe('yes');
+      const small = fitModel({ ...base, loadedContext: 4096 }, M24);
+      expect(small.agent).toBe('internalOnly');
+      expect(small.notes.map((n) => n.code)).toContain('local.smallContext');
+      const slow = fitModel({ ...base, loadedContext: 32768 }, M24, 301_000);
+      expect(slow.agent).toBe('internalOnly');
+      expect(slow.notes.map((n) => n.code)).toContain('local.slowFirstToken');
+      expect(fitModel({ ...base, tools: false, loadedContext: 32768 }, M24).agent).toBe('internalOnly');
+      expect(fitModel({ id: 'x' , cloud: false }, M24).agent).toBe('unknown');
+      const cloud = fitModel({ id: 'gemma4:31b-cloud', cloud: true }, M24);
+      expect(cloud.fit).toBe('unknown');
+      expect(cloud.notes.map((n) => n.code)).toEqual(['local.cloudModel']);
+    });
+    it('recommends models with RAM and disk fit', () => {
+      const r = recommend(M16pc);
+      expect(r.map((x) => x.id)).toEqual(['qwen2.5-coder:3b', 'qwen2.5-coder:7b', 'qwen2.5-coder:14b', 'qwen2.5-coder:32b']);
+      expect(r[0]).toMatchObject({ pull: 'ollama pull qwen2.5-coder:3b', fitsDisk: true });
+      expect(r[3]).toMatchObject({ fit: 'no', fitsDisk: false });
+    });
+  });
+  ```
+
+- [ ] **Step 2: Ejecutarlos y verlos fallar.**
+  `pnpm --filter @hub/router exec vitest run src/local-fit.test.ts`
+
+- [ ] **Step 3: Escribir `local-fit.ts`.**
+  ```ts
+  import { msg, type FitVerdict, type LocalModelDetails, type LocalModelFit, type LocalRecommendation, type MachineInfo, type Msg } from '@hub/shared';
+
+  export const AGENT_MIN_CONTEXT = 32768;
+  export const SLOW_FIRST_TOKEN_MS = 60_000;
+  /** Approximate Q4 sizes; Nexo shows them as estimates and never downloads. */
+  export const LOCAL_RECOMMENDATIONS = [
+    { id: 'qwen2.5-coder:3b', label: 'Qwen2.5 Coder 3B', sizeGb: 1.9, paramsB: 3 },
+    { id: 'qwen2.5-coder:7b', label: 'Qwen2.5 Coder 7B', sizeGb: 4.7, paramsB: 7 },
+    { id: 'qwen2.5-coder:14b', label: 'Qwen2.5 Coder 14B', sizeGb: 9, paramsB: 14 },
+    { id: 'qwen2.5-coder:32b', label: 'Qwen2.5 Coder 32B', sizeGb: 20, paramsB: 32 },
+  ];
+  const CLOUD = /[-:]cloud$/;
+  export const isCloudModel = (id: string, sizeBytes?: number) => CLOUD.test(id) || (sizeBytes !== undefined && sizeBytes < 1_000_000);
+  export const contextGb = (paramsB: number, ctx: number) => 0.125 * (ctx / 1024) * (paramsB / 10);
+  const budgetGb = (m: MachineInfo) => m.totalRamGb * (m.unifiedMemory ? 0.75 : 0.6);
+
+  export function estimateFit(x: { sizeGb?: number; paramsB?: number; ctx?: number }, m: MachineInfo): { fit: FitVerdict; needGb?: number } {
+    if (x.sizeGb === undefined || x.paramsB === undefined) return { fit: 'unknown' };
+    const needGb = x.sizeGb + contextGb(x.paramsB, x.ctx ?? AGENT_MIN_CONTEXT);
+    const b = budgetGb(m);
+    return { fit: needGb <= b * 0.8 ? 'good' : needGb <= b ? 'tight' : 'no', needGb };
+  }
+
+  export function fitModel(d: LocalModelDetails, m: MachineInfo, firstTokenMs?: number): LocalModelFit {
+    if (d.cloud) return { ...d, fit: 'unknown', agent: 'unknown', notes: [msg('local.cloudModel')] };
+    const { fit, needGb } = estimateFit({ sizeGb: d.sizeGb, paramsB: d.paramsB, ctx: d.loadedContext }, m);
+    const notes: Msg[] = [];
+    if (d.loadedContext !== undefined && d.loadedContext < AGENT_MIN_CONTEXT) notes.push(msg('local.smallContext', { context: d.loadedContext }));
+    if (firstTokenMs !== undefined && firstTokenMs >= SLOW_FIRST_TOKEN_MS) notes.push(msg('local.slowFirstToken', { seconds: Math.round(firstTokenMs / 1000) }));
+    let agent: LocalModelFit['agent'];
+    if (d.tools === false || fit === 'no' || notes.length) agent = 'internalOnly';
+    else if (d.tools === undefined || d.loadedContext === undefined) agent = 'unknown';
+    else agent = 'yes';
+    return { ...d, fit, ...(needGb !== undefined ? { needGb } : {}), agent, notes };
+  }
+
+  export function recommend(m: MachineInfo): LocalRecommendation[] {
+    return LOCAL_RECOMMENDATIONS.map((r) => ({
+      ...r,
+      pull: `ollama pull ${r.id}`,
+      fit: estimateFit({ sizeGb: r.sizeGb, paramsB: r.paramsB, ctx: AGENT_MIN_CONTEXT }, m).fit,
+      fitsDisk: m.diskFreeGb === undefined ? true : r.sizeGb + 1 <= m.diskFreeGb,
+    }));
+  }
+  ```
+  - Los tipos del bloque Interfaces van en `shared/src/types.ts`.
+  - Códigos nuevos (`MSG_EN` + `es.ts core.*`):
+    | Código | Inglés | Español |
+    |---|---|---|
+    | `local.smallContext` | Loaded with a {context}-token context; agent tasks need 32768. Set OLLAMA_CONTEXT_LENGTH=32768 (or the server's context setting) and restart it. | Cargado con un contexto de {context} tokens; las tareas de agente necesitan 32768. Pon OLLAMA_CONTEXT_LENGTH=32768 (o el ajuste de contexto del servidor) y reinícialo. |
+    | `local.slowFirstToken` | The first answer took {seconds} s; this model is too heavy for agent tasks on this machine. | La primera respuesta tardó {seconds} s; este modelo es demasiado pesado para tareas de agente en este equipo. |
+    | `local.cloudModel` | Runs in Ollama's cloud, not on this machine: your code leaves the computer. | Se ejecuta en la nube de Ollama, no en este equipo: tu código sale del ordenador. |
+
+- [ ] **Step 4: `readMachine` con test** (`packages/core/src/machine.test.ts`; se inyectan `os`, `statfs` y `env`).
+  ```ts
+  import { describe, expect, it } from 'vitest';
+  import { readMachine } from './machine';
+  const os = (platform: string, arch: string) => ({
+    totalmem: () => 24 * 2 ** 30, freemem: () => 10 * 2 ** 30, cpus: () => [{ model: 'Apple M4' }] as never,
+    platform: () => platform as never, arch: () => arch, homedir: () => '/home/u',
+  });
+  describe('readMachine', () => {
+    it('reads RAM, chip, unified memory and free disk of the models folder', async () => {
+      const seen: string[] = [];
+      const m = await readMachine({ os: os('darwin', 'arm64'), env: {}, statfs: async (p) => { seen.push(p); return { bavail: 84 * 2 ** 18, bsize: 4096 }; } });
+      expect(m).toEqual({ totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84 });
+      expect(seen[0]).toBe('/home/u/.ollama/models');
+    });
+    it('honours OLLAMA_MODELS, falls back to the parent and omits disk when unreadable', async () => {
+      const seen: string[] = [];
+      const m = await readMachine({ os: os('linux', 'x64'), env: { OLLAMA_MODELS: '/data/m' }, statfs: async (p) => { seen.push(p); throw new Error('ENOENT'); } });
+      expect(seen).toEqual(['/data/m', '/data']);
+      expect(m.unifiedMemory).toBe(false);
+      expect(m.diskFreeGb).toBeUndefined();
+    });
+  });
+  ```
+  ```ts
+  import * as nodeOs from 'node:os';
+  import { statfs as fsStatfs } from 'node:fs/promises';
+  import { dirname, join } from 'node:path';
+  import type { MachineInfo } from '@hub/shared';
+  const GB = 2 ** 30;
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  export async function readMachine(deps: { os?: Pick<typeof nodeOs, 'totalmem' | 'freemem' | 'cpus' | 'platform' | 'arch' | 'homedir'>; statfs?: (p: string) => Promise<{ bavail: number; bsize: number }>; env?: NodeJS.ProcessEnv } = {}): Promise<MachineInfo> {
+    const os = deps.os ?? nodeOs;
+    const statfs = deps.statfs ?? ((p: string) => fsStatfs(p));
+    const env = deps.env ?? process.env;
+    const dir = env.OLLAMA_MODELS || join(os.homedir(), '.ollama', 'models');
+    let diskFreeGb: number | undefined;
+    for (const p of [dir, dirname(dir)]) {
+      try { const s = await statfs(p); diskFreeGb = round1((s.bavail * s.bsize) / GB); break; } catch { /* try the parent */ }
+    }
+    return {
+      totalRamGb: round1(os.totalmem() / GB),
+      freeRamGb: round1(os.freemem() / GB),
+      chip: os.cpus()[0]?.model?.trim() || 'unknown',
+      unifiedMemory: os.platform() === 'darwin' && os.arch() === 'arm64',
+      ...(diskFreeGb !== undefined ? { diskFreeGb } : {}),
+    };
+  }
+  ```
+  Si la carpeta de modelos y su carpeta superior no se pueden leer, `diskFreeGb` no aparece en el resultado. Con `exactOptionalPropertyTypes` hay que mantener la forma de propagación condicional.
+
+- [ ] **Step 5: Detalles de Ollama en `LocalClient`, con test** (en `local.test.ts`, ampliando el servidor falso con
+  `/api/tags`, `/api/show` y `/api/ps`, que responden con los datos reales vistos el 2026-12-26).
+  - `/api/tags` → `{ models: [{ name: 'qwen3:14b', size: 9276198565, details: { parameter_size: '14.8B' } }, { name: 'gemma4:31b-cloud', size: 342, details: {} }, { name: 'gemma4:e4b', size: 9461576343, details: { parameter_size: '' } }] }`
+  - `/api/show` (POST `{ model }`) → para `gemma4:e4b`: `{ capabilities: ['completion','tools'], model_info: { 'general.parameter_count': 8074934862 } }`; para `qwen3:14b`: `{ capabilities: ['completion','tools','thinking'], model_info: {} }`
+  - `/api/ps` → `{ models: [{ name: 'gemma4:e4b', context_length: 32768 }] }`
+  - Con eso, `ollamaDetails()` debe devolver:
+    ```ts
+    [
+      { id: 'qwen3:14b', sizeGb: 8.6, paramsB: 14.8, tools: true, cloud: false },
+      { id: 'gemma4:31b-cloud', cloud: true },
+      { id: 'gemma4:e4b', sizeGb: 8.8, paramsB: 8.1, loadedContext: 32768, tools: true, cloud: false },
+    ]
+    ```
+    - `sizeGb` es `size / 2**30` con un decimal.
+    - `paramsB` sale de `parameter_size` (`'14.8B'` → 14.8, `'500M'` → 0.5) o de `general.parameter_count / 1e9` con un
+      decimal.
+    - Para los modelos de la nube no se llama a `/api/show`.
+  - Con un servidor que no es Ollama (`/api/tags` → 404), `ollamaDetails()` devuelve `undefined`.
+  - Cada petición usa el timeout del cliente. La raíz de Ollama es `baseUrl` sin el `/v1` final.
+  - `firstTokenMs(model)`: mide un `POST /chat/completions` con `max_tokens: 1` y un timeout de 120 s. Si falla, lanza
+    una excepción.
+
+- [ ] **Step 6: Conectarlo a `local.test`.**
+  - El comando `local.test` de la Task 5 añade al evento:
+    - `machine: await readMachine()`;
+    - `models: (await client.ollamaDetails())?.map((d) => fitModel(d, machine, d.id === probeModel ? ms : undefined))`;
+    - `recommendations: recommend(machine)`.
+  - `probeModel` es el modelo que usa la llamada mínima: el primero que no sea de la nube.
+  - Para servidores que no son Ollama, `models` son los ids con `fit: 'unknown'`.
+  - Test en `local-provider.test.ts`: `local.testResult` lleva `machine`, `models` con `gemma4:31b-cloud` marcado como
+    `cloud` y `recommendations` de longitud 4.
+
+- [ ] **Step 7: Ejecutar la puerta.**
+  `pnpm turbo run typecheck test --filter=@hub/router... --filter=@hub/adapters... --filter=@hub/core...`
+
+- [ ] **Step 8: Commit.**
+  ```bash
+  git add -A && git commit -m "feat(core): machine-aware fit estimates and recommended local models" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+  ```
+
 ---
 
 ## Tanda 4 · Gemini dinámico y Doctor
 
-### Task 7: Lista de modelos de Gemini desde `agy models`
+### Task 8: Lista de modelos de Gemini desde `agy models`
 
 **Files:**
 - Create: `packages/adapters/src/antigravity/models.ts`
@@ -1046,19 +1282,19 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
   git commit -am "feat(adapters): read Gemini models from agy models with a fallback list" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   ```
 
-### Task 8: Comprobaciones de Doctor para IA local y modelos obsoletos
+### Task 9: Comprobaciones de Doctor para IA local y modelos obsoletos
 
 **Files:**
 - Modify: `packages/core/src/doctor.ts` (`runDoctor` 158+; `DoctorOptions`)
-- Modify: `packages/shared/src/types.ts:554` (`DoctorCheckCode`: `'local.server' | 'local.opencode' | 'routing.staleModels'`)
+- Modify: `packages/shared/src/types.ts:554` (`DoctorCheckCode`: `'local.server' | 'local.opencode' | 'local.context' | 'routing.staleModels'`)
 - Modify: `packages/shared/src/messages.ts`, `apps/desktop/src/i18n/es.ts`/`en.ts` (títulos `doctor.<code>.title` en la
-  zona `doctor` del escritorio, como en la Task 8 de la fase 18)
+  zona `doctor` del escritorio, como en la Task 9 de la fase 18)
 - Modify: `packages/core/src/orchestrator.ts:2068` (pasar los datos nuevos a `runDoctor`)
 - Test: `packages/core/src/doctor.test.ts` (o el archivo de tests de Doctor que ya existe)
 
 **Interfaces:**
 - Consumes: `LocalAdapter.isInstalled()` / `listModels()` (Task 5), el catálogo, `settings().table`.
-- Produces: `DoctorOptions` gana `local?: { configured: boolean; ok: boolean; models: number; url: string }`,
+- Produces: `DoctorOptions` gana `local?: { configured: boolean; ok: boolean; models: number; url: string; loadedContext?: number }` (`loadedContext` = el menor `context_length` de `/api/ps`, vía `LocalClient.ollamaDetails()` de la Task 7),
   `opencodeInstalled: boolean` y `staleSteps: { row: string; model: string }[]`.
 
 - [ ] **Step 1: Escribir los tests que fallan.**
@@ -1069,6 +1305,7 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
   - `staleSteps` no vacío: `routing.staleModels` sale en `warn` con
     `msg('doctor.routing.stale', { count: 2, models: 'gemini-4-argon, local/x' })`.
   - Vacío: `ok`.
+  - `local.context`: con `local.loadedContext = 4096`, sale `warn` con `detailMsg` = `msg('local.smallContext', { context: 4096 })` (código de la Task 7). Con 32768 sale `ok` con `doctor.local.contextOk`, y sin dato no aparece.
   - Las comprobaciones nuevas van **después** de las de CLI y antes de `cli:git`.
 
 - [ ] **Step 2: Ejecutarlos y verlos fallar.**
@@ -1082,10 +1319,12 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
     | `doctor.local.needsOpencode` | Install OpenCode to run agent tasks on local models. Internal work runs without it. | Instala OpenCode para hacer tareas de agente con modelos locales. El trabajo interno funciona sin él. |
     | `doctor.local.opencodeOk` | OpenCode is installed. | OpenCode está instalado. |
     | `doctor.routing.stale` | {count, plural, one {# priority step points} other {# priority steps point}} to models that no longer exist: {models}. | {count, plural, one {# escalón de la tabla apunta} other {# escalones de la tabla apuntan}} a modelos que ya no existen: {models}. |
+    | `doctor.local.contextOk` | The local model is loaded with a context of {context} tokens. | El modelo local está cargado con un contexto de {context} tokens. |
     | `doctor.routing.ok` | Every priority step points to an available model. | Todos los escalones de la tabla apuntan a modelos disponibles. |
   - En el escritorio, añadir los títulos en la zona `doctor`:
     - `doctor.local.server.title`: «Servidor de IA local» / «Local AI server»
     - `doctor.local.opencode.title`: «OpenCode para modelos locales» / «OpenCode for local models»
+    - `doctor.local.context.title`: «Contexto del modelo local» / «Local model context»
     - `doctor.routing.staleModels.title`: «Tabla de prioridad» / «Priority table»
     - Seguir el mapa `TITLE_KEYS` de `DoctorModal.tsx`.
   - En `orchestrator.ts`:
@@ -1106,7 +1345,7 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
 
 ## Tanda 5 · Interfaz y documentación
 
-### Task 9: El proveedor `local` en el escritorio
+### Task 10: El proveedor `local` en el escritorio
 
 **Files:** los sitios de la lista «Provider union» del mapa de integración:
 - `ui/src/tokens.ts:18-19,49-52`
@@ -1156,7 +1395,7 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
     - `report.ts` cuenta las ejecuciones locales;
     - `cli-status.ts` gana `ADAPTER_META.local = { label: 'Local AI' }` con nota propia o, si local no está
       configurado, se excluye de la lista de CLIs;
-    - `doctor.ts:165-176` excluye local de las comprobaciones de CLI, porque las propias van en la Task 8.
+    - `doctor.ts:165-176` excluye local de las comprobaciones de CLI, porque las propias van en la Task 9.
 
 - [ ] **Step 4: Ejecutar la puerta.**
   `pnpm turbo run typecheck test --filter=@hub/desktop --filter=@hub/ui --filter=@hub/core...`,
@@ -1168,7 +1407,7 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
   git commit -am "feat(desktop): show the local provider across the app" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   ```
 
-### Task 10: Editor de cadenas en Ajustes y pasos de la elección en la tarea
+### Task 11: Editor de cadenas en Ajustes y pasos de la elección en la tarea
 
 **Files:**
 - Create: `apps/desktop/src/state/priorityChain.ts`, `apps/desktop/src/state/priorityChain.test.ts`
@@ -1268,7 +1507,7 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
   git commit -am "feat(desktop): edit priority chains in settings and show route steps on tasks" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   ```
 
-### Task 11: Sección «IA local» en Ajustes
+### Task 12: Sección «IA local» en Ajustes
 
 **Files:**
 - Modify: `apps/desktop/src/screens/SettingsScreen.tsx` (sección nueva después de enrutamiento)
@@ -1329,19 +1568,30 @@ Esta tarea no la hace un subagente: necesita un servidor local real y la máquin
       (`settings.local.schemaYes` / `schemaNo`), o el error con `describeMsg(msg)`.
   - **Botón «Refrescar modelos»:** envía `models.refresh`.
   - **Selector «Trabajo interno»:** usa `internalModelOptions` y guarda con `settings.update { internalModel: value || undefined }`.
+  - **«Tu equipo y modelos»:** se muestra después de «Probar conexión», con datos de `local.testResult` (Task 7):
+    - una línea con la RAM total y libre, el chip, si la memoria es compartida y el disco libre;
+    - una tabla de modelos instalados con id, tamaño, memoria estimada, `fit` (`settings.local.fit.good`, `tight`, `no`
+      o `unknown`), `agent` (`settings.local.agent.yes`, `internalOnly` o `unknown`) y las notas con `describeMsg`;
+    - los modelos de la nube con la etiqueta `settings.local.cloud`;
+    - los modelos recomendados con su comando `ollama pull …` (texto seleccionable y botón de copiar existente si lo
+      hay), su tamaño y si caben en RAM y en disco;
+    - todo con la nota `settings.local.approx`: «Estimaciones aproximadas»;
+    - el texto de ayuda `settings.local.parallelTip`, sobre `OLLAMA_NUM_PARALLEL` y la petición de título de OpenCode;
+    - la función pura `fitLabelKey(fit)` / `agentLabelKey(agent)` en `state/localAi.ts`, con test, que devuelve la
+      `MessageKey` tipada en lugar de construir la clave con el prefijo.
   - **Plan B de la Task 6:** si se aplicó, se añade el texto `settings.local.planB`: «Los modelos locales para tareas de
     agente se configuran en OpenCode».
   - Claves es/en nuevas. La persona no tiene que poder copiar ni ver la clave en claro después de guardarla: se muestra
     como «••••» con un botón para cambiarla.
 
-- [ ] **Step 4: Ejecutar la puerta.** Es la misma que la de la Task 10.
+- [ ] **Step 4: Ejecutar la puerta.** Es la misma que la de la Task 11.
 
 - [ ] **Step 5: Commit.**
   ```bash
   git commit -am "feat(desktop): local AI settings with connection test and internal model" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   ```
 
-### Task 12: Puerta final, prueba real y documentación
+### Task 13: Puerta final, prueba real y documentación
 
 **Files:**
 - Modify: `docs/superpowers/specs/2026-12-26-model-priority-and-local-ai-design.md` (§12 «Notas de implementación»,
