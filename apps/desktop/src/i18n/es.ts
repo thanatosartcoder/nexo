@@ -300,6 +300,14 @@ export const es = {
       error: 'Lumi: algo falló',
       sleeping: 'Lumi: sin cuota, en pausa',
     },
+    bubble: {
+      readyForReview: '"{title}" está lista para revisar',
+      testsFailed: 'Las pruebas del proyecto están fallando',
+      switched: 'Cambié a {model}: se acabó la cuota',
+      allExhausted: 'Sin cuota en toda la cadena; pauso hasta que vuelva',
+      prMerged: '¡PR #{n} mergeado!',
+      ciFailed: 'El CI del PR #{n} falló',
+    },
   },
   topbar: {
     simulated: 'Simulado',

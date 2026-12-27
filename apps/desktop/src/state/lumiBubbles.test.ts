@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { LUMI_BUBBLE_MS, LUMI_QUEUE_MAX, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
+
+const b = (id: number): LumiBubble => ({ id, mood: 'success', text: `b${id}`, kind: 'workflowFinished', at: 0 });
+const empty: BubbleQueue = { queue: [] };
+
+describe('bubble queue', () => {
+  it('shows one at a time, in order, for LUMI_BUBBLE_MS', () => {
+    let q = enqueue(enqueue(empty, b(1)), b(2));
+    q = tick(q, 0);
+    expect(q.current?.id).toBe(1);
+    q = tick(q, LUMI_BUBBLE_MS - 1);
+    expect(q.current?.id).toBe(1);
+    q = tick(q, LUMI_BUBBLE_MS);
+    expect(q.current?.id).toBe(2);
+    q = tick(q, 2 * LUMI_BUBBLE_MS);
+    expect(q.current).toBeUndefined();
+  });
+  it('pauses while hovered', () => {
+    let q = tick(enqueue(empty, b(1)), 0);
+    q = pause(q, 1000);
+    q = tick(q, 9000);
+    expect(q.current?.id).toBe(1);
+    q = resume(q, 9000);
+    q = tick(q, 9000 + LUMI_BUBBLE_MS - 1000 - 1);
+    expect(q.current?.id).toBe(1);
+    q = tick(q, 9000 + LUMI_BUBBLE_MS - 1000);
+    expect(q.current).toBeUndefined();
+  });
+  it('keeps at most LUMI_QUEUE_MAX waiting, dropping the oldest', () => {
+    let q: BubbleQueue = empty;
+    for (let i = 1; i <= LUMI_QUEUE_MAX + 2; i++) q = enqueue(q, b(i));
+    expect(q.queue.map((x) => x.id)).toEqual([3, 4, 5, 6, 7]);
+  });
+});

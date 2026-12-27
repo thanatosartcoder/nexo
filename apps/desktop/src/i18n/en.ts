@@ -300,6 +300,14 @@ export const en: EnMessages = {
       error: 'Lumi: something failed',
       sleeping: 'Lumi: out of quota, paused',
     },
+    bubble: {
+      readyForReview: '"{title}" is ready for review',
+      testsFailed: 'Project tests are failing',
+      switched: 'Switched to {model}: quota ran out',
+      allExhausted: "Out of quota on every step; pausing until it's back",
+      prMerged: 'PR #{n} merged!',
+      ciFailed: 'CI failed on PR #{n}',
+    },
   },
   topbar: {
     simulated: 'Simulated',
