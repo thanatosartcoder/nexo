@@ -6,6 +6,7 @@ import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
 import { LOCAL_PRESETS, agentLabelKey, fitLabelKey, internalModelOptions, isLoopbackUrl } from '../state/localAi';
 import { routingRowLabel } from '../state/routingRows';
+import { MachineOverview, ModelFitBar } from '../components/MachineOverview';
 import { addStep, canAdd, moveStep, removeStep, stepStatus } from '../state/priorityChain';
 import { providerLabel } from '../components/providerMeta';
 import { themeText } from '../state/themeLabel';
@@ -355,15 +356,17 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
       {result?.ok && result.machine && (
         <div className="border-t border-line pt-4">
           <p className="text-sm font-medium text-text">{t('settings.local.machineTitle')}</p>
-          <p className="mt-1 text-xs text-text-2">
-            {[
+          <MachineOverview
+            machine={result.machine}
+            fits={result.fits}
+            summary={[
               t('settings.local.machine', { chip: result.machine.chip, total: result.machine.totalRamGb, free: result.machine.freeRamGb }),
               result.machine.unifiedMemory ? t('settings.local.unified') : undefined,
               result.machine.diskFreeGb === undefined ? undefined : t('settings.local.disk', { disk: result.machine.diskFreeGb }),
             ]
               .filter(Boolean)
               .join(' · ')}
-          </p>
+          />
 
           {!!result.fits?.length && (
             <ul aria-label={t('settings.local.installed')} className="mt-3 space-y-2">
@@ -397,6 +400,7 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
                       </div>
                     </dl>
                   )}
+                  {!f.cloud && <ModelFitBar fit={f} totalRamGb={result.machine!.totalRamGb} />}
                   {f.notes.map((n, i) => (
                     <p key={i} className="mt-1 text-xs text-text-muted">
                       {describeMsg(n, n.message)}
