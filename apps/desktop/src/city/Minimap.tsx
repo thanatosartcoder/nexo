@@ -148,7 +148,7 @@ export const Minimap = memo(function Minimap({
     const prov = activeProvider(b);
     if (prov === 'gemini') return color.gemini;
     if (prov === 'claude') return color.claude;
-    if (prov === 'opencode') return color.blueprint;
+    if (prov === 'opencode' || prov === 'local') return color.blueprint;
     if (layer !== 'normal') {
       const v = layerValues.get(b.module) ?? -1;
       if (v < 0) return 'rgb(255 236 214 / 0.22)';

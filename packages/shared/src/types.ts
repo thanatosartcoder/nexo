@@ -882,6 +882,8 @@ export interface DailyUsagePoint {
   claude: number;
   gemini: number;
   opencode: number;
+  /** Local models: no quota, but their tokens still count as activity. */
+  local: number;
   equivUsd: number;
 }
 

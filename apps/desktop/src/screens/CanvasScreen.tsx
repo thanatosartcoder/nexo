@@ -61,9 +61,11 @@ interface StepData extends Record<string, unknown> {
   selected: boolean;
 }
 
-function providerOf(m?: ModelRef, id?: string): 'claude' | 'gemini' | 'opencode' | undefined {
-  const p = m?.provider ?? (id?.startsWith('claude') ? 'claude' : id?.startsWith('gemini') ? 'gemini' : id?.includes('/') ? 'opencode' : undefined);
-  return p === 'claude' || p === 'gemini' || p === 'opencode' ? p : undefined;
+function providerOf(m?: ModelRef, id?: string): 'claude' | 'gemini' | 'opencode' | 'local' | undefined {
+  const p =
+    m?.provider ??
+    (id?.startsWith('claude') ? 'claude' : id?.startsWith('gemini') ? 'gemini' : id?.startsWith('local/') ? 'local' : id?.includes('/') ? 'opencode' : undefined);
+  return p === 'claude' || p === 'gemini' || p === 'opencode' || p === 'local' ? p : undefined;
 }
 
 function StepNode({ data }: NodeProps<Node<StepData>>) {
@@ -269,7 +271,7 @@ function Palette({
 }
 
 /** Token timeline per step (SPEC §12.1 #2): spent (live) or estimated, with the budget mark. */
-function Timeline({ steps, budget }: { steps: { label: string; tokens?: number; estimate?: number; provider?: 'claude' | 'gemini' | 'opencode' }[]; budget?: number }) {
+function Timeline({ steps, budget }: { steps: { label: string; tokens?: number; estimate?: number; provider?: 'claude' | 'gemini' | 'opencode' | 'local' }[]; budget?: number }) {
   const t = useT();
   const values = steps.map((s) => s.tokens ?? s.estimate ?? 0);
   const total = values.reduce((a, b) => a + b, 0);

@@ -68,7 +68,7 @@ export function weeklyReportMulti(
   const dailyMap = new Map<string, DailyUsagePoint>();
   for (let i = days - 1; i >= 0; i--) {
     const dayKey = new Date(at - i * DAY).toISOString().slice(0, 10);
-    dailyMap.set(dayKey, { date: dayKey, claude: 0, gemini: 0, opencode: 0, equivUsd: 0 });
+    dailyMap.set(dayKey, { date: dayKey, claude: 0, gemini: 0, opencode: 0, local: 0, equivUsd: 0 });
   }
   const projects: ProjectUsageRow[] = [];
 
@@ -136,6 +136,7 @@ export function weeklyReportMulti(
       if (r.provider === 'claude') pt.claude += t;
       else if (r.provider === 'gemini') pt.gemini += t;
       else if (r.provider === 'opencode') pt.opencode += t;
+      else if (r.provider === 'local') pt.local += t;
       pt.equivUsd = round(pt.equivUsd + Number(r.usd ?? 0), 4);
     }
 

@@ -85,7 +85,7 @@ export function TaskCard({
   const openDiff = useHub((s) => s.openDiff);
   const canDiff = live && (task.status === 'review' || task.status === 'running' || task.tokens > 0);
   const checklist = checklistProgress(task.description);
-  const tint = task.status === 'running' ? providerColor[task.model.provider as 'claude' | 'gemini'] : undefined;
+  const tint = task.status === 'running' ? providerColor[task.model.provider] : undefined;
   return (
     <article
       className={cx(

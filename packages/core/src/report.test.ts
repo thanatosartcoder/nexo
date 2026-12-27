@@ -50,6 +50,18 @@ describe('weekly report (Plan 2, Fase 5.4–5.5)', () => {
     ]);
   });
 
+  it('counts local runs in the daily series', () => {
+    const db = openDb(':memory:');
+    const at = Date.parse('2026-12-14T12:00:00Z');
+    const when = new Date(at - DAY).toISOString();
+    db.prepare(`INSERT INTO runs (id, task_id, role, provider, model, status, started_at) VALUES ('r1', 't1', 'tester', 'local', 'local/qwen', 'done', ?)`).run(when);
+    db.prepare(`INSERT INTO usage_events (run_id, task_id, provider, model, input_tokens, output_tokens, at) VALUES ('r1', 't1', 'local', 'local/qwen', 700, 0, ?)`).run(when);
+    const localRef = (id: string): ModelRef => ({ provider: 'local', model: id, label: id });
+    const r = weeklyReport(db, localRef, at);
+    expect((r.daily ?? []).reduce((s, d) => s + d.local, 0)).toBe(700);
+    expect(r.providers.find((p) => p.provider === 'local')).toMatchObject({ tokens: 700, runs: 1 });
+  });
+
   it('flags waste over 15 % and never suggests a model that fails more', () => {
     const tips = tipsFor({
       providers: [{ provider: 'gemini', tokens: 100_000, runs: 5, equivUsd: 0, prevTokens: 0 }],

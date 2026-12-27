@@ -26,7 +26,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { color } from '@hub/ui';
+import { color, providerColor } from '@hub/ui';
 import { City } from '../city/City';
 import { roleLabel } from '../city/BuildingMesh';
 import { Minimap, type CameraViewport, type CityLayer } from '../city/Minimap';
@@ -471,6 +471,7 @@ function BuildingCard() {
 }
 
 function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boolean }) {
+  const hasLocal = useHub((s) => Boolean(s.settings?.local?.baseUrl?.trim()));
   const t = useT();
   const items = impactActive
     ? [
@@ -506,6 +507,7 @@ function Legend({ layer, impactActive }: { layer: CityLayer; impactActive: boole
             : [
                 { c: color.gemini, label: t('map.legendGeminiWorking') },
                 { c: color.claude, label: t('map.legendClaudeWorking') },
+                ...(hasLocal ? [{ c: providerColor.local, label: t('map.legendLocalWorking') }] : []),
                 { c: color.clayTop, label: t('map.legendHeight') },
                 { c: color.road, label: t('map.legendRoads') },
                 { c: color.hardhat, label: t('map.legendWorker') },
