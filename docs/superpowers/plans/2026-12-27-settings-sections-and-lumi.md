@@ -1222,7 +1222,201 @@ interface LumiDock { corner: LumiCorner; min: boolean }
 
 ---
 
-### Tarea 12 (controlador y usuario): gate final, prueba real y documentación
+### Tarea 13: espacios de nombres i18n diferidos y estructura de la bienvenida 2.0 (spec §13.1, §13.4 y los pasos 1 y 5 de §13.2)
+
+**Archivos:**
+- Crear:
+  - `apps/desktop/src/i18n/ns/welcome.es.ts`
+  - `apps/desktop/src/i18n/ns/welcome.en.ts`
+  - `apps/desktop/src/i18n/namespaces.test.ts`
+  - `apps/desktop/src/components/welcome/WelcomeShell.tsx` (o reescribir `Welcome.tsx`)
+  - `apps/desktop/src/components/welcome/welcomeStyles.ts`: el `<style>` local del chunk, con keyframes y clases propias del componente con prefijo `nx-wl-`, siempre leyendo variables del tema.
+- Modificar:
+  - `i18n/locale.ts` y `i18n/index.ts`: `loadNamespace(name)`.
+  - `i18n/es.ts` y `i18n/en.ts`: quitar las claves `welcome.*`, que pasan a `ns/welcome.*`.
+  - `components/welcome/Welcome.tsx`, `welcomeLogic.ts` y sus tests.
+  - `App.tsx`, si cambia el punto de carga diferida.
+
+**Interfaces que produce:**
+- `loadNamespace(name: 'welcome'): Promise<void>`
+  - Importa de forma dinámica `./ns/${name}.es` y, si el idioma actual es `en`, también `./ns/${name}.en`.
+  - Los aplana con `flatten` y los fusiona en el mapa activo: en `ES`, y en `EN` cuando esté cargado.
+  - Recuerda los espacios de nombres cargados para volver a fusionarlos dentro de `setLocale`.
+  - Es idempotente.
+- Tipos: `WelcomeKey` es la unión de las claves aplanadas de `welcome.es.ts`. `t()` acepta `MessageKey | WelcomeKey`, o el implementador expone un `tw(key, params)` tipado; debe elegir lo más simple que mantenga el tipado y anotarlo.
+- `welcome.en.ts` se declara con el mismo tipo que `welcome.es.ts`, con `satisfies`, para que no falten claves.
+- Paso de la bienvenida: `step: 0..5`, más `WELCOME_STEPS = 6`.
+
+- [ ] **Paso 1: test de `namespaces.test.ts`.**
+  - Antes de `loadNamespace`, `hasKey('welcome.hello.title')` es false; después, es true.
+  - Con el idioma en `en`, `t()` devuelve el texto inglés.
+  - Al cambiar con `setLocale('es')`, vuelve al español.
+  - Paridad: las claves aplanadas de `es` y `en` del espacio de nombres son iguales.
+- [ ] **Paso 2: comprobar que falla, implementar y comprobar que pasa.**
+- [ ] **Paso 3: estructura de la bienvenida.**
+  - **Carga:** el chunk diferido espera `loadNamespace('welcome')` antes de pintar. Mientras tanto, se ve el fondo del tema sin texto.
+  - **Contenedor:** `fixed inset-0` en `z-50`. El fondo es el gradiente de `themeGradientCss(tema activo)` en estilo inline, más un brillo radial cuya posición `left` cambia en cada paso con una transición de 1,1 s.
+  - **Pie:**
+    - botón redondo «Atrás» desde el paso 2;
+    - «Saltar»;
+    - una barra de 6 segmentos con `aria-current`;
+    - un contador en mono «n/6»;
+    - un botón redondo de cristal para avanzar, con `aria-label` «Siguiente», o «Listo» en el paso 6.
+  - **Transiciones:** fundido entre escenas, y el contenido entra en cascada con `opacity` y `transform`. Con movimiento reducido no hay animación.
+  - **Se mantiene de §12:** `createFinisher`, el vuelo y su ausencia en la ciudad, Escape, el foco, `role="dialog"`, `exploreAfterWelcome` y `pickAndAddRepo`.
+  - **Paso 1 (Hola):** Lumi `lg` entra desde abajo, flota y saluda (pose de saludo o rotación de un tentáculo con CSS local), sobre un halo dorado que respira. Debajo van la etiqueta en mono, el título y la frase.
+  - **Paso 5 (Ajustes rápidos):**
+    - **Tema:** las 6 muestras de `THEME_LIST`. Al tocar una, se aplica el tema con la misma acción del store que usa Ajustes → General; búscala en `GeneralSection.tsx`. La bienvenida cambia en vivo porque lee el tema del store.
+    - **Idioma:** pastillas Español y English. Usa `setLocale` y vuelve a pintar.
+    - **Avisos de Lumi:** pastillas de selección múltiple sobre las preferencias de notificación existentes, con el mismo comando que Ajustes.
+    - **Extras:** atajo de captura y monitor de cuota, con `useSetupChecks`.
+  - **Pasos 2, 3, 4 y 6:** de momento conservan su contenido actual de §12, adaptado al nuevo estilo. La Tarea 14 les pone las escenas.
+- [ ] **Paso 4: textos.** Todos los de la bienvenida van en `ns/welcome.*`, con las claves nuevas de los pasos 1 y 5 y los textos del pie. El inglés debe ser natural.
+- [ ] **Paso 5: tests de render.** Con `renderToString`, hay que precargar el espacio de nombres en el test.
+  - El paso 1 tiene `role="dialog"` y el título.
+  - El paso 5 muestra 6 muestras de tema y las dos de idioma.
+  - El pie tiene 6 segmentos y `aria-current` en el actual.
+  - Se adaptan los tests de §12 que sigan valiendo.
+- [ ] **Paso 6: gate y commit.**
+  - CSS sin cambios, en 89301 B, sin clases nuevas de Tailwind.
+  - El index más el chunk Lumi baja o se queda igual, por haber movido las claves.
+  - Mensaje: `feat(desktop): lazy i18n namespaces and the welcome 2.0 shell`, con el trailer.
+
+---
+
+### Tarea 14: las escenas de la bienvenida 2.0 (pasos 2, 3, 4 y 6 de spec §13.2)
+
+**Archivos:**
+- Crear:
+  - `components/welcome/FeatureStories.tsx` y `stories.ts`, con la lógica pura del avance.
+  - `components/welcome/AiOrbit.tsx`
+  - `components/welcome/MiniCity.tsx`
+  - `components/welcome/starterIdeas.ts`
+  - `components/welcome/priorityPreset.ts`
+  - Sus tests.
+- Modificar:
+  - `components/welcome/Welcome.tsx`, o su estructura.
+  - `i18n/ns/welcome.{es,en}.ts`.
+
+**Interfaces que produce:**
+- `nextStory(i, dir: 1 | -1, n = 6): number`, cíclico.
+- `STORY_MS = 4200`.
+- `starterIdeas(s: { buildings, repoLanguages?, detectedTestCommand?, projectName }): Array<{ key: WelcomeKey; params?: Record<string, string | number>; prompt: string }>`
+  - Devuelve siempre exactamente 3 ideas.
+  - La primera es «Explícame la arquitectura de {name}».
+  - Si hay un módulo grande sin tests, propone «Añade tests a {module}». Usa el campo real de cobertura o tests de `Building`; si no existe, se basa en la ausencia de `detectedTestCommand` y en el módulo más grande.
+  - Si no, una tarea corta: «Revisa y corrige los avisos del linter» o «Mejora el README».
+  - `prompt` es el texto que se escribe en `#new-task`, en el idioma activo.
+- `priorityPreset(kind: 'saving' | 'balanced' | 'quality', available: Provider[], current)`: devuelve la tabla o el comando de prioridad de la fase 19.
+  - Revisa `state/priorityChain.ts` y `RoutingSection.tsx`.
+  - Si no se puede expresar de forma fiel, devuelve `null`: la bienvenida oculta el selector y lo anotas en el informe.
+
+- [ ] **Paso 1: tests de las funciones puras.**
+  - `nextStory`: avanza, retrocede y da la vuelta.
+  - `starterIdeas`: un snapshot completo da 3 ideas; con un solo edificio, 3; sin tests propone tests.
+  - `priorityPreset`: comprobar las tres variantes, o el `null` documentado.
+- [ ] **Paso 2: comprobar que falla, implementar y comprobar que pasa.**
+- [ ] **Paso 3: paso 2, `<FeatureStories>`.**
+  - **Progreso:** 6 segmentos arriba. El actual se llena con una animación CSS de `STORY_MS`.
+  - **Avance:** con `setTimeout`, solo en el paso 2 y sin movimiento reducido. Se limpia al desmontar o al cambiar de historia.
+  - **Escenas:** una a la izquierda, de unos 300×270, por función. Con CSS o SVG y `transform`/`opacity`, como en la maqueta `welcome-v3.html`:
+    - edificios que crecen con `scaleY` y un agente que camina;
+    - tres carriles de worktree que se llenan;
+    - tres nodos de proveedor con la posta;
+    - una órbita y un núcleo;
+    - cuatro cajas de flujo que se iluminan en orden;
+    - un ticket que se convierte en tarea más una pastilla de CI.
+  - **Texto a la derecha:** «0n / 06» en mono, el título, la descripción y las pastillas de subfunciones. Cambia con un fundido corto.
+  - **Navegación:** un clic en la mitad derecha o izquierda de la escena avanza o retrocede, igual que las flechas ← y →. Hay `aria-live="polite"` en el título.
+- [ ] **Paso 4: paso 3, `<AiOrbit>`.**
+  - Lumi en el centro, con un halo.
+  - Las pastillas de cada proveedor aparecen escalonadas, unos 700 ms entre una y otra, y al aparecer encienden su tentáculo con `agents` en `<Lumi>`.
+  - Los que faltan llevan una pastilla punteada con su acción, la misma que en §12.2.
+  - Debajo, el selector de prioridad de `priorityPreset`.
+  - Con movimiento reducido, todo aparece a la vez.
+- [ ] **Paso 5: paso 4, `<MiniCity>`.**
+  - Muestra hasta 10 edificios, los más grandes de `snapshot.buildings`, con una altura proporcional que sube con `scaleY` escalonado.
+  - Los contadores de módulos y del % del lenguaje principal animan con `requestAnimationFrame` durante unos 900 ms y paran.
+  - Debajo, la pastilla del comando de tests y «Cambiar carpeta…».
+  - Si no hay repositorio, se queda «Elegir carpeta…» como en §12.2.
+- [ ] **Paso 6: paso 6.**
+  - Tres tarjetas de cristal con `starterIdeas`. Al tocar una: se termina la bienvenida sin vuelo, se escribe `prompt` en `#new-task` y se le da el foco. No se envía.
+  - Pastillas «Generar un flujo a medida», reutilizando `starterActions.flow`, e «Ir a la ciudad».
+- [ ] **Paso 7: textos** en `ns/welcome.{es,en}`, con los títulos, descripciones y subfunciones de las 6 historias, las ideas y los presets.
+- [ ] **Paso 8: tests de render.**
+  - El paso 2 muestra la historia 1 con 6 segmentos.
+  - El paso 3 sin CLIs muestra las acciones.
+  - El paso 4 muestra N edificios.
+  - El paso 6 muestra 3 ideas.
+- [ ] **Paso 9: gate y commit.**
+  - CSS en 89301 B.
+  - El index más Lumi no crece, porque todo va en el chunk de la bienvenida.
+  - Mensaje: `feat(desktop): animated welcome scenes — feature stories, AI orbit, mini city, starter ideas`, con el trailer.
+
+---
+
+### Tarea 15: «Primeros pasos» en el panel de Lumi (spec §13.3)
+
+**Archivos:**
+- Crear:
+  - `state/checklist.ts` con su test.
+  - `components/lumi/ChecklistSection.tsx` con su test.
+  - `components/lumi/Confetti.tsx`, en CSS local y cargado en diferido con el panel.
+- Modificar:
+  - `state/store.ts`: el campo `checklist` y la detección dentro de `apply()`.
+  - `components/lumi/LumiPanel.tsx`: la sección.
+  - `components/lumi/LumiFloating.tsx`: el indicador discreto.
+  - i18n: claves `checklist.*`. Van en el diccionario principal si caben en el tope; si no, en un espacio de nombres `checklist` cargado con el panel.
+
+**Interfaces que produce:**
+- `type ChecklistItem = 'ai' | 'repo' | 'task' | 'merge' | 'flow' | 'rule'`
+- `CHECKLIST: ChecklistItem[]`, en ese orden.
+- `CHECKLIST_KEY = 'nexo.lumi.checklist'`
+- `readChecklist(storage?)`: devuelve `{ done: ChecklistItem[]; dismissed: boolean }`, con la lectura dentro de `try`.
+- `writeChecklist(s, storage?)`.
+- `checklistFrom(evt, snapshotLike, prev): ChecklistItem[]`: función pura que devuelve los puntos nuevos que completa este evento. Revisa los nombres reales de los eventos en `packages/shared/src/types.ts`.
+  - `ai`: hay algún proveedor listo en el snapshot.
+  - `repo`: el snapshot tiene `repoPath`.
+  - `task`: `task.created`.
+  - `merge`: el evento de fusión de un worktree.
+  - `flow`: arranca o termina un flujo.
+  - `rule`: se crea una regla en el Context Hub.
+- Un punto marcado nunca se desmarca: unión monótona.
+
+- [ ] **Paso 1: tests de `checklist.ts`.**
+  - Cada punto se detecta con su evento.
+  - El orden no cambia.
+  - Es monótona: un evento posterior no quita puntos.
+  - Lectura y escritura, incluido un almacenamiento que lanza error.
+  - Con el estado guardado completo, no se recalcula.
+- [ ] **Paso 2: comprobar que falla, implementar y comprobar que pasa.**
+- [ ] **Paso 3: store.**
+  - **Detección:** en `apply()`, llamar a `checklistFrom`. Si hay puntos nuevos: guardarlos, hacer `set({ checklist })` y, si la mascota está activa, encolar un globo de celebración `kind: 'explore'` con `mood: 'success'` y el texto `checklist.cheer {n}`, o `checklist.allDone` al completar los 6. Ese tipo de globo no depende de las preferencias.
+  - **Snapshot:** marcar `ai` y `repo` sin globo la primera vez, para no felicitar al abrir la app.
+  - **Selectores:** estables. `checklistDone` es un número.
+- [ ] **Paso 4: `<ChecklistSection>` en el panel.**
+  - **Cabecera:** un anillo SVG de n/6 que transiciona `stroke-dashoffset`, la etiqueta en mono «Panel de Lumi» y el título.
+  - **Lista:** los 6 puntos. Los hechos aparecen tachados y con ✓. Cada pendiente tiene un enlace a su acción, usando lo que ya existe:
+    - `task`: el foco en `#new-task`;
+    - `flow`: `setSection('workflows')`;
+    - `rule`: ir a Context Hub → Reglas (busca cómo abre la paleta esa pestaña);
+    - `merge`: ir a Tareas o Worktrees;
+    - `ai`: `openSettings('providers')`;
+    - `repo`: `pickAndAddRepo`.
+  - **Al completar los 6:** se muestra «¡Ya dominas Nexo!» con un botón «Ocultar», que guarda `dismissed`.
+  - **Mascota apagada:** no se renderiza.
+- [ ] **Paso 5: indicador y confeti.**
+  - **Indicador en `LumiFloating`:** mientras queden puntos y no esté oculto, un pequeño arco o punto de progreso sobre Lumi, en estilo inline y sin animación en reposo.
+  - **Confeti:** al llegar un globo de celebración, un `<Confetti>` CSS junto a Lumi durante unos 1,1 s y luego se desmonta. Con movimiento reducido no aparece.
+- [ ] **Paso 6: tests de render** de la sección con 0, 3 y 6 puntos, con la mascota apagada y con «Ocultar».
+- [ ] **Paso 7: gate y commit.**
+  - Index más Lumi ≤ 168 kB.
+  - CSS en 89301 B.
+  - Mensaje: `feat(desktop): Lumi's getting-started checklist`, con el trailer.
+
+---
+
+### Tarea 16 (controlador y usuario): gate final, prueba real y documentación
 
 - [ ] **Paso 1: gate completo.**
   - `pnpm turbo run typecheck test --force` → todo en verde;

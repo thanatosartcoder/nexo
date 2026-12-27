@@ -375,6 +375,101 @@ function lumiMood(x: LumiInput): { mood: LumiMood; agents: Provider[] };
   - borrar `nexo:onboarding-seen` y ver la bienvenida;
   - abrir un repositorio nuevo y ver la exploración y las sugerencias.
 
+## 13. Bienvenida 2.0 y «Primeros pasos» (segunda ampliación)
+
+Tras probar §12, el usuario encontró la bienvenida «muy simple y poco dinámica». Pidió que explique qué hace Nexo y que ayude a configurarlo para empezar bien. La maqueta aprobada está en `.superpowers/brainstorm/…/content/welcome-v3.html`. §13 reemplaza el formato de §12.2; la condición de apertura, el cierre y el comportamiento con la mascota apagada no cambian.
+
+### 13.1 Estilo
+
+- **Colores:** usa el tema activo de la app (variables `--color-*` y el gradiente de fondo de `themeGradientCss`), nunca colores fijos. La primera vez, el tema es Espresso.
+- **Estética de la referencia:**
+  - un objeto protagonista en el centro: Lumi con un halo dorado que respira;
+  - mucho aire y títulos grandes;
+  - etiquetas en mono mayúsculas;
+  - pastillas de cristal (`--color-glass` y `--color-line`);
+  - un botón redondo de cristal para avanzar y una barra de progreso fina con 6 segmentos;
+  - «Saltar» siempre visible.
+- **Movimiento:**
+  - las escenas aparecen con fundido y el contenido entra en cascada;
+  - el brillo del fondo se desplaza en cada paso.
+  - Solo se animan `transform` y `opacity`, nunca la geometría.
+  - Con movimiento reducido, todo aparece sin animación y las historias del paso 2 no avanzan solas.
+
+### 13.2 Los seis pasos
+
+1. **Hola.** Lumi entra desde abajo, flota y saluda con un tentáculo. Debajo, el título y una frase sobre qué es Nexo.
+2. **Lo que puedes hacer.**
+   - **Historias:** 6 funciones que avanzan solas cada ~4,2 s, con segmentos de progreso arriba. Si tocas la escena, la mitad derecha avanza y la izquierda retrocede; también funcionan las flechas del teclado.
+   - **Escenas animadas:** cada función tiene la suya, hecha con CSS o SVG y sin 3D:
+     - **Ciudad y Plano:** edificios que suben y un agente que camina.
+     - **Worktrees:** ramas que se completan.
+     - **Router y posta:** la posta salta entre proveedores.
+     - **Context Hub:** una órbita alrededor de un núcleo.
+     - **Flujos:** las cajas se iluminan en orden.
+     - **Tickets, PRs y CI:** un ticket que se convierte en tarea y un aviso de CI.
+   - Junto a cada escena: el título, la descripción y unas pastillas con las subfunciones.
+3. **Tus IAs.**
+   - **Detección:** cada CLI o la IA local aparece en una pastilla alrededor de Lumi y enciende un tentáculo con el color de su proveedor. Si falta alguno, su pastilla queda punteada, con «Instalar →» o «Iniciar sesión →».
+   - **Prioridad:** debajo se elige «Ahorro / Equilibrio / Calidad». Aplica un preset a la cadena de prioridad de la fase 19 usando su comando real. Si el preset no se puede expresar con lo que ya existe, el implementador lo anota y el controlador decide.
+4. **Tu proyecto.**
+   - El repositorio elegido, o «Elegir carpeta…» como en §12.2.
+   - Una mini ciudad hecha con CSS se levanta edificio a edificio con los módulos más grandes del snapshot.
+   - Contadores animados: número de módulos y lenguaje principal en %, más el comando de tests detectado.
+5. **Ajustes rápidos.**
+   - **Tema:** las 6 muestras de `THEME_LIST`. Al tocar una, toda la bienvenida cambia en vivo, con una transición del fondo, y se guarda con la misma acción que Ajustes → General.
+   - **Idioma:** Español o English. Cambia en vivo con `setLocale`.
+   - **Avisos de Lumi:** las mismas preferencias de notificación que Ajustes.
+   - **Extras:** atajo de captura y monitor de cuota, con los chequeos y las acciones de `useSetupChecks`.
+6. **Primer paso.**
+   - Lumi propone 3 ideas de primera tarea pensadas para el repositorio. Salen de una función pura que recibe el snapshot: módulo grande sin tests, explicar la arquitectura, una tarea corta del linter o de la documentación según lo detectado.
+   - Al elegir una, la bienvenida se cierra y el texto queda en el campo `#new-task`. No se crea ninguna tarea sin que el usuario la envíe.
+   - Pastillas secundarias: «Generar un flujo a medida» e «Ir a la ciudad».
+
+### 13.3 «Primeros pasos» en el panel de Lumi
+
+- **Dónde:** una sección del panel de Lumi con un anillo de progreso (n de 6) y estos 6 puntos:
+  1. conectar una IA;
+  2. abrir un repositorio;
+  3. crear la primera tarea;
+  4. revisar un diff y fusionar;
+  5. probar un flujo;
+  6. añadir una regla al Context Hub.
+- **Cuándo se marca un punto:** solo cuando el usuario lo hace de verdad, detectado por los eventos y el snapshot del store, nunca con un clic. El estado se guarda en `nexo.lumi.checklist`. Una vez marcado, no se desmarca.
+- **Acciones:** cada punto pendiente tiene un enlace que lleva a hacerlo: abrir `#new-task`, ir a Flujos, ir a Context Hub → Reglas, etc.
+- **Celebración:** al marcar un punto, Lumi muestra un globo de celebración con su ánimo de éxito y un pequeño confeti CSS junto a Lumi. Con movimiento reducido no hay confeti.
+- **Visibilidad:**
+  - Al completar los 6, la sección se convierte en un «¡Ya dominas Nexo!» que se puede cerrar para siempre.
+  - Mientras queden puntos, Lumi muestra un indicador discreto de progreso.
+  - Con la mascota apagada, la sección no aparece.
+
+### 13.4 i18n
+
+- **Toda la bienvenida pasa por `t()`**, en español e inglés con la misma calidad, y `check-i18n` debe dar 0.
+- **Por qué hace falta cargar los textos aparte:** hoy el diccionario español entero es eager, así que los textos nuevos inflarían el index por encima del límite.
+  - Se añade al sistema de i18n la carga de **espacios de nombres diferidos**: `i18n/ns/welcome.es.ts` y `i18n/ns/welcome.en.ts`, cargados con `loadNamespace('welcome')`.
+  - Se fusionan con el diccionario activo y se vuelven a fusionar en cada `setLocale`.
+  - Las claves están tipadas.
+  - Se cargan dentro del chunk lazy de la bienvenida, antes de pintarla.
+- **Textos que se mueven:** las claves `welcome.*` que hoy están en `es.ts` y `en.ts` pasan al espacio de nombres, para liberar bytes del index.
+- **Paridad:** un test comprueba que el espacio de nombres tiene las mismas claves en `es` y en `en`.
+- **«Primeros pasos»:** sus textos, que son pocos, pueden ir en el diccionario principal si caben en el presupuesto. Si no, en otro espacio de nombres cargado con el panel.
+- **Cambio de idioma en el paso 5:** la bienvenida se vuelve a pintar en el idioma nuevo.
+
+### 13.5 Restricciones y pruebas
+
+- **Presupuestos:**
+  - El tope de la fase es index más el chunk Lumi ≤ 168 kB y se mantiene; mover las claves `welcome.*` debería dar margen.
+  - CSS ≤ 90 kB, sin clases nuevas de Tailwind: todo el estilo de la bienvenida va en estilo inline o en un `<style>` dentro del chunk lazy, con las variables del tema.
+  - Ningún `<style>` global nuevo en el index.
+- **Tests unitarios:**
+  - `loadNamespace`: fusión, re-fusión al cambiar el idioma y paridad;
+  - las ideas de primera tarea;
+  - el preset de prioridad;
+  - la detección de cada punto de «Primeros pasos» y que un punto marcado no se desmarca;
+  - el avance de las historias, extraído como función pura.
+- **Tests de render:** cada paso y la sección de «Primeros pasos», con 0, 3 y 6 puntos hechos.
+- **Prueba manual:** la bienvenida entera con cambio de tema e idioma en vivo, y completar puntos de «Primeros pasos» viendo la celebración.
+
 ## 11. Notas de implementación
 
 *(Se rellena durante y después de la implementación.)*
