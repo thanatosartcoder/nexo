@@ -1,5 +1,5 @@
-import { ONBOARDING_SEEN_KEY, shouldOpenWelcome } from './components/welcome/welcomeLogic';
 import { Component, Suspense, lazy, useEffect, useRef, type ErrorInfo, type ReactNode } from 'react';
+import { ONBOARDING_SEEN_KEY, shouldOpenWelcome } from './components/welcome/welcomeGate';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { CoreGate } from './components/CoreGate';

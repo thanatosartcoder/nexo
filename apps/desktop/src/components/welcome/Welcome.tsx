@@ -6,15 +6,16 @@ import { useT } from '../../i18n';
 import { inTauri, pickAndAddRepo } from '../../state/core';
 import { formatShortcutBadge, useSetupChecks } from '../../state/setupChecks';
 import { useHub } from '../../state/store';
-import { FLY_MS, KNOWN_CLIS, ONBOARDING_SEEN_KEY, WELCOME_STEPS, flyDelta, readyProviders } from './welcomeLogic';
+import { FLY_MS, createFinisher, KNOWN_CLIS, WELCOME_STEPS, flyDelta, readyProviders } from './welcomeLogic';
 
 const TITLES = ['welcome.hello.title', 'welcome.ais.title', 'welcome.repo.title', 'welcome.extras.title'] as const;
+const BODY: CSSProperties = { maxWidth: 420 };
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 };
 const dot = (on: boolean): CSSProperties => ({
   width: 8,
   height: 8,
   borderRadius: '50%',
-  display: 'inline-block',
+  display: 'inline-flex',
   background: on ? 'var(--color-gemini, #3ecf8e)' : 'var(--color-line-strong, #888)',
 });
 
@@ -33,10 +34,10 @@ export function WelcomeStep({ step }: { step: number }) {
       <h2 id="welcome-title" className="text-xl font-medium text-text">
         {title}
       </h2>
-      {step === 1 && <p className="max-w-[420px] text-sm text-text-2">{t('welcome.hello.body')}</p>}
+      {step === 1 && <p style={BODY} className="text-sm text-text-2">{t('welcome.hello.body')}</p>}
       {step === 2 && (
         <>
-          <p className="max-w-[420px] text-sm text-text-2">{ready.length ? t('welcome.ais.body') : t('welcome.ais.none')}</p>
+          <p style={BODY} className="text-sm text-text-2">{ready.length ? t('welcome.ais.body') : t('welcome.ais.none')}</p>
           <ul style={{ ...row, listStyle: 'none', padding: 0, margin: 0 }}>
             {KNOWN_CLIS.map((k) => {
               const on = ready.includes(k.provider);
@@ -56,7 +57,7 @@ export function WelcomeStep({ step }: { step: number }) {
         </>
       )}
       {step === 3 && (
-        <p className="max-w-[420px] text-sm text-text-2">
+        <p style={BODY} className="text-sm text-text-2">
           {repos.length > 0 ? t('welcome.repo.have', { name: (repos.find((r) => r.active) ?? repos[0]!).name }) : t('welcome.repo.body')}
         </p>
       )}
@@ -88,7 +89,6 @@ export function Welcome() {
   const localConfigured = useHub((s) => Boolean(s.settings?.local?.baseUrl));
   const repos = useHub((s) => s.repos);
   const mode = useHub((s) => s.mode);
-  const setWelcomeOpen = useHub((s) => s.setWelcomeOpen);
   const openSettings = useHub((s) => s.openSettings);
   const runDoctor = useHub((s) => s.runDoctor);
   const { statusLineCheck } = useSetupChecks();
@@ -103,24 +103,25 @@ export function Welcome() {
     rootRef.current?.querySelector<HTMLButtonElement>('[data-primary]')?.focus();
   }, [step]);
 
-  const finish = () => {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    try {
-      localStorage.setItem(ONBOARDING_SEEN_KEY, '1');
-    } catch {
-      /* private mode: it will show again */
-    }
-    const el = lumiRef.current;
-    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!el || reduced) {
-      setWelcomeOpen(false);
-      return;
-    }
-    const d = flyDelta(el.getBoundingClientRect(), useHub.getState().lumiDock, window.innerWidth, window.innerHeight);
-    setFlying({ transform: `translate(${d.dx}px, ${d.dy}px) scale(${d.scale})`, transition: `transform ${FLY_MS}ms ease-in-out` });
-    setTimeout(() => setWelcomeOpen(false), FLY_MS);
-  };
+  // The finisher lives in a ref so Escape, Skip and the buttons share one idempotent instance.
+  const finisher = useRef<ReturnType<typeof createFinisher>>(undefined);
+  if (!finisher.current) {
+    finisher.current = createFinisher({
+      storage: () => localStorage,
+      reducedMotion: () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      fly: () => {
+        const el = lumiRef.current;
+        if (!el) return false;
+        const d = flyDelta(el.getBoundingClientRect(), useHub.getState().lumiDock, window.innerWidth, window.innerHeight);
+        setFlying({ transform: `translate(${d.dx}px, ${d.dy}px) scale(${d.scale})`, transition: `transform ${FLY_MS}ms ease-in-out` });
+      },
+      close: () => useHub.getState().setWelcomeOpen(false),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (id) => clearTimeout(id as number),
+    });
+  }
+  useEffect(() => () => finisher.current?.cancel(), []);
+  const finish = (o?: { fly?: boolean }) => finisher.current!.finish(o);
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
@@ -152,7 +153,10 @@ export function Welcome() {
         <WelcomeStep step={step} />
         <div style={{ ...row, marginTop: 8 }}>
           {step === 2 && ready.length === 0 && (
-            <Pill variant="glass" onClick={() => openSettings('providers')}>
+            <Pill variant="glass" onClick={() => {
+                finish({ fly: false });
+                openSettings('providers');
+              }}>
               {t('welcome.ais.connect')}
             </Pill>
           )}
@@ -187,7 +191,7 @@ export function Welcome() {
             <li key={i} aria-current={i + 1 === step ? 'step' : undefined} style={{ ...dot(i + 1 <= step), opacity: i + 1 === step ? 1 : 0.5 }} />
           ))}
         </ol>
-        <button type="button" onClick={finish} className="text-xs text-text-muted underline">
+        <button type="button" onClick={() => finish()} className="text-xs text-text-muted underline">
           {t('welcome.skip')}
         </button>
       </div>

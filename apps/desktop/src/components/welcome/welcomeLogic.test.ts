@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CliToolStatus } from '@hub/shared';
-import { flyDelta, readyProviders, shouldOpenWelcome } from './welcomeLogic';
+import { flyDelta, readyProviders } from './welcomeLogic';
+import { shouldOpenWelcome } from './welcomeGate';
 
 const base = { mode: 'live' as const, connected: 'ws' as const, seen: false, taskCount: 0 };
 const cli = (id: string, installed: boolean, authenticated?: boolean): CliToolStatus =>
@@ -43,5 +44,66 @@ describe('flyDelta', () => {
     expect(d.scale).toBeCloseTo(28 / 160);
     expect(d.dx).toBe(20 + 14 - 480);
     expect(d.dy).toBe(20 + 14 - 280);
+  });
+});
+
+import { vi } from 'vitest';
+import { FLY_MS, createFinisher } from './welcomeLogic';
+import { ONBOARDING_SEEN_KEY } from './welcomeGate';
+
+describe('createFinisher', () => {
+  const make = (over: Record<string, unknown> = {}) => {
+    const setItem = vi.fn();
+    const close = vi.fn();
+    const fly = vi.fn(() => true as boolean | void);
+    const st = vi.fn((_fn: () => void, _ms: number) => 7);
+    const ct = vi.fn();
+    const f = createFinisher({ storage: () => ({ setItem }), reducedMotion: () => false, fly, close, setTimeout: st, clearTimeout: ct, ...over } as never);
+    return { f, setItem, close, fly, st, ct };
+  };
+  it('writes the seen key and closes after FLY_MS when it flies', () => {
+    const { f, setItem, close, fly, st } = make();
+    f.finish();
+    expect(setItem).toHaveBeenCalledWith(ONBOARDING_SEEN_KEY, '1');
+    expect(fly).toHaveBeenCalled();
+    expect(st).toHaveBeenCalledWith(close, FLY_MS);
+    expect(close).not.toHaveBeenCalled();
+  });
+  it('closes immediately under reduced motion', () => {
+    const { f, close, fly, st } = make({ reducedMotion: () => true });
+    f.finish();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(fly).not.toHaveBeenCalled();
+    expect(st).not.toHaveBeenCalled();
+  });
+  it('closes immediately with fly:false, still marking it seen', () => {
+    const { f, close, setItem, fly } = make();
+    f.finish({ fly: false });
+    expect(setItem).toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(fly).not.toHaveBeenCalled();
+  });
+  it('closes immediately when there is nothing to animate', () => {
+    const { f, close } = make({ fly: () => false });
+    f.finish();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+  it('is idempotent', () => {
+    const { f, setItem, st } = make();
+    f.finish();
+    f.finish({ fly: false });
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(st).toHaveBeenCalledTimes(1);
+  });
+  it('swallows storage errors', () => {
+    const { f, close } = make({ storage: () => { throw new Error('blocked'); } });
+    expect(() => f.finish({ fly: false })).not.toThrow();
+    expect(close).toHaveBeenCalled();
+  });
+  it('cancel clears the pending close', () => {
+    const { f, ct } = make();
+    f.finish();
+    f.cancel();
+    expect(ct).toHaveBeenCalledWith(7);
   });
 });
