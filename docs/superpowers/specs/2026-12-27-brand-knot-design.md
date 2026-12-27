@@ -81,4 +81,24 @@ Después siguen el título y el texto actuales del paso 1. Un clic o una tecla d
 - Gate completo y prueba manual con el usuario.
 
 ## 11. Notas de implementación
-(Se completan al cerrar la fase.)
+### Decisiones (Ruling)
+- Tope de la fase fijado en 168500 B de JS eager: la fase anterior dejó 24 B de margen y la marca necesita unos cientos de bytes eager (coste: +0,5 kB eager).
+- Con la mascota apagada la bienvenida sigue reproduciendo la apertura del nudo: la marca es el sentido del §6.1 (coste: unos pocos bytes diferidos).
+
+### Menores diferidos
+- El test del Logo no comprueba las variables CSS por tema.
+- El helper `make` de `welcomeLogic.test.ts` sigue con `as never`.
+- La ref `started` de MiniCity se fija con datos vacíos o bajo StrictMode.
+- El pase de etiquetas de la ciudad asigna una clausura, un sort y un Set por fotograma (unas 50 etiquetas, solo en fotogramas renderizados).
+
+### Extras pedidos por el usuario durante las pruebas
+- **Colores de texto por tema** (d67bb85): el usuario vio que los textos no se ajustaban al tema. Se añadieron `text`, `text-2` y `text-muted` por tema (espresso sin cambios) y todos pasan contraste >= 4,5; los colores en línea pasaron a `var(--color-text*)`. CSS 89969 B (31 B de margen), eager 168109 B.
+- **Terminales, canvas de agentes y ciudad siguen el tema** (4ccb881): el usuario pidió que las terminales xterm, el canvas de agentes y los edificios (con un color distinto por tema) lo siguieran, y que los botones no se juntaran. Se tiñeron terminales, canvas y edificios, y se corrigió el solape de la barra de herramientas. CSS 89811 B, eager 168493 B (7 B de margen).
+- **Revisión del barrido y primera ronda de arreglos** (28ad91d): quedaba un Important (los grupos de la barra aún podían solaparse en anchos estrechos) y menores (rgba de xterm, tonos de edificio perezosos, vidrio de TaskCard, tests). El usuario pidió además arreglar las etiquetas de la ciudad (colisión). Los grupos de la barra ahora se parten y se añadió el colisionador de etiquetas.
+- **La Ciudad pasa a carga diferida**: antes era eager a través de MapScreen; ahora es lazy, y el eager bajó a 138276 B (CSS 89788 B). El tope de 168500 B quedó por tanto muy holgado.
+- **Segunda ronda** (5e04b5f): el colisionador no leía las etiquetas porque `Html` se renderiza de forma asíncrona y la ref era null al registrarse; ahora lee las etiquetas cuando se montan. Re-revisión: APPROVE.
+- **Tercera ronda** (555f948): el usuario vio que aún había cosas marrones (calles y lo que está sobre el edificio). Techos, calles y miniaturas de tareas siguen el tema; eager 138912 B. Las calles de espresso quedan algo más claras.
+- **Cuarta ronda** (b2d042a): minimapa neutro, instancias de tareas, visor, brillos y `roadDim` temáticos, verificado por grep.
+- **Panel de Lumi** (30a8f5a): el usuario vio el modal quedar por detrás y a Lumi demasiado estática; el panel ahora mide su ancla, elige el lado con más espacio y limita `maxHeight` para caber siempre en la ventana.
+- Idea aprobada pero fuera de esta fase: que Lumi comente lo que pasa en pantalla (PR, CI, errores) con un modelo pequeño, con los errores enviables a un agente y un modo automático configurable.
+

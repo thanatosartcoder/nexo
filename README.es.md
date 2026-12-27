@@ -117,6 +117,14 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 - Los textos de la bienvenida y de la lista viven en **espacios de nombres i18n de carga diferida**, así que no cuestan nada hasta que se necesitan.
 - Para volver a ver la bienvenida, abre las devtools en un repo sin tareas y ejecuta `localStorage.removeItem('nexo:onboarding-seen')`.
 
+### El nudo de la marca y un tema que llega a todo
+
+- **Una sola marca, el nudo**: el icono de la app es el nudo sobre bronce, y la bandeja y el logo dentro de la app usan la misma marca.
+- **La bienvenida abre con el nudo**: se dibuja solo, una chispa se desprende y se convierte en Lumi, la chispa viaja por los pasos y un pulso final ilumina el logo.
+- **Toda la interfaz sigue el tema elegido**: el texto, el acento del logo, las terminales, el canvas de agentes, y los edificios, techos, calles y minimapa de la ciudad.
+- **Las etiquetas de la ciudad nunca se apilan**: las que se solapan se ocultan en vez de amontonarse.
+- **Las barras de herramientas se parten en líneas** en vez de solaparse cuando la ventana es estrecha.
+
 ### Cuotas y uso
 
 Porcentaje usado de cada ventana, cuándo se reinicia y si llegas con el ritmo actual; informe semanal con lo que habría costado por API, éxito al primer intento y desperdicio; comparativa de calidad y costo por modelo y rol. Con el icono de la **barra de menús** ves las cuotas sin abrir la ventana.
@@ -305,7 +313,7 @@ Conexiones a internet: la descarga del modelo de embeddings la primera vez (Hugg
 
 ## Estado
 
-Las fases 0 a 20 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida.
+Las fases 0 a 21 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, y el nudo de la marca con un tema que llega a todo.
 
 La lista completa, con lo que se verificó en cada fase, está en **[docs/ESTADO.md](docs/ESTADO.md)**.
 
