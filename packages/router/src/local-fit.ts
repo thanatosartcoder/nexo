@@ -20,18 +20,31 @@ export function estimateFit(x: { sizeGb?: number; paramsB?: number; ctx?: number
   return { fit: needGb <= b * 0.8 ? 'good' : needGb <= b ? 'tight' : 'no', needGb };
 }
 
+/**
+ * Fills `configuredContext` for models that are not loaded: their own `num_ctx` wins; otherwise the context
+ * observed on a model this server loaded (`OLLAMA_CONTEXT_LENGTH` is not visible remotely), capped at the
+ * model's trained maximum. Loaded and cloud models are left alone.
+ */
+export function withServerContext(details: LocalModelDetails[], observedServerContext: number | undefined): LocalModelDetails[] {
+  return details.map((d) => {
+    if (d.cloud || d.loadedContext !== undefined || d.configuredContext !== undefined || observedServerContext === undefined) return d;
+    return { ...d, configuredContext: d.maxContext !== undefined ? Math.min(observedServerContext, d.maxContext) : observedServerContext };
+  });
+}
+
 export function fitModel(d: LocalModelDetails, m: MachineInfo, firstTokenMs?: number): LocalModelFit {
   if (d.cloud) return { ...d, fit: 'unknown', agent: 'unknown', notes: [msg('local.cloudModel')] };
+  const ctx = d.loadedContext ?? d.configuredContext;
   const { fit, needGb } = estimateFit(
-    { ...(d.sizeGb !== undefined ? { sizeGb: d.sizeGb } : {}), ...(d.paramsB !== undefined ? { paramsB: d.paramsB } : {}), ...(d.loadedContext !== undefined ? { ctx: d.loadedContext } : {}) },
+    { ...(d.sizeGb !== undefined ? { sizeGb: d.sizeGb } : {}), ...(d.paramsB !== undefined ? { paramsB: d.paramsB } : {}), ...(ctx !== undefined ? { ctx } : {}) },
     m,
   );
   const notes: Msg[] = [];
-  if (d.loadedContext !== undefined && d.loadedContext < AGENT_MIN_CONTEXT) notes.push(msg('local.smallContext', { context: d.loadedContext }));
+  if (ctx !== undefined && ctx < AGENT_MIN_CONTEXT) notes.push(msg('local.smallContext', { context: ctx }));
   if (firstTokenMs !== undefined && firstTokenMs >= SLOW_FIRST_TOKEN_MS) notes.push(msg('local.slowFirstToken', { seconds: Math.round(firstTokenMs / 1000) }));
   let agent: LocalModelFit['agent'];
   if (d.tools === false || fit === 'no' || notes.length) agent = 'internalOnly';
-  else if (d.tools === undefined || d.loadedContext === undefined) agent = 'unknown';
+  else if (d.tools === undefined || ctx === undefined) agent = 'unknown';
   else agent = 'yes';
   return { ...d, fit, ...(needGb !== undefined ? { needGb } : {}), agent, notes };
 }

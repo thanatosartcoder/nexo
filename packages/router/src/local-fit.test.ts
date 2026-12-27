@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_MIN_CONTEXT, contextGb, estimateFit, fitModel, isCloudModel, recommend } from './local-fit';
-const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84 };
-const M16pc = { totalRamGb: 16, freeRamGb: 8, chip: 'x86', unifiedMemory: false, diskFreeGb: 5 };
+import { AGENT_MIN_CONTEXT, contextGb, estimateFit, fitModel, isCloudModel, recommend, withServerContext } from './local-fit';
+const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84, formFactor: 'laptop' as const };
+const M16pc = { totalRamGb: 16, freeRamGb: 8, chip: 'x86', unifiedMemory: false, diskFreeGb: 5, formFactor: 'unknown' as const };
 
 describe('local-fit', () => {
   it('context memory grows with context and size', () => {
@@ -43,5 +43,29 @@ describe('local-fit', () => {
     expect(r.map((x) => x.id)).toEqual(['qwen2.5-coder:3b', 'qwen2.5-coder:7b', 'qwen2.5-coder:14b', 'qwen2.5-coder:32b']);
     expect(r[0]).toMatchObject({ pull: 'ollama pull qwen2.5-coder:3b', fitsDisk: true });
     expect(r[3]).toMatchObject({ fit: 'no', fitsDisk: false });
+  });
+  it('a model that is not loaded uses the context the server is configured with', () => {
+    const base = { id: 'gemma4:e4b', sizeGb: 8.8, paramsB: 8.1, tools: true, cloud: false };
+    const r = fitModel({ ...base, configuredContext: 32768 }, M24);
+    expect(r.agent).toBe('yes');
+    expect(r.needGb).toBeCloseTo(8.8 + contextGb(8.1, 32768), 5);
+    const small = fitModel({ ...base, configuredContext: 8192 }, M24);
+    expect(small.agent).toBe('internalOnly');
+    expect(small.notes.map((n) => n.code)).toContain('local.smallContext');
+    // The loaded context wins over the configured one.
+    expect(fitModel({ ...base, loadedContext: 4096, configuredContext: 32768 }, M24).agent).toBe('internalOnly');
+    expect(fitModel(base, M24).agent).toBe('unknown');
+  });
+  it('withServerContext: num_ctx first, then the observed server context capped by the model maximum', () => {
+    const d = [
+      { id: 'a', cloud: false, configuredContext: 16384, maxContext: 131072 },
+      { id: 'b', cloud: false, maxContext: 131072 },
+      { id: 'c', cloud: false, maxContext: 8192 },
+      { id: 'd', cloud: false },
+      { id: 'e', cloud: false, loadedContext: 4096 },
+      { id: 'f', cloud: true },
+    ];
+    expect(withServerContext(d, 32768).map((x) => x.configuredContext)).toEqual([16384, 32768, 8192, 32768, undefined, undefined]);
+    expect(withServerContext(d, undefined).map((x) => x.configuredContext)).toEqual([16384, undefined, undefined, undefined, undefined, undefined]);
   });
 });

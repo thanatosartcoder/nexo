@@ -45,7 +45,7 @@ import {
 import { budgetLevel, type FlowStep } from '@hub/workflows';
 import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
-import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey } from '@hub/router';
+import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey, withServerContext } from '@hub/router';
 import { readMachine } from './machine';
 import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
@@ -1065,7 +1065,15 @@ export class Orchestrator {
       }
     }
     const machine = await this.machineReader();
-    const fits = (details ?? ids.map((id) => ({ id, cloud: false }))).map((d) => fitModel(d, machine, d.id === probeModel ? firstMs : undefined));
+    // The probe loaded its model, so /api/ps now shows the context this server really loads with
+    // (OLLAMA_CONTEXT_LENGTH is not visible remotely). Models that are not loaded are judged with it.
+    let resolved = details;
+    if (details && probeModel) {
+      const observed = (await client.loadedContexts()).get(probeModel);
+      const withProbe = details.map((d) => (d.id === probeModel && d.loadedContext === undefined && observed !== undefined ? { ...d, loadedContext: observed } : d));
+      resolved = withServerContext(withProbe, observed ?? withProbe.find((d) => d.id === probeModel)?.loadedContext);
+    }
+    const fits = (resolved ?? ids.map((id) => ({ id, cloud: false }))).map((d) => fitModel(d, machine, d.id === probeModel ? firstMs : undefined));
     this.emit({ t: 'local.testResult', ok: true, ids, fits, machine, recommendations: recommend(machine), ms, ...(jsonSchema !== undefined ? { jsonSchema } : {}) });
   }
 

@@ -87,6 +87,22 @@ export class LocalClient {
    * Model details from Ollama's own API (`/api/tags`, `/api/show`, `/api/ps`).
    * `undefined` means the server is not Ollama. Per-model lookups that fail only leave fields out.
    */
+  /** Context length of each model Ollama has loaded right now (`/api/ps`). Empty on any failure. */
+  async loadedContexts(): Promise<Map<string, number>> {
+    const loaded = new Map<string, number>();
+    try {
+      const res = await this.req('/api/ps', undefined, this.timeoutMs, this.root);
+      if (res.ok) {
+        for (const m of ((await res.json()) as { models?: { name?: unknown; context_length?: unknown }[] }).models ?? []) {
+          if (typeof m.name === 'string' && typeof m.context_length === 'number') loaded.set(m.name, m.context_length);
+        }
+      }
+    } catch {
+      /* no loaded-context info */
+    }
+    return loaded;
+  }
+
   async ollamaDetails(): Promise<LocalModelDetails[] | undefined> {
     const root = (path: string, init?: RequestInit) => this.req(path, init, this.timeoutMs, this.root);
     let tags: { name?: unknown; size?: unknown; details?: { parameter_size?: unknown } }[];
@@ -97,17 +113,7 @@ export class LocalClient {
     } catch {
       return undefined;
     }
-    const loaded = new Map<string, number>();
-    try {
-      const res = await root('/api/ps');
-      if (res.ok) {
-        for (const m of ((await res.json()) as { models?: { name?: unknown; context_length?: unknown }[] }).models ?? []) {
-          if (typeof m.name === 'string' && typeof m.context_length === 'number') loaded.set(m.name, m.context_length);
-        }
-      }
-    } catch {
-      /* no loaded-context info */
-    }
+    const loaded = await this.loadedContexts();
     const round1 = (n: number) => Math.round(n * 10) / 10;
     const parseParams = (s: unknown): number | undefined => {
       const m = typeof s === 'string' ? /^([\d.]+)\s*([BMK])$/i.exec(s.trim()) : null;
@@ -127,13 +133,17 @@ export class LocalClient {
       }
       let paramsB = parseParams(t.details?.parameter_size);
       let tools: boolean | undefined;
+      let configuredContext: number | undefined;
+      let maxContext: number | undefined;
       try {
         const res = await root('/api/show', { method: 'POST', body: JSON.stringify({ model: id }) });
         if (res.ok) {
-          const s = (await res.json()) as { capabilities?: unknown; model_info?: Record<string, unknown> };
+          const s = (await res.json()) as { capabilities?: unknown; parameters?: unknown; model_info?: Record<string, unknown> };
           if (Array.isArray(s.capabilities)) tools = s.capabilities.includes('tools');
           const count = s.model_info?.['general.parameter_count'];
           if (paramsB === undefined && typeof count === 'number') paramsB = round1(count / 1e9);
+          configuredContext = parseNumCtx(s.parameters);
+          maxContext = modelMaxContext(s.model_info);
         }
       } catch {
         /* leave tools/params unknown */
@@ -144,10 +154,30 @@ export class LocalClient {
         ...(size !== undefined ? { sizeGb: round1(size / 2 ** 30) } : {}),
         ...(paramsB !== undefined ? { paramsB } : {}),
         ...(ctx !== undefined ? { loadedContext: ctx } : {}),
+        ...(configuredContext !== undefined ? { configuredContext } : {}),
+        ...(maxContext !== undefined ? { maxContext } : {}),
         ...(tools !== undefined ? { tools } : {}),
         cloud: false,
       });
     }
     return out;
   }
+}
+
+/** `num_ctx` from the Modelfile parameters text of `/api/show` (one "name   value" pair per line). */
+export function parseNumCtx(parameters: unknown): number | undefined {
+  if (typeof parameters !== 'string') return undefined;
+  const m = /^\s*num_ctx\s+(\d+)\s*$/m.exec(parameters);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** The trained maximum context: `<general.architecture>.context_length`, or any `*.context_length` key. */
+export function modelMaxContext(info: Record<string, unknown> | undefined): number | undefined {
+  if (!info) return undefined;
+  const arch = info['general.architecture'];
+  const direct = typeof arch === 'string' ? info[`${arch}.context_length`] : undefined;
+  if (typeof direct === 'number') return direct;
+  for (const [k, v] of Object.entries(info)) if (k.endsWith('.context_length') && typeof v === 'number') return v;
+  return undefined;
 }

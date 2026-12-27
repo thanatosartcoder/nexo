@@ -19,12 +19,17 @@ let ollama = false;
 let hang = false;
 let chatModels: string[] = [];
 let auths: (string | undefined)[] = [];
-const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84 };
+const M24 = { totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84, formFactor: 'laptop' as const };
+/** Cold server: nothing is loaded until the probe's chat lands, and llama3.2 is installed too. */
+let cold = false;
+let chatted = false;
 
 beforeEach(async () => {
   now = 1_000_000;
   ollama = false;
   hang = false;
+  cold = false;
+  chatted = false;
   chatModels = [];
   auths = [];
   srv = createServer((req, res) => {
@@ -40,14 +45,17 @@ beforeEach(async () => {
             models: [
               { name: 'gemma4:31b-cloud', size: 342, details: {} },
               { name: 'qwen2.5-coder:14b', size: 9_000_000_000, details: { parameter_size: '14.8B' } },
+              ...(cold ? [{ name: 'llama3.2', size: 2_000_000_000, details: { parameter_size: '3.2B' } }] : []),
             ],
           }),
         );
-      if (ollama && req.url === '/api/show') return res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: {} }));
-      if (ollama && req.url === '/api/ps') return res.end(JSON.stringify({ models: [{ name: 'qwen2.5-coder:14b', context_length: 32768 }] }));
+      if (ollama && req.url === '/api/show') return res.end(JSON.stringify({ capabilities: ['completion', 'tools'], model_info: cold ? { 'general.architecture': 'llama', 'llama.context_length': 131072 } : {} }));
+      if (ollama && req.url === '/api/ps')
+        return res.end(JSON.stringify({ models: cold && !chatted ? [] : [{ name: 'qwen2.5-coder:14b', context_length: 32768 }] }));
       if (req.url === '/v1/chat/completions') {
         try {
           chatModels.push(JSON.parse(body).model);
+          chatted = true;
         } catch {
           /* ignore */
         }
@@ -266,6 +274,19 @@ describe('local provider in the core', () => {
     expect(res.fits?.find((f) => f.id === 'qwen2.5-coder:14b')).toMatchObject({ cloud: false, agent: 'yes', loadedContext: 32768 });
     // The cloud model is listed first by Ollama; the probe must skip it.
     expect(chatModels).toEqual(['qwen2.5-coder:14b']);
+  });
+
+  it('on a cold server, models that are not loaded take the context the probe revealed', async () => {
+    ollama = true;
+    cold = true;
+    const { orch, events } = await setup();
+    orch.machineReader = async () => M24;
+    await orch.handle({ c: 'local.test', baseUrl: base });
+    const res = events.findLast((e) => e.t === 'local.testResult') as Extract<HubEvent, { t: 'local.testResult' }>;
+    expect(chatModels).toEqual(['qwen2.5-coder:14b']);
+    expect(res.fits?.find((f) => f.id === 'qwen2.5-coder:14b')).toMatchObject({ agent: 'yes', loadedContext: 32768 });
+    expect(res.fits?.find((f) => f.id === 'llama3.2')).toMatchObject({ agent: 'yes', configuredContext: 32768, maxContext: 131072 });
+    expect(res.fits?.find((f) => f.id === 'llama3.2')).not.toHaveProperty('loadedContext');
   });
 
   it('a probe that times out marks the model slow, internal-only and leaves jsonSchema unknown', async () => {

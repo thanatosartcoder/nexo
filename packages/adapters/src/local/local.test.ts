@@ -58,8 +58,8 @@ const listen = async () => {
         return res.end(
           JSON.stringify(
             model === 'gemma4:e4b'
-              ? { capabilities: ['completion', 'tools'], model_info: { 'general.parameter_count': 8074934862 } }
-              : { capabilities: ['completion', 'tools', 'thinking'], model_info: {} },
+              ? { capabilities: ['completion', 'tools'], parameters: 'temperature                    1\ntop_k                          64', model_info: { 'general.parameter_count': 8074934862, 'general.architecture': 'gemma4', 'gemma4.context_length': 131072 } }
+              : { capabilities: ['completion', 'tools', 'thinking'], parameters: 'num_ctx                        16384\nstop                           "<|im_end|>"', model_info: { 'qwen3.context_length': 40960 } },
           ),
         );
       }
@@ -124,11 +124,17 @@ describe('LocalClient Ollama details', () => {
   it('reads size, parameters, tools and loaded context, and skips cloud models', async () => {
     ollama = true;
     expect(await new LocalClient({ baseUrl: base }).ollamaDetails()).toEqual([
-      { id: 'qwen3:14b', sizeGb: 8.6, paramsB: 14.8, tools: true, cloud: false },
+      { id: 'qwen3:14b', sizeGb: 8.6, paramsB: 14.8, configuredContext: 16384, maxContext: 40960, tools: true, cloud: false },
       { id: 'gemma4:31b-cloud', cloud: true },
-      { id: 'gemma4:e4b', sizeGb: 8.8, paramsB: 8.1, loadedContext: 32768, tools: true, cloud: false },
+      { id: 'gemma4:e4b', sizeGb: 8.8, paramsB: 8.1, loadedContext: 32768, maxContext: 131072, tools: true, cloud: false },
     ]);
     expect(showCalls).not.toContain('gemma4:31b-cloud');
+  });
+  it('loadedContexts reads /api/ps and is empty when the server is not Ollama', async () => {
+    ollama = true;
+    expect(await new LocalClient({ baseUrl: base }).loadedContexts()).toEqual(new Map([['gemma4:e4b', 32768]]));
+    ollama = false;
+    expect(await new LocalClient({ baseUrl: base }).loadedContexts()).toEqual(new Map());
   });
   it('returns undefined for a server that is not Ollama', async () => {
     expect(await new LocalClient({ baseUrl: base }).ollamaDetails()).toBeUndefined();

@@ -1037,18 +1037,33 @@ export interface PrPanelError {
 }
 
 /** This computer, as far as local AI is concerned. */
+export type MachineFormFactor = 'laptop' | 'desktop' | 'mini' | 'tower' | 'unknown';
 export interface MachineInfo {
   totalRamGb: number;
+  /** Memory the OS can hand out now, reclaimable cache included (not just `os.freemem()`). */
   freeRamGb: number;
   chip: string;
   unifiedMemory: boolean;
   diskFreeGb?: number;
+  diskTotalGb?: number;
+  /** Hardware maker, e.g. "Apple" or "Lenovo". Omitted when it cannot be read. */
+  vendor?: string;
+  /** Marketing model name, e.g. "MacBook Air". Omitted when it cannot be read. */
+  model?: string;
+  formFactor: MachineFormFactor;
 }
 export interface LocalModelDetails {
   id: string;
   sizeGb?: number;
   paramsB?: number;
   loadedContext?: number;
+  /**
+   * Context the server will use when it loads this model: the model's `num_ctx`, or else the context seen on
+   * a model loaded by this server, capped at `maxContext`. Only used while the model is not loaded.
+   */
+  configuredContext?: number;
+  /** The model's trained maximum context (`<arch>.context_length` in `/api/show`). */
+  maxContext?: number;
   tools?: boolean;
   cloud: boolean;
 }
