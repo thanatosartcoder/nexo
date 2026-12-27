@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Code2, FileDiff, FolderGit2, GitBranch, Loader2, RefreshCw, SquareArrowOutUpRight, Terminal as TerminalIcon, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Code2, FileDiff, GitBranch, Loader2, RefreshCw, SquareArrowOutUpRight, Terminal as TerminalIcon, Trash2, X } from 'lucide-react';
 import type { WorktreeView } from '@hub/shared';
 import { openWorktree } from '../state/openWorktree';
 import { useHub } from '../state/store';
 import { Glass, Pill, ProviderBadge, cx } from '../components/primitives';
+import { EmptyState } from '../components/EmptyState';
 import { StatusBadge } from '../components/TaskCard';
 import { fmt, useT, type MessageKey } from '../i18n';
 
@@ -214,11 +215,8 @@ export function WorktreesScreen() {
             <Loader2 size={15} className="animate-spin" /> {t('worktrees.reading')}
           </p>
         ) : list.length === 0 ? (
-          <div className="grid h-full place-items-center p-10 text-center">
-            <div>
-              <FolderGit2 size={28} className="mx-auto text-text-muted" />
-              <p className="mt-3 text-sm text-text-2">{t('worktrees.empty')}</p>
-            </div>
+          <div className="grid h-full place-items-center p-10">
+            <EmptyState pose="sandcastle" title={t('empty.worktrees')} hint={t('worktrees.empty')} />
           </div>
         ) : (
           <>

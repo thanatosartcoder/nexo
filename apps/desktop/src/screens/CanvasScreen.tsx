@@ -22,6 +22,7 @@ import { color, providerColor } from '@hub/ui';
 import { StepFields } from '../components/StepFields';
 import { ModelOptions, Select, TextArea } from '../components/fields';
 import { Glass, Pill, ProviderIcon, cx } from '../components/primitives';
+import { EmptyState } from '../components/EmptyState';
 import { checkDraft, draftFromEntry, fmtTokens, roleGuide, roleName, stepLabel, stepPath, useDraftActions } from '../state/flowDraft';
 import { useHub } from '../state/store';
 import { describeMsg, useT } from '../i18n';
@@ -748,7 +749,9 @@ function Pipeline({ target }: { target: Target }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
         <div className="hub-flow glass relative min-h-0 flex-1 overflow-hidden rounded-[var(--radius-canvas)] !bg-[rgb(20_15_12/0.55)]" onDragOver={(e) => mode !== 'off' && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))} onDrop={onDrop}>
           {stepData.length === 0 ? (
-            <p className="grid h-full place-items-center text-sm text-text-muted">{editing ? t('canvas.emptyEditing') : t('canvas.empty')}</p>
+            <div className="grid h-full place-items-center">
+              <EmptyState pose="drawing" title={t('empty.canvas')} hint={editing ? t('canvas.emptyEditing') : undefined} />
+            </div>
           ) : (
             <ReactFlow
               nodes={nodes}

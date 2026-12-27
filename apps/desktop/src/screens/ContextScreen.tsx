@@ -4,6 +4,7 @@ import type { MemoryEntry, MemorySource } from '@hub/shared';
 import { Field, Select, TextArea, TextInput } from '../components/fields';
 import { MarkdownView } from '../components/MarkdownView';
 import { Count, Glass, Pill, cx } from '../components/primitives';
+import { EmptyState } from '../components/EmptyState';
 import { memoryBody, memoryTitle } from '../state/memoryText';
 import { useHub, type ContextTab } from '../state/store';
 import { fmt, useT, type MessageKey } from '../i18n';
@@ -35,7 +36,7 @@ function fmtDate(iso: string): string {
 /** Rich GFM Markdown preview for CONTEXT.md using shared XSS-safe MarkdownView. */
 function MarkdownPreview({ text }: { text: string }) {
   const t = useT();
-  if (!text.trim()) return <p className="text-sm text-text-muted">{t('context.memory.contextEmpty')}</p>;
+  if (!text.trim()) return <EmptyState pose="reading" title={t('empty.context')} hint={t('context.memory.contextEmpty')} />;
   return <MarkdownView content={text} />;
 }
 

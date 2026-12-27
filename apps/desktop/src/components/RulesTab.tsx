@@ -7,6 +7,7 @@ import { ROLES } from '@hub/workflows';
 import { Field, TextInput } from './fields';
 import { BodyEditor, LibrarySearch, ScopeChips, ScopeFields, copyText, parseTags, useLibraryFilter, useScopeContext } from './LibraryParts';
 import { Count, Glass, Pill, Toggle, cx } from './primitives';
+import { EmptyState } from './EmptyState';
 import { useHub } from '../state/store';
 import { roleName } from '../state/roleLabels';
 import { useT } from '../i18n';
@@ -162,7 +163,7 @@ export function RulesTab() {
         <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
           {filtered.length === 0 ? (
             <li className="py-10 text-center text-[13px] text-text-muted">
-              {rules.length ? t('context.rules.noneMatch') : t('context.rules.noneYet')}
+              {rules.length ? t('context.rules.noneMatch') : <EmptyState pose="reading" title={t('empty.context')} hint={t('context.rules.noneYet')} />}
             </li>
           ) : (
             filtered.map((r) => {

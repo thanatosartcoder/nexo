@@ -44,6 +44,7 @@ import { MiniCiBar, PrCiPipeline, summarizeChecks } from '../components/PrCiPipe
 import { PrCreateModal } from '../components/PrCreateModal';
 import { MarkdownView } from '../components/MarkdownView';
 import { Glass, Pill, cx } from '../components/primitives';
+import { EmptyState } from '../components/EmptyState';
 import { useHub } from '../state/store';
 import { slotParts, uiText, type UiText } from '../state/uiText';
 import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
@@ -1302,6 +1303,13 @@ export function PrsScreen() {
               <Loader2 size={20} className="animate-spin text-text-muted" />
               <p className="text-xs text-text-muted">{t('prs.loadingList')}</p>
             </div>
+          ) : filteredPrs.length === 0 && !search.trim() ? (
+            <EmptyState
+              pose="fishing"
+              title={t('empty.prs')}
+              hint={uiFilter === 'mine' ? t('prs.empty.mine') : uiFilter === 'review' ? t('prs.empty.review') : uiFilter === 'drafts' ? t('prs.empty.drafts') : t('prs.empty.default')}
+              action={uiFilter === 'mine' || uiFilter === 'review' || uiFilter === 'drafts' ? undefined : { label: t('prs.createPr'), onClick: () => setCreateOpen(true) }}
+            />
           ) : filteredPrs.length === 0 ? (
             <div className="rounded-[var(--radius-card)] border border-line bg-glass px-4 py-10 text-center">
               <p className="text-sm font-medium text-text-2">{t('prs.empty.title')}</p>

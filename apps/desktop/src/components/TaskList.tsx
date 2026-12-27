@@ -3,6 +3,7 @@ import { useHub } from '../state/store';
 import { matchesFilters, useFilters } from '../state/filters';
 import { TaskCard } from './TaskCard';
 import { Count } from './primitives';
+import { EmptyState } from './EmptyState';
 import { useT } from '../i18n';
 
 /** Contextual list column (~340 px), selection synced with the city. */
@@ -40,7 +41,7 @@ export function TaskList({ title }: { title?: string }) {
           />
         ))}
         {visible.length === 0 && (
-          <p className="px-1 py-6 text-sm text-text-muted">{t('tasks.list.empty')}</p>
+          <EmptyState pose="notebook" title={t('empty.tasks')} hint={t('tasks.list.empty')} />
         )}
       </div>
     </section>

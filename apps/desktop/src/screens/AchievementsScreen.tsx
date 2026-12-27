@@ -4,6 +4,7 @@ import { RANKS } from '@hub/gamification';
 import type { AchievementView, CosmeticId, CosmeticView, WeeklyGoalView } from '@hub/shared';
 import { color } from '@hub/ui';
 import { Glass, Pill, Toggle, cx } from '../components/primitives';
+import { EmptyState } from '../components/EmptyState';
 import { useHub } from '../state/store';
 import { fmt, useT } from '../i18n';
 import {
@@ -273,7 +274,11 @@ export function AchievementsScreen() {
             {list.map((a) => (
               <AchievementCard key={a.id} a={a} active={current?.id === a.id} onClick={() => setSelected(a.id)} />
             ))}
-            {!list.length && <p className="col-span-full py-6 text-center text-sm text-text-muted">{t('achievements.empty')}</p>}
+            {!list.length && (
+              <div className="col-span-full">
+                <EmptyState pose="trophy" title={t('empty.achievements')} />
+              </div>
+            )}
           </div>
           {current && <Detail a={current} cosmetic={game.cosmetics.find((c) => c.id === current.cosmetic)} />}
         </div>

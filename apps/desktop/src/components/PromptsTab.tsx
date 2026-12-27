@@ -5,6 +5,7 @@ import { extractPromptVariables, slugifyLibraryName } from '@hub/shared';
 import { Field, TextInput } from './fields';
 import { BodyEditor, Chip, LibrarySearch, ScopeChips, ScopeFields, copyText, parseTags, useLibraryFilter, useScopeContext } from './LibraryParts';
 import { Count, Glass, Pill, cx } from './primitives';
+import { EmptyState } from './EmptyState';
 import { useHub } from '../state/store';
 import { useT } from '../i18n';
 
@@ -144,7 +145,7 @@ export function PromptsTab() {
         <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
           {filtered.length === 0 ? (
             <li className="py-10 text-center text-[13px] text-text-muted">
-              {prompts.length ? t('context.prompts.noneMatch') : t('context.prompts.noneYet')}
+              {prompts.length ? t('context.prompts.noneMatch') : <EmptyState pose="reading" title={t('empty.context')} hint={t('context.prompts.noneYet')} />}
             </li>
           ) : (
             filtered.map((p) => {
