@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Check, ChevronLeft, ChevronRight, Compass, Copy, FolderKanban, Keyboard, Plus, RefreshCw, Stethoscope, Trash2, Volume2, X } from 'lucide-react';
-import { LOCAL_API_KEY_MASK, type AssignmentTable, type HubSettings, type ModelPrice, ModelRef, NotificationPrefs, Provider, WorkspaceProfile } from '@hub/shared';
+import { LOCAL_API_KEY_MASK, type AssignmentTable, type HubSettings, type ModelPrice, type ModelRef, type NotificationPrefs, type Provider, type WorkspaceProfile } from '@hub/shared';
 import { THEME_LIST, themeGradientCss } from '@hub/ui';
 import { inTauri } from '../state/core';
 import { LOCAL_PRESETS, agentLabelKey, fitLabelKey, internalModelOptions, isLoopbackUrl } from '../state/localAi';
@@ -196,11 +196,18 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
   const [changingKey, setChangingKey] = useState(false);
   const [newKey, setNewKey] = useState('');
   const [testing, setTesting] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
   const [copied, setCopied] = useState<string>();
-  useEffect(() => setTesting(false), [result]);
+  useEffect(() => {
+    setTesting(false);
+    setTimedOut(false);
+  }, [result]);
   useEffect(() => {
     if (!testing) return;
-    const id = window.setTimeout(() => setTesting(false), TEST_TIMEOUT_MS);
+    const id = window.setTimeout(() => {
+      setTesting(false);
+      setTimedOut(true);
+    }, TEST_TIMEOUT_MS);
     return () => window.clearTimeout(id);
   }, [testing]);
 
@@ -211,12 +218,22 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
     if (baseUrl !== (local?.baseUrl ?? '')) saveLocal({ baseUrl });
   };
   const saveKey = () => {
-    if (newKey) saveLocal({ apiKey: newKey });
+    // The mask is reserved (the core reads it as "keep the stored key"), so it is never saved as a key.
+    if (newKey && newKey !== LOCAL_API_KEY_MASK) saveLocal({ apiKey: newKey });
     setNewKey('');
     setChangingKey(false);
   };
+  const cancelKey = () => {
+    setNewKey('');
+    setChangingKey(false);
+  };
+  const clearKey = () => {
+    saveLocal({ apiKey: '' });
+    cancelKey();
+  };
   const runTest = () => {
     setTesting(true);
+    setTimedOut(false);
     send({ c: 'local.test', baseUrl: url.trim(), ...(newKey ? { apiKey: newKey } : {}) });
   };
   const copy = (text: string) => {
@@ -258,11 +275,17 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
                 aria-label={t('settings.local.keyNew')}
                 value={newKey}
                 onChange={(e) => setNewKey(e.target.value)}
-                onBlur={saveKey}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') saveKey();
+                  if (e.key === 'Escape') cancelKey();
+                }}
                 className="max-w-xs"
               />
+              <Pill className="h-8 text-xs" disabled={!newKey || newKey === LOCAL_API_KEY_MASK} onClick={saveKey}>
+                {t('settings.local.keySave')}
+              </Pill>
               {hasKey && (
-                <Pill className="h-8 text-xs" onClick={() => (setNewKey(''), setChangingKey(false))}>
+                <Pill className="h-8 text-xs" onClick={cancelKey}>
                   {t('settings.local.keyCancel')}
                 </Pill>
               )}
@@ -274,6 +297,9 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
               </span>
               <Pill className="h-8 text-xs" onClick={() => setChangingKey(true)}>
                 {t('settings.local.keyChange')}
+              </Pill>
+              <Pill className="h-8 text-xs" onClick={clearKey}>
+                {t('settings.local.keyRemove')}
               </Pill>
             </>
           )}
@@ -290,7 +316,12 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
         </Pill>
       </div>
 
-      {result && !testing && (
+      {timedOut && !testing && (
+        <p role="status" className="text-sm text-danger">
+          {t('settings.local.testTimeout')}
+        </p>
+      )}
+      {result && !testing && !timedOut && (
         <p role="status" className={cx('text-sm', result.ok ? 'text-text' : 'text-danger')}>
           {result.ok
             ? [
@@ -343,7 +374,7 @@ function LocalAiSection({ settings, models }: { settings: HubSettings; models: M
                     {f.cloud && <span className="text-xs text-text-muted">{t('settings.local.cloud')}</span>}
                   </div>
                   {!f.cloud && (
-                    <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-2">
+                    <dl className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-2">
                       {f.sizeGb !== undefined && (
                         <div className="flex gap-1">
                           <dt className="text-text-muted">{t('settings.local.colSize')}</dt>

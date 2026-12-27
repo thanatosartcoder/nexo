@@ -115,6 +115,15 @@ describe('local api key redaction', () => {
     expect(orch.routing.settings().local?.apiKey).toBe('new-key');
   });
 
+  it('an empty key clears the stored one and the emitted settings carry no mask', async () => {
+    const { orch, events } = await setup();
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: base, apiKey: 'sk-secret' } } });
+    await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: base, apiKey: '' } } });
+    expect(orch.routing.settings().local).not.toHaveProperty('apiKey');
+    const last = events.findLast((e) => e.t === 'settings.updated') as Extract<HubEvent, { t: 'settings.updated' }>;
+    expect(last.settings.local).not.toHaveProperty('apiKey');
+  });
+
   it('local.test without a key falls back to the stored one', async () => {
     const { orch } = await setup();
     await orch.handle({ c: 'settings.update', patch: { local: { baseUrl: base, apiKey: 'sk-secret' } } });

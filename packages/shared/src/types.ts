@@ -510,13 +510,14 @@ export interface IntegrationSettings {
   linear?: { apiKey?: string };
 }
 
-/** Machine-wide settings of the local OpenAI-compatible model server (Fase 19). */
 /**
  * Stand-in for a stored local api key in everything sent to the UI (`settings.updated`, snapshot).
- * A patch whose `local.apiKey` is absent or equals this keeps the stored key.
+ * A patch whose `local.apiKey` is absent or equals this keeps the stored key; `''` clears it.
+ * Because of that, the mask itself cannot be used as a real key: the UI ignores it and the core reads it as "keep".
  */
 export const LOCAL_API_KEY_MASK = '••••';
 
+/** Machine-wide settings of the local OpenAI-compatible model server (Fase 19). */
 export interface LocalSettings {
   /** Root of the OpenAI-compatible API, e.g. http://127.0.0.1:11434/v1. Empty = no local provider. */
   baseUrl?: string;

@@ -97,6 +97,10 @@ export class Routing {
       const { apiKey: _drop, ...noKey } = globalPatch.local;
       const stored = globalCurrent.local?.apiKey;
       globalPatch.local = stored ? { ...noKey, apiKey: stored } : noKey;
+    } else if (globalPatch.local?.apiKey === '') {
+      // An empty key clears the stored one.
+      const { apiKey: _clear, ...noKey } = globalPatch.local;
+      globalPatch.local = noKey;
     }
     const nextGlobal = { ...globalCurrent, ...globalPatch };
     this.d.repo.setSetting('router', JSON.stringify(nextGlobal));
