@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { NotificationPrefs } from '@hub/shared';
+import type { NotificationPrefs, Provider } from '@hub/shared';
 import { THEMES, THEME_LIST, themeGradientCss, type ThemeId } from '@hub/ui';
 import { Lumi, useMascotEnabled } from '../lumi/Lumi';
 import { isNamespaceLoaded, loadNamespace, setLocale, useLocale, useT } from '../../i18n';
@@ -9,8 +9,12 @@ import { inTauri, pickAndAddRepo } from '../../state/core';
 import { formatShortcutBadge, useSetupChecks } from '../../state/setupChecks';
 import { useHub } from '../../state/store';
 import { themeText } from '../../state/themeLabel';
-import { FEATURE_IDS, FLY_MS, KNOWN_CLIS, WELCOME_STEPS, chipList, createFinisher, flyDelta, glowTransform, readyProviders, shouldFly } from './welcomeLogic';
-import { pickLanguage, pickTheme, toggleNotification } from './welcomeActions';
+import { FLY_MS, WELCOME_STEPS, createFinisher, flyDelta, glowTransform, shouldFly } from './welcomeLogic';
+import { fillNewTask, generateFlow, pickIdea, pickLanguage, pickTheme, toggleNotification } from './welcomeActions';
+import { FeatureStories } from './FeatureStories';
+import { AiOrbit } from './AiOrbit';
+import { MiniCity } from './MiniCity';
+import { starterIdeas } from './starterIdeas';
 import { WELCOME_CSS } from './welcomeStyles';
 
 /** Notification prefs offered in step 5; the rest stay in Settings → General. */
@@ -147,134 +151,31 @@ function QuickSettings() {
  * Body of one step, 0-based (no effects), exported so tests can render each step.
  * `lumi` is the big Lumi Welcome owns (it carries the fly ref); steps that feature her place it.
  */
-export function WelcomeStep({
-  step,
-  lumi,
-  onConnect,
-  onPick,
-}: {
-  step: number;
-  lumi?: ReactNode;
-  onConnect?: () => void;
-  onPick?: () => void;
-}) {
-  const t = useT();
-  const cliTools = useHub((s) => s.cliTools);
-  const localConfigured = useHub((s) => Boolean(s.settings?.local?.baseUrl));
-  const repos = useHub((s) => s.repos);
-  const mode = useHub((s) => s.mode);
-  const ready = readyProviders(cliTools, localConfigured);
+/** Lumi as a step shows her: a node, or (step 3) a function of the providers whose tentacles are lit. */
+export type LumiSlot = ReactNode | ((agents: Provider[]) => ReactNode);
+const lumiNode = (lumi: LumiSlot | undefined, agents: Provider[] = []): ReactNode => (typeof lumi === 'function' ? lumi(agents) : lumi);
 
-  if (step === 0) {
-    return (
-      <div className="nx-wl-scene">
-        {lumi && <Hero greet>{lumi}</Hero>}
-        <div className="nx-wl-rise">
-          <Tag>{t('welcome.hello.tag')}</Tag>
-          <h2 id="welcome-title" className="nx-wl-t1">
-            {t('welcome.hello.title')}
-          </h2>
-          <p className="nx-wl-sub">{t('welcome.hello.body')}</p>
-        </div>
-      </div>
-    );
-  }
-  if (step === 1) {
-    return (
-      <div className="nx-wl-scene">
-        <div className="nx-wl-rise" style={{ width: '100%' }}>
-          <Tag>{t('welcome.features.tag')}</Tag>
-          <h2 id="welcome-title" className="nx-wl-t1">
-            {t('welcome.features.title')}
-          </h2>
-          <ul className="nx-wl-grid" style={{ listStyle: 'none', margin: '8px 0 0', padding: 0 }}>
-            {FEATURE_IDS.map((id, i) => (
-              <li key={id} data-feature={id} className="nx-wl-card">
-                <span className="label-mono">{`0${i + 1} / 0${FEATURE_IDS.length}`}</span>
-                <p className="nx-wl-h" style={{ fontSize: 15 }}>
-                  {t(`welcome.features.${id}.title`)}
-                </p>
-                <p className="nx-wl-sub" style={{ fontSize: 12.5 }}>
-                  {t(`welcome.features.${id}.body`)}
-                </p>
-                <span className="nx-wl-row" style={{ justifyContent: 'flex-start', gap: 6, marginTop: 4 }}>
-                  {chipList(t(`welcome.features.${id}.chips`)).map((c) => (
-                    <span key={c} className="nx-wl-pill" style={{ padding: '4px 9px', fontSize: 11 }}>
-                      {c}
-                    </span>
-                  ))}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    );
-  }
-  if (step === 2) {
-    return (
-      <div className="nx-wl-scene">
-        {lumi && <Hero>{lumi}</Hero>}
-        <div className="nx-wl-rise">
-          <Tag>{t('welcome.ais.tag')}</Tag>
-          <h2 id="welcome-title" className="nx-wl-t1">
-            {t('welcome.ais.title')}
-          </h2>
-          <p className="nx-wl-sub">{ready.length ? t('welcome.ais.body') : t('welcome.ais.none')}</p>
-          <ul className="nx-wl-row" style={{ marginTop: 6 }}>
-            {KNOWN_CLIS.map((k) => {
-              const on = ready.includes(k.provider);
-              return (
-                <li key={k.id} data-ready={on} className="nx-wl-pill">
-                  <span aria-hidden className="nx-wl-dot" data-on={on} />
-                  {cliTools.find((c) => c.id === k.id)?.label ?? k.id}
-                </li>
-              );
-            })}
-            <li data-ready={localConfigured} className="nx-wl-pill">
-              <span aria-hidden className="nx-wl-dot" data-on={localConfigured} />
-              {t('welcome.ais.local')}
-            </li>
-          </ul>
-          {ready.length === 0 && (
-            <div>
-              <button type="button" className="nx-wl-pill" onClick={onConnect}>
-                {t('welcome.ais.connect')}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-  if (step === 3) {
-    const repo = repos.find((r) => r.active) ?? repos[0];
-    return (
-      <div className="nx-wl-scene">
-        <div className="nx-wl-rise">
-          <Tag>{t('welcome.repo.tag')}</Tag>
-          <h2 id="welcome-title" className="nx-wl-t1">
-            {repo ? repo.name : t('welcome.repo.title')}
-          </h2>
-          <p className="nx-wl-sub">{repo ? t('welcome.repo.have', { name: repo.name }) : t('welcome.repo.body')}</p>
-          {!repo && (
-            <div>
-              <button type="button" className="nx-wl-pill" disabled={!inTauri() || mode !== 'live'} onClick={onPick}>
-                {t('welcome.repo.pick')}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-  if (step === 4) {
-    return (
-      <div className="nx-wl-scene">
-        <QuickSettings />
-      </div>
-    );
-  }
+export interface StepHandlers {
+  onConnect?: () => void;
+  onSetUpLocal?: () => void;
+  onPick?: () => void;
+  /** Step 6: an idea card (closes, fills #new-task), the custom flow and the city. */
+  onIdea?: (prompt: string) => void;
+  onFlow?: () => void;
+  onCity?: () => void;
+}
+
+/** Step 6: Lumi's invitation, three first-task ideas built from the repo, and two secondary pills. */
+function FirstStep({ lumi, onIdea, onFlow, onCity }: { lumi?: ReactNode } & StepHandlers) {
+  const t = useT();
+  const projectName = useHub((s) => s.projectName);
+  const buildings = useHub((s) => s.buildings);
+  const repoLanguages = useHub((s) => s.repoLanguages);
+  const detectedTestCommand = useHub((s) => s.detectedTestCommand);
+  const ideas = useMemo(
+    () => starterIdeas({ projectName, buildings, repoLanguages, detectedTestCommand }, t),
+    [projectName, buildings, repoLanguages, detectedTestCommand, t],
+  );
   return (
     <div className="nx-wl-scene">
       <div className="nx-wl-rise">
@@ -288,8 +189,84 @@ export function WelcomeStep({
         {lumi}
         <p className="nx-wl-bubble">{t('welcome.first.body')}</p>
       </div>
+      <div className="nx-wl-rise" style={{ width: '100%' }}>
+        <ul className="nx-wl-ideas" aria-label={t('welcome.first.ideasAria')}>
+          {ideas.map((idea) => (
+            <li key={idea.key}>
+              <button type="button" className="nx-wl-idea" data-idea={idea.key} onClick={() => onIdea?.(idea.prompt)}>
+                <span>
+                  <span style={{ fontWeight: 500 }}>{t(idea.key, idea.params)}</span>
+                  <small>{t(idea.hint, idea.params)}</small>
+                </span>
+                <i aria-hidden>{'\u203A'}</i>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="nx-wl-row">
+          <button type="button" className="nx-wl-pill" onClick={onFlow}>
+            {t('welcome.first.flow')}
+          </button>
+          <button type="button" className="nx-wl-pill" onClick={onCity}>
+            {t('welcome.first.city')}
+          </button>
+        </div>
+      </div>
     </div>
   );
+}
+
+/**
+ * Body of one step, 0-based, exported so tests can render each step. Scenes own their timers, and Welcome remounts
+ * the step on every change, so leaving a step clears them. `lumi` is the big Lumi Welcome owns (it carries the fly ref).
+ */
+export function WelcomeStep({ step, lumi, ...on }: { step: number; lumi?: LumiSlot } & StepHandlers) {
+  const t = useT();
+
+  if (step === 0) {
+    const node = lumiNode(lumi);
+    return (
+      <div className="nx-wl-scene">
+        {node && <Hero greet>{node}</Hero>}
+        <div className="nx-wl-rise">
+          <Tag>{t('welcome.hello.tag')}</Tag>
+          <h2 id="welcome-title" className="nx-wl-t1">
+            {t('welcome.hello.title')}
+          </h2>
+          <p className="nx-wl-sub">{t('welcome.hello.body')}</p>
+        </div>
+      </div>
+    );
+  }
+  if (step === 1) {
+    return (
+      <div className="nx-wl-scene">
+        <FeatureStories />
+      </div>
+    );
+  }
+  if (step === 2) {
+    return (
+      <div className="nx-wl-scene">
+        <AiOrbit lumi={lumi === undefined ? undefined : (agents) => lumiNode(lumi, agents)} onConnect={on.onConnect} onSetUpLocal={on.onSetUpLocal} />
+      </div>
+    );
+  }
+  if (step === 3) {
+    return (
+      <div className="nx-wl-scene">
+        <MiniCity onPick={on.onPick} />
+      </div>
+    );
+  }
+  if (step === 4) {
+    return (
+      <div className="nx-wl-scene">
+        <QuickSettings />
+      </div>
+    );
+  }
+  return <FirstStep lumi={lumiNode(lumi)} {...on} />;
 }
 
 /** Two theme layers: the new one fades in over the old (opacity only), so a theme change in step 5 shows live. */
@@ -318,13 +295,10 @@ export function Welcome() {
   const rootRef = useRef<HTMLDivElement>(null);
   const mascot = useMascotEnabled();
   const send = useHub((s) => s.send);
-  const cliTools = useHub((s) => s.cliTools);
-  const localConfigured = useHub((s) => Boolean(s.settings?.local?.baseUrl));
   const openSettings = useHub((s) => s.openSettings);
   const runDoctor = useHub((s) => s.runDoctor);
   const theme = useHub((s) => s.theme);
   const layers = useThemeLayers(theme);
-  const ready = readyProviders(cliTools, localConfigured);
 
   useEffect(() => {
     if (textReady) return;
@@ -389,17 +363,47 @@ export function Welcome() {
     finish({ fly: false });
     openSettings('providers');
   };
+  const setUpLocal = () => {
+    finish({ fly: false });
+    openSettings('local');
+  };
+  const onIdea = (prompt: string) =>
+    pickIdea(
+      {
+        finish,
+        // After the overlay is gone (same delay as StarterCard's focusNewTask).
+        later: (fn) => void setTimeout(fn, 20),
+        fill: (p) => fillNewTask(document.getElementById('new-task') as HTMLInputElement | null, p),
+      },
+      prompt,
+    );
+  const onFlow = () =>
+    generateFlow({
+      send,
+      dismiss: () => finish({ fly: false }),
+      isGenerating: () => useHub.getState().generating,
+      setGenerating: (generating) => useHub.setState({ generating }),
+      setSection: (sec) => useHub.getState().setSection(sec),
+    });
+  const onCity = () => {
+    const st = useHub.getState();
+    st.setSection('map');
+    if (st.mapView !== 'city') st.closePlan();
+    // The city hides Lumi's dock, so this closes without the flight (shouldFly).
+    finish();
+  };
 
   const last = step === WELCOME_STEPS - 1;
   const next = () => (last ? finish() : setStep(step + 1));
   // Steps 1, 3 and 6 feature Lumi; she flies to her dock from whichever one is showing.
   const lumiSize = step === 5 ? 'md' : 'lg';
-  const lumi =
-    mascot && textReady && (step === 0 || step === 2 || step === 5) ? (
-      <div ref={lumiRef} style={{ display: 'inline-flex', transformOrigin: 'center', ...flying }}>
-        <Lumi size={lumiSize} mood={step === 2 && ready.length ? 'working' : 'idle'} agents={step === 2 ? ready : undefined} label={t('welcome.lumi')} />
-      </div>
-    ) : undefined;
+  // Step 3 lights her tentacles one by one as the AI pills appear, so she is a function of the lit providers there.
+  const lumiWith = (agents?: Provider[]) => (
+    <div ref={lumiRef} style={{ display: 'inline-flex', transformOrigin: 'center', ...flying }}>
+      <Lumi size={lumiSize} mood={agents?.length ? 'working' : 'idle'} agents={agents} label={t('welcome.lumi')} />
+    </div>
+  );
+  const lumi = mascot && textReady && (step === 0 || step === 2 || step === 5) ? (step === 2 ? lumiWith : lumiWith()) : undefined;
   const palette = THEMES[layers.cur];
 
   return (
@@ -422,7 +426,17 @@ export function Welcome() {
       {textReady && (
         <>
           <div className="nx-wl-stage">
-            <WelcomeStep key={step} step={step} lumi={lumi} onConnect={connectAi} onPick={pickRepo} />
+            <WelcomeStep
+              key={step}
+              step={step}
+              lumi={lumi}
+              onConnect={connectAi}
+              onSetUpLocal={setUpLocal}
+              onPick={pickRepo}
+              onIdea={onIdea}
+              onFlow={onFlow}
+              onCity={onCity}
+            />
           </div>
           <div className="nx-wl-foot">
             {step > 0 ? (

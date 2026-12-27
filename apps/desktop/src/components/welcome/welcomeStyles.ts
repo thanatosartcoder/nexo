@@ -3,7 +3,10 @@
  * Every colour reads the active theme's variables, so a theme change in step 5 repaints it live.
  * Motion: transform and opacity only; prefers-reduced-motion turns every animation and transition off.
  */
+import { STORY_MS } from './stories';
+
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
+const POP = 'cubic-bezier(.2,.9,.2,1)';
 const SWING = 'cubic-bezier(.45,0,.55,1)';
 
 const cascade = Array.from({ length: 8 }, (_, i) => `.nx-wl-rise>*:nth-child(${i + 2}){animation-delay:${((i + 1) * 0.12).toFixed(2)}s}`).join('');
@@ -54,14 +57,67 @@ button.nx-wl-pill:hover{background:var(--color-glass-hover)}
 .nx-wl-seg>i{position:absolute;inset:0;background:var(--color-text);transform-origin:0 50%;transform:scaleX(0);transition:transform .5s ${EASE}}
 .nx-wl-seg[data-on=true]>i{transform:scaleX(1)}
 .nx-wl-keep{animation:nx-wl-rise .6s ${EASE} .36s both}
+.nx-wl-stories{display:flex;gap:5px;width:100%}
+.nx-wl-stories>i{position:relative;flex:1;height:3px;border-radius:2px;overflow:hidden;background:var(--color-line-strong)}
+.nx-wl-stories>i>b{position:absolute;inset:0;background:var(--color-text);transform-origin:0 50%;transform:scaleX(0)}
+.nx-wl-stories>i[data-s=done]>b{transform:scaleX(1)}
+.nx-wl-stories>i[data-s=cur]>b{transform:scaleX(1);animation:nx-wl-fill ${STORY_MS}ms linear both}
+.nx-wl-feat{display:flex;gap:26px;align-items:center;width:100%;text-align:left}
+.nx-wl-vign{position:relative;flex:0 0 300px;height:270px;border-radius:20px;overflow:hidden;background:color-mix(in srgb,var(--color-bg-deep) 55%,transparent);border:1px solid var(--color-line)}
+.nx-wl-v{position:absolute;inset:0;animation:nx-wl-fade .5s ${EASE} both}
+.nx-wl-v>*{position:absolute}
+.nx-wl-half{position:absolute;top:0;bottom:0;width:50%;z-index:2;padding:0;border:0;background:transparent;cursor:pointer}
+.nx-wl-ftext{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.nx-wl-ftext p{margin:0}
+.nx-wl-swap{display:flex;flex-direction:column;align-items:flex-start;gap:10px;animation:nx-wl-swap .35s ${EASE} both}
+.nx-wl-cap{left:0;right:0;text-align:center}
+.nx-wl-street{bottom:34px;left:18px;right:18px;height:6px;border-radius:3px;background:rgb(var(--glass-rgb) / .12)}
+.nx-wl-iso{position:absolute;bottom:40px;width:30px;border-radius:4px 4px 1px 1px;background:linear-gradient(180deg,var(--color-text-2),var(--color-bg-glow));transform-origin:50% 100%;animation:nx-wl-grow 1.4s ${POP} both}
+.nx-wl-worker{left:30px;bottom:38px;width:8px;height:8px;border-radius:4px;background:var(--color-claude);animation:nx-wl-walk 3s ${SWING} infinite alternate}
+.nx-wl-lane{left:22px;right:22px;height:44px;border-radius:12px;background:rgb(var(--glass-rgb) / .05);border:1px solid var(--color-line)}
+.nx-wl-lane>b{position:absolute;left:12px;right:12px;top:28px;height:6px;border-radius:3px;transform-origin:0 50%;animation:nx-wl-lane 3s ${SWING} infinite}
+.nx-wl-lane>span{position:absolute;left:12px;top:7px}
+.nx-wl-node{top:106px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:600;color:var(--color-bg)}
+.nx-wl-baton{top:118px;left:52px;width:16px;height:16px;border-radius:8px;background:var(--color-gold);box-shadow:0 0 14px var(--color-gold);animation:nx-wl-baton 3s cubic-bezier(.6,0,.4,1) infinite}
+.nx-wl-ring{left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;border-radius:50%;border:1px dashed var(--color-line-strong);animation:nx-wl-spin 14s linear infinite}
+.nx-wl-ring>i{position:absolute;width:12px;height:12px;border-radius:6px;background:var(--color-text-2)}
+.nx-wl-core{left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:radial-gradient(circle at 35% 30%,var(--color-text),var(--color-bg-glow));box-shadow:0 0 30px color-mix(in srgb,var(--color-gold) 50%,transparent);animation:nx-wl-breathe 4s ${SWING} infinite}
+.nx-wl-fbox{top:110px;width:56px;height:40px;border-radius:10px;display:grid;place-items:center;overflow:hidden;font-size:9px;color:var(--color-text-2);background:rgb(var(--glass-rgb) / .05);border:1px solid var(--color-line-strong)}
+.nx-wl-fbox>i{position:absolute;inset:0;background:color-mix(in srgb,var(--color-gemini) 22%,transparent);box-shadow:inset 0 0 0 1px var(--color-gemini);opacity:0;animation:nx-wl-lit 3.6s linear infinite}
+.nx-wl-fbox>span{position:relative}
+.nx-wl-ticket{left:30px;top:70px;width:110px;height:70px;border-radius:10px;background:rgb(var(--glass-rgb) / .08);border:1px solid var(--color-line-strong);animation:nx-wl-ticket 3.5s ${SWING} infinite}
+.nx-wl-ticket>span{position:absolute;left:10px;top:10px}
+.nx-wl-pop{animation:nx-wl-pop .5s ${POP} both}
+.nx-wl-orbit{position:relative;width:100%;max-width:640px;height:280px;flex:none}
+.nx-wl-orbit>.nx-wl-hero{position:absolute;left:50%;top:50%;margin:-110px 0 0 -130px}
+.nx-wl-ai{position:absolute;white-space:nowrap;transition:opacity .6s ${POP},transform .6s ${POP}}
+.nx-wl-ai[data-in=false]{opacity:0;transform:scale(.6)}
+.nx-wl-stat{display:flex;flex-direction:column;gap:2px}
+.nx-wl-stat b{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-text)}
+.nx-wl-ideas{display:flex;flex-direction:column;gap:9px;width:100%;max-width:560px;margin:0;padding:0;list-style:none}
+.nx-wl-idea{display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;border-radius:16px;text-align:left;font:inherit;font-size:13.5px;cursor:pointer;color:var(--color-text);background:var(--color-glass);border:1px solid var(--color-line);transition:transform .25s ${EASE},background-color .25s}
+.nx-wl-idea:hover{background:var(--color-glass-hover);transform:translateX(4px)}
+.nx-wl-idea small{display:block;margin-top:2px;font-size:11px;color:var(--color-text-muted)}
+.nx-wl-idea>i{margin-left:auto;font-style:normal;color:var(--color-text-muted)}
+@media (max-width:720px){.nx-wl-feat{flex-direction:column}}
 .nx-wl-flying .nx-wl-stage{overflow:visible}
 .nx-wl-root :focus-visible{outline:2px solid var(--color-text);outline-offset:2px}
-.nx-wl-flying .nx-wl-scene>:not(.nx-wl-hero):not(.nx-wl-keep),.nx-wl-flying .nx-wl-bubble,.nx-wl-flying .nx-wl-foot,.nx-wl-flying .nx-wl-layer,.nx-wl-flying .nx-wl-halo{animation:none;opacity:0;transition:opacity .3s}
+.nx-wl-flying .nx-wl-scene>:not(.nx-wl-hero):not(.nx-wl-keep):not(.nx-wl-orbit),.nx-wl-flying .nx-wl-ai,.nx-wl-flying .nx-wl-bubble,.nx-wl-flying .nx-wl-foot,.nx-wl-flying .nx-wl-layer,.nx-wl-flying .nx-wl-halo{animation:none;opacity:0;transition:opacity .3s}
 @keyframes nx-wl-fade{from{opacity:0}to{opacity:1}}
 @keyframes nx-wl-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes nx-wl-enter{from{opacity:0;transform:translateY(60px) scale(.7)}to{opacity:1;transform:none}}
 @keyframes nx-wl-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
 @keyframes nx-wl-wave{from{transform:rotate(0)}to{transform:rotate(-28deg)}}
 @keyframes nx-wl-breathe{0%,100%{transform:scale(.92);opacity:.7}50%{transform:scale(1.06);opacity:1}}
+@keyframes nx-wl-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes nx-wl-swap{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes nx-wl-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes nx-wl-walk{from{transform:translateX(0)}to{transform:translateX(210px)}}
+@keyframes nx-wl-lane{0%{transform:scaleX(0)}70%,100%{transform:scaleX(1)}}
+@keyframes nx-wl-baton{0%,20%{transform:translateX(0)}50%,70%{transform:translateX(84px)}100%{transform:translateX(168px)}}
+@keyframes nx-wl-spin{to{transform:rotate(360deg)}}
+@keyframes nx-wl-lit{0%,40%,100%{opacity:0}8%,28%{opacity:1}}
+@keyframes nx-wl-ticket{0%,15%{transform:none;opacity:1}55%,100%{transform:translate(130px,40px) scale(.6);opacity:0}}
+@keyframes nx-wl-pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){.nx-wl-root,.nx-wl-root *{animation:none!important;transition:none!important}}
 `;

@@ -17,7 +17,7 @@ describe('<Welcome>', () => {
   afterEach(() => Object.assign(initial, saved));
   beforeEach(async () => {
     await setLocale('es', { persist: false });
-    setState({ settings: undefined, cliTools: [], repos: [], doctorReport: undefined, lumiDock: { corner: 'br', min: false }, theme: 'espresso' });
+    setState({ settings: undefined, cliTools: [], repos: [], buildings: [], repoLanguages: [], detectedTestCommand: undefined, projectName: '', doctorReport: undefined, lumiDock: { corner: 'br', min: false }, theme: 'espresso' });
   });
 
   it('step 1 is a labelled modal dialog with the greeting, Lumi and its own stylesheet', () => {
@@ -60,32 +60,77 @@ describe('<Welcome>', () => {
     expect(out).toContain('Skip');
   });
 
-  it('step 2 presents the six features', () => {
+  it('step 2 opens on story 1 of 6: six progress segments, the city scene and its text', () => {
     const out = renderToString(<WelcomeStep step={1} />);
-    expect(count(out, /data-feature=/g)).toBe(6);
-    expect(out).toContain('Tu código como una ciudad');
-    expect(out).toContain('Diff estilo IDE');
+    expect(out).toMatch(/<div class="nx-wl-stories" aria-hidden="true">/);
+    expect(count(out, /<i data-s=/g)).toBe(6);
+    expect(count(out, /data-s="cur"/g)).toBe(1);
+    expect(count(out, /data-s="todo"/g)).toBe(5);
+    expect(out).toContain('data-vignette="city"');
+    expect(count(out, /class="nx-wl-iso"/g)).toBe(6);
+    expect(out).toContain('01 / 06');
+    expect(out).toMatch(/aria-live="polite"><span[^>]*>Tu código como una ciudad/);
+    expect(out).toContain('Capas del mapa');
+    // Both halves of the scene are buttons, like the arrow keys.
+    expect(out).toContain('aria-label="Función anterior"');
+    expect(out).toContain('aria-label="Función siguiente"');
+    expect(out).toContain('id="welcome-title"');
   });
 
-  it('step 3 without any AI says so and offers to connect one', () => {
-    const out = renderToString(<WelcomeStep step={2} />);
+  it('step 3 without any AI says so, every pill dashed with its action, and hides the preset', () => {
+    setState({ cliTools: [{ ...cli('opencode'), installed: false }, { ...cli('claude-code'), authenticated: false }] });
+    const out = renderToString(<WelcomeStep step={2} lumi={(a) => <i data-agents={a.join(',')} />} />);
     expect(out).toContain('Aún no encuentro ninguna');
-    expect(out).toContain('data-ready="false"');
-    expect(out).toContain('Conectar una IA');
+    expect(count(out, /data-ready="false"/g)).toBe(4);
+    expect(out).toContain('claude-code · Iniciar sesión →');
+    expect(out).toContain('opencode · Instalar →');
+    expect(out).toContain('IA local · Configurar →');
+    // Nothing has appeared yet (the reveal runs in an effect), so no tentacle is lit.
+    expect(out).toContain('data-agents=""');
+    expect(out).not.toContain('data-preset=');
   });
 
-  it('step 3 marks a ready CLI', () => {
-    setState({ cliTools: [cli('claude-code')] });
+  it('step 3 marks a ready CLI and offers the priority presets, pressing the one the table matches', () => {
+    const table = {
+      version: 2,
+      defaultChain: ['gemini-4-neon', 'claude-sonnet-5-5'],
+      rows: [{ levels: [3], label: 'x', chain: ['gemini-4-neon', 'claude-sonnet-5-5'] }],
+    };
+    setState({ cliTools: [cli('claude-code'), cli('antigravity')], settings: { table } as never });
     const out = renderToString(<WelcomeStep step={2} />);
     expect(out).toContain('Encontré estas en tu equipo');
-    expect(out).toContain('data-ready="true"');
-    expect(out).not.toContain('Conectar una IA');
+    expect(out).toContain('claude-code · lista');
+    expect(count(out, /data-ready="true"/g)).toBe(2);
+    expect(count(out, /data-preset=/g)).toBe(3);
+    expect(out).toMatch(/data-preset="balanced" aria-pressed="true"/);
+    expect(out).toContain('Cuando elijo el modelo, prefieres');
   });
 
-  it('step 4 asks for a folder, or confirms the repo it already has', () => {
-    expect(renderToString(<WelcomeStep step={3} />)).toContain('Elige la carpeta');
-    setState({ repos: [{ path: '/x/nexo', name: 'nexo', active: true }] });
-    expect(renderToString(<WelcomeStep step={3} />)).toContain('Ya tengo nexo. Seguimos.');
+  it('step 4 asks for a folder without a repo', () => {
+    const out = renderToString(<WelcomeStep step={3} />);
+    expect(out).toContain('Elige la carpeta');
+    expect(out).toContain('Elegir carpeta…');
+    expect(out).not.toContain('nx-wl-iso');
+  });
+
+  it('step 4 raises one building per module (at most 10) with counters and the test command', () => {
+    const bs = Array.from({ length: 12 }, (_, i) => ({ module: `m${i}`, baseHeight: i + 1 }));
+    setState({
+      repos: [{ path: '/x/nexo', name: 'nexo', active: true }],
+      buildings: bs as never,
+      repoLanguages: [{ name: 'TypeScript', color: '#000', loc: 9, pct: 72.4 }],
+      detectedTestCommand: 'pnpm test',
+    });
+    const out = renderToString(<WelcomeStep step={3} />);
+    expect(count(out, /data-building=/g)).toBe(10);
+    expect(out).not.toContain('data-building="m0"');
+    expect(out).toContain('aria-label="Mini ciudad de nexo"');
+    expect(out).toContain('Tests: pnpm test');
+    expect(out).toContain('Cambiar carpeta…');
+    expect(out).toContain('TypeScript');
+    // Counters start at 0 (they climb on requestAnimationFrame); the real value is there for screen readers.
+    expect(out).toMatch(/<b aria-hidden="true">0<\/b><span class="sr-only">12<\/span>/);
+    expect(out).toContain('<span class="sr-only">72%</span>');
   });
 
   it('step 5 shows the 6 theme swatches with the active one pressed, both languages, notices and the two extras', () => {
@@ -109,5 +154,22 @@ describe('<Welcome>', () => {
     const out = renderToString(<WelcomeStep step={5} lumi={<i data-lumi />} />);
     expect(out).toContain('Todo listo para empezar');
     expect(out).toMatch(/<div class="nx-wl-keep"[^>]*><i data-lumi="true"><\/i><p class="nx-wl-bubble">/);
+  });
+
+  it('step 6 shows 3 first-task ideas for the repo and the two secondary pills', () => {
+    setState({ projectName: 'shop', buildings: [{ module: 'checkout', baseHeight: 5 }, { module: 'ui', baseHeight: 2 }] as never });
+    const out = renderToString(<WelcomeStep step={5} />);
+    expect(count(out, /data-idea=/g)).toBe(3);
+    expect(out).toContain('Explícame la arquitectura de shop');
+    expect(out).toContain('Añade tests a checkout');
+    expect(out).toContain('Mejora el README');
+    expect(out).toContain('Generar un flujo a medida');
+    expect(out).toContain('Ir a la ciudad');
+  });
+
+  it('step 6 ideas follow the language', async () => {
+    await setLocale('en', { persist: false });
+    setState({ projectName: 'shop' });
+    expect(renderToString(<WelcomeStep step={5} />)).toContain('Explain the architecture of shop');
   });
 });
