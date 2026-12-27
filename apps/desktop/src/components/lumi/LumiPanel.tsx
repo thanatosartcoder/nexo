@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Provider } from '@hub/shared';
 import { providerColor } from '@hub/ui';
 import { Lumi } from './Lumi';
@@ -25,6 +25,31 @@ export function undoable(history: LumiBubble[], undone: string[], now: number): 
 
 /** Corner order of «Mover a otra esquina». */
 const NEXT_CORNER: Record<LumiCorner, LumiCorner> = { br: 'bl', bl: 'tl', tl: 'tr', tr: 'br' };
+
+const PANEL_W = 320;
+const PANEL_GAP = 8;
+const PANEL_MARGIN = 16;
+const PANEL_MIN_H = 120;
+
+export type PanelRect = { top: number; bottom: number; left: number; right: number };
+
+/** Which side of the anchor has more room, and how tall the panel may be there (never past the window edge). */
+export function panelPlacement(rect: Pick<PanelRect, 'top' | 'bottom'>, vh: number, pref: 'up' | 'down' = 'down'): { dir: 'up' | 'down'; maxH: number } {
+  const above = rect.top;
+  const below = vh - rect.bottom;
+  const dir = above === below ? pref : above > below ? 'up' : 'down';
+  const room = (dir === 'up' ? above : below) - PANEL_GAP - PANEL_MARGIN;
+  return { dir, maxH: Math.max(PANEL_MIN_H, Math.round(room)) };
+}
+
+/** Px to nudge the panel along its alignment edge so it stays PANEL_MARGIN inside the window horizontally. */
+export function panelShift(rect: Pick<PanelRect, 'left' | 'right'>, vw: number, align: 'left' | 'right'): number {
+  const w = Math.min(PANEL_W, vw - 2 * PANEL_MARGIN);
+  const left = align === 'left' ? rect.left : rect.right - w;
+  const min = PANEL_MARGIN;
+  const max = vw - PANEL_MARGIN - w;
+  return Math.round(Math.min(Math.max(left, min), Math.max(min, max)) - left);
+}
 
 /** Status popover: running tasks, top quota per provider and the latest Lumi bubbles. */
 export function LumiPanel({
@@ -62,6 +87,26 @@ export function LumiPanel({
   const setLumiDock = useHub((s) => s.setLumiDock);
   const undo = useMemo(() => undoable(history, undone, openedAt), [history, undone, openedAt]);
 
+  // Measure Lumi's real on-screen rect (lift included) and pick the roomier side; re-measure on resize and when her lift settles.
+  const [fit, setFit] = useState<{ dir: 'up' | 'down'; maxH: number; shift: number } | undefined>();
+  useLayoutEffect(() => {
+    const el = anchor?.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const next = { ...panelPlacement(r, window.innerHeight, placement), shift: panelShift(r, window.innerWidth, align) };
+      setFit((f) => (f && f.dir === next.dir && f.maxH === next.maxH && f.shift === next.shift ? f : next));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    el.addEventListener('transitionend', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      el.removeEventListener('transitionend', measure);
+    };
+  }, [anchor, placement, align]);
+  const dir = fit?.dir ?? placement;
+
   useEffect(() => {
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && !anchor?.current?.contains(e.target as Node) && onClose();
     const esc = (e: KeyboardEvent) => {
@@ -82,8 +127,13 @@ export function LumiPanel({
       ref={ref}
       role="dialog"
       aria-label={t('lumi.panel.title')}
-      style={{ [placement === 'up' ? 'bottom' : 'top']: 'calc(100% + 8px)', [align]: 0 }}
-      className="absolute z-40 max-h-[70vh] w-80 overflow-y-auto rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
+      style={{
+        [dir === 'up' ? 'bottom' : 'top']: 'calc(100% + 8px)',
+        [align]: align === 'left' ? (fit?.shift ?? 0) : -(fit?.shift ?? 0),
+        maxHeight: fit ? fit.maxH : '70vh',
+        maxWidth: 'calc(100vw - 32px)',
+      }}
+      className="absolute z-40 w-80 overflow-y-auto rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-1.5 shadow-2xl animate-[menu-in_.11s_ease-out]"
     >
       <div className="flex items-center gap-2 px-2 py-1">
         <Lumi size="md" mood={mood} agents={agents} label={label} />
