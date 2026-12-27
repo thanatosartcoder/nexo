@@ -2121,6 +2121,7 @@ export const es = {
     },
     local: {
       notConfigured: 'La IA local no está configurada.',
+      needsOpencode: 'Para hacer tareas de agente con un modelo local hace falta tener OpenCode instalado.',
       agentUnavailable: 'Los modelos locales aún no pueden hacer tareas de agente.',
       unreachable: 'El servidor local en {url} no responde.',
       internalFallback: 'El modelo local no respondió; Nexo usó {model} en su lugar.',

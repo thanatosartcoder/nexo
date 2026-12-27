@@ -66,7 +66,7 @@ export type AdapterEvent =
       overage?: boolean;
     }
   | { type: 'done'; ok: boolean; summary?: string }
-  | { type: 'error'; message: string; retryable: boolean; quotaExhausted?: boolean };
+  | { type: 'error'; message: string; retryable: boolean; quotaExhausted?: boolean; /** The local server stopped answering: the run can switch to the next model. */ unreachable?: boolean };
 
 export type UsageEvent = Extract<AdapterEvent, { type: 'usage' }>;
 

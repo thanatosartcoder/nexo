@@ -44,13 +44,14 @@ async function until(cond: () => boolean, ms = 3_000): Promise<void> {
   }
 }
 
-async function setup() {
+async function setup(localRun?: LocalAdapter['run']) {
   // The fake CLI has no one-shot mode: the cloud classifier answers level 2 directly.
   const cloud = {
     ...fakeAdapter('claude', CLAUDE, { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl') }),
     structured: async () => ({ output: '{"level":2}' }),
   };
   const local = new LocalAdapter({ settings: () => orch.routing.settings().local, now: () => now });
+  if (localRun) local.run = localRun;
   const orch: Orchestrator = new Orchestrator({
     watchCity: false,
     repoPath: gitRepo(),
@@ -150,5 +151,20 @@ describe('local provider in the core', () => {
     await orch.handle({ c: 'local.test', baseUrl: 'http://127.0.0.1:9/v1' });
     const bad = events.findLast((e) => e.t === 'local.testResult') as Extract<HubEvent, { t: 'local.testResult' }>;
     expect(bad).toMatchObject({ ok: false, models: [], msg: { code: 'local.unreachable' } });
+  });
+
+  it('a local agent run that loses its server proposes a switch to the next model', async () => {
+    const { orch, events } = await setup(async function* () {
+      yield { type: 'error', message: 'The local server is not responding.', retryable: true, unreachable: true };
+      yield { type: 'done', ok: false };
+    });
+    orch.routing.updateSettings({ local: { baseUrl: base } });
+    await orch.refreshCatalog();
+    const t = orch.createTask('Actualizar el README', undefined, 'local/llama3.2');
+    await orch.startRun(t.id);
+    await orch.idle();
+    const proposed = events.find((e) => e.t === 'switch.proposed') as Extract<HubEvent, { t: 'switch.proposed' }> | undefined;
+    expect(proposed).toMatchObject({ taskId: t.id, from: { provider: 'local' }, reasonMsg: { code: 'local.unreachable', params: { url: base } } });
+    orch.close();
   });
 });

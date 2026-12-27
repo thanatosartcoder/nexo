@@ -1,7 +1,21 @@
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AdapterEvent } from '@hub/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LocalAdapter } from './adapter';
 import { LocalClient } from './client';
+import { opencodeConfig } from '../opencode/adapter';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const FAKE = join(root, 'bin', 'fake-acp.mjs');
+const collect = async (it: AsyncIterable<AdapterEvent>) => {
+  const out: AdapterEvent[] = [];
+  for await (const e of it) out.push(e);
+  return out;
+};
 
 let base = '';
 let srv: Server;
@@ -134,5 +148,58 @@ describe('LocalAdapter', () => {
     expect(a.online()).toBe(true); // the stale value is returned while the refresh runs
     await a.isInstalled();
     expect(a.online()).toBe(false);
+  });
+
+  describe('agent mode through OpenCode', () => {
+    const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'local-agent-')));
+    const input = (cwd: string) => ({ runId: 'r1', prompt: 'hi', model: 'local/qwen2.5-coder:14b', cwd, allowedCommands: [] as string[] });
+
+    it('launches OpenCode with the local provider injected and selects nexo-local/<id>', async () => {
+      const cwd = tmp();
+      const log = join(cwd, 'acp-log.jsonl');
+      const a = new LocalAdapter({
+        settings: () => ({ baseUrl: base, apiKey: 'k' }),
+        opencodeBin: FAKE,
+        env: { FAKE_ACP_LOG: log, FAKE_ACP_FIXTURE: join(root, 'fixtures', 'opencode-edit.jsonl'), FAKE_ACP_ENV: 'OPENCODE_CONFIG_CONTENT' },
+      });
+      const events = await collect(a.run(input(cwd)));
+      const sent = readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      expect(sent[0]).toEqual({ env: { OPENCODE_CONFIG_CONTENT: opencodeConfig({ baseUrl: base, apiKey: 'k', models: ['qwen2.5-coder:14b', 'llama3.2'] }) } });
+      expect(sent.find((m) => m.method === 'session/set_model').params.modelId).toBe('nexo-local/qwen2.5-coder:14b');
+      expect(events.at(-1)).toMatchObject({ type: 'done', ok: true });
+    });
+
+    it('falls back to the cached model list when the server does not answer', async () => {
+      const cwd = tmp();
+      const log = join(cwd, 'acp-log.jsonl');
+      await new Promise<void>((r) => srv.close(() => r()));
+      const a = new LocalAdapter({
+        settings: () => ({ baseUrl: base, models: [{ id: 'llama3.2', label: 'x' }] }),
+        opencodeBin: FAKE,
+        env: { FAKE_ACP_LOG: log, FAKE_ACP_FIXTURE: join(root, 'fixtures', 'opencode-edit.jsonl'), FAKE_ACP_ENV: 'OPENCODE_CONFIG_CONTENT' },
+      });
+      await collect(a.run(input(cwd)));
+      const first = JSON.parse(readFileSync(log, 'utf8').split('\n')[0]!);
+      expect(first.env.OPENCODE_CONFIG_CONTENT).toBe(opencodeConfig({ baseUrl: base, models: ['llama3.2', 'qwen2.5-coder:14b'] }));
+    });
+
+    it('asks for OpenCode when it is not installed', async () => {
+      const a = new LocalAdapter({ settings: () => ({ baseUrl: base }), opencodeBin: join(tmp(), 'no-such-opencode') });
+      await expect(collect(a.run(input(tmp())))).rejects.toMatchObject({ msg: { code: 'local.needsOpencode' } });
+    });
+
+    it('turns a connection failure into local.unreachable', async () => {
+      const cwd = tmp();
+      const fixture = join(cwd, 'down.jsonl');
+      writeFileSync(fixture, JSON.stringify({ error: { code: -32603, message: 'fetch failed: ECONNREFUSED 127.0.0.1:11434' } }) + '\n');
+      const a = new LocalAdapter({ settings: () => ({ baseUrl: base }), opencodeBin: FAKE, env: { FAKE_ACP_FIXTURE: fixture } });
+      const events = await collect(a.run(input(cwd)));
+      expect(events).toContainEqual({ type: 'error', message: `The local server at ${base} is not responding.`, retryable: true, unreachable: true });
+      // Other failures keep their own text.
+      writeFileSync(fixture, JSON.stringify({ error: { code: -32603, message: 'model not found' } }) + '\n');
+      const other = await collect(a.run(input(cwd)));
+      expect(other.find((e) => e.type === 'error')).toMatchObject({ message: expect.stringContaining('model not found') });
+      expect(other.find((e) => e.type === 'error')).not.toHaveProperty('unreachable');
+    });
   });
 });

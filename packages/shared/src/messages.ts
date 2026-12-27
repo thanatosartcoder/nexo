@@ -256,6 +256,7 @@ export const MSG_EN = {
   'router.skip.offline': 'local server not responding',
   'router.skip.notInstalled': 'CLI not installed or not signed in',
   'local.notConfigured': 'Local AI is not set up.',
+  'local.needsOpencode': 'Running agent tasks on a local model needs OpenCode installed.',
   'local.agentUnavailable': 'Local models cannot run agent tasks yet.',
   'local.unreachable': 'The local server at {url} is not responding.',
   'local.internalFallback': 'The local model did not answer; Nexo used {model} instead.',

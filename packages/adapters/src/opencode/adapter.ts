@@ -19,6 +19,32 @@ export interface OpenCodeOptions {
  */
 export const OPENCODE_PERMISSIONS = JSON.stringify({ permission: { '*': 'ask' } });
 
+/** Provider id under which Nexo injects the local OpenAI-compatible server into OpenCode. */
+export const LOCAL_PROVIDER_ID = 'nexo-local';
+
+export interface InjectedProvider {
+  baseUrl: string;
+  apiKey?: string;
+  models: string[];
+}
+
+/** JSON for `OPENCODE_CONFIG_CONTENT`: the ask-everything policy, plus the local provider when given. */
+export function opencodeConfig(local?: InjectedProvider): string {
+  const permission = { '*': 'ask' };
+  if (!local) return JSON.stringify({ permission });
+  return JSON.stringify({
+    permission,
+    provider: {
+      [LOCAL_PROVIDER_ID]: {
+        npm: '@ai-sdk/openai-compatible',
+        name: 'Local',
+        options: { baseURL: local.baseUrl, ...(local.apiKey ? { apiKey: local.apiKey } : {}) },
+        models: Object.fromEntries(local.models.map((id) => [id, { name: id, tool_call: true }])),
+      },
+    },
+  });
+}
+
 const GROUPS: Record<string, string> = {
   opencode: 'OpenCode Zen',
   'opencode-go': 'OpenCode Go',
@@ -101,7 +127,7 @@ export class OpenCodeAdapter extends AcpAgentAdapter {
   }
 
   protected acpEnv(): NodeJS.ProcessEnv {
-    return { ...this.env, OPENCODE_CONFIG_CONTENT: OPENCODE_PERMISSIONS };
+    return { ...this.env, OPENCODE_CONFIG_CONTENT: opencodeConfig() };
   }
 
   protected modelIdFor(input: RunInput): string {
@@ -122,5 +148,23 @@ export class OpenCodeAdapter extends AcpAgentAdapter {
   protected clientRequest(method: string, params: Json): unknown {
     if (method === 'fs/write_text_file') return null;
     return super.clientRequest(method, params);
+  }
+}
+
+/** OpenCode pointed at the local server: same loop and policy, models served by the injected provider. */
+export class LocalAgent extends OpenCodeAdapter {
+  constructor(
+    opts: OpenCodeOptions,
+    private readonly injected: () => InjectedProvider,
+  ) {
+    super(opts);
+  }
+
+  protected acpEnv(): NodeJS.ProcessEnv {
+    return { ...this.env, OPENCODE_CONFIG_CONTENT: opencodeConfig(this.injected()) };
+  }
+
+  protected modelIdFor(input: RunInput): string {
+    return `${LOCAL_PROVIDER_ID}/${input.model.replace(/^local\//, '')}`;
   }
 }

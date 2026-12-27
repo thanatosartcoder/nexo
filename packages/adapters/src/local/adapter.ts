@@ -10,6 +10,10 @@ import {
   type UsageEvent,
 } from '@hub/shared';
 import { LocalClient } from './client';
+import { LocalAgent } from '../opencode/adapter';
+
+/** Connection-level failures reported by OpenCode/ACP when the local server stops answering. */
+const UNREACHABLE_RE = /ECONNREFUSED|connection refused|fetch failed|ProviderHeaderTimeout/i;
 
 /** Local OpenAI-compatible server as a provider. Settings are read on every call, so edits apply at once. */
 export class LocalAdapter implements ProviderAdapter {
@@ -20,6 +24,7 @@ export class LocalAdapter implements ProviderAdapter {
   private pending?: Promise<boolean>;
   /** The health cache belongs to one baseUrl; a different one starts from scratch. */
   private cacheUrl?: string;
+  private readonly agents = new Map<string, LocalAgent>();
 
   constructor(
     private readonly o: {
@@ -110,11 +115,36 @@ export class LocalAdapter implements ProviderAdapter {
     };
   }
 
-  // Task 6 implements the agent loop; until then local models cannot take agent tasks.
-  // eslint-disable-next-line require-yield
-  async *run(_input: RunInput): AsyncIterable<AdapterEvent> {
-    throw new HubError(msg('local.agentUnavailable'));
+  /** Agent mode: OpenCode with the local server injected as a provider (opencode/NOTES.md). */
+  async *run(input: RunInput): AsyncIterable<AdapterEvent> {
+    const settings = this.o.settings();
+    const baseUrl = settings?.baseUrl;
+    if (!baseUrl) throw new HubError(msg('local.notConfigured'));
+    const opts = { bin: this.o.opencodeBin, env: this.o.env };
+    if (!(await new LocalAgent(opts, () => ({ baseUrl, models: [] })).isInstalled())) throw new HubError(msg('local.needsOpencode'));
+    // Every known local id is injected; the live list is cheap, the cache is the fallback.
+    const live = await this.client()
+      ?.listModels()
+      .then((l) => l.map((m) => m.id))
+      .catch(() => undefined);
+    const ids = new Set(live ?? (settings.models ?? []).map((m) => m.id));
+    ids.add(input.model.replace(/^local\//, ''));
+    const agent = new LocalAgent(opts, () => ({ baseUrl, apiKey: settings.apiKey, models: [...ids] }));
+    this.agents.set(input.runId, agent);
+    const unreachable = () => new HubError(msg('local.unreachable', { url: baseUrl }));
+    try {
+      for await (const ev of agent.run(input)) {
+        if (ev.type === 'error' && UNREACHABLE_RE.test(ev.message)) yield { ...ev, message: unreachable().message, unreachable: true };
+        else yield ev;
+      }
+    } catch (err) {
+      throw err instanceof Error && UNREACHABLE_RE.test(err.message) ? unreachable() : err;
+    } finally {
+      this.agents.delete(input.runId);
+    }
   }
 
-  async cancel(_runId: string): Promise<void> {}
+  async cancel(runId: string): Promise<void> {
+    await this.agents.get(runId)?.cancel(runId);
+  }
 }

@@ -1379,6 +1379,7 @@ export class Orchestrator {
     let error: string | undefined;
     let cancelled = false;
     let quotaExhausted = false;
+    let localUnreachable = false;
 
     const out = (chunk: string) => {
       this.repo.appendOutput(run.id, chunk);
@@ -1395,9 +1396,11 @@ export class Orchestrator {
           error = ev.message;
           cancelled = ev.message === RUN_CANCELLED;
           quotaExhausted ||= !!ev.quotaExhausted;
+          localUnreachable ||= !!ev.unreachable;
         }
       }
     } catch (err) {
+      localUnreachable ||= err instanceof HubError && err.msg.code === 'local.unreachable';
       error = err instanceof Error ? err.message : String(err);
       out(`\n\x1b[31m✖ ${error}\x1b[0m\n`);
     }
@@ -1474,7 +1477,9 @@ export class Orchestrator {
     this.emit({ t: 'run.finished', runId: run.id, ok, underBudget: !budget || finished.tokens <= budget });
     this.emit({ t: 'task.updated', task: this.repo.task(run.taskId)! });
     this.emitCity();
-    if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, msg('quota.switch.exhausted', { model: run.model.label }));
+    if (localUnreachable && !cancelled && !run.arenaId) {
+      this.proposeSwitch(run.taskId, run.model, msg('local.unreachable', { url: this.routing.settings().local?.baseUrl ?? '' }));
+    } else if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, msg('quota.switch.exhausted', { model: run.model.label }));
   }
 
   private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void): void {
