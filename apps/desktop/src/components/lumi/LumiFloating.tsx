@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Lumi, useMascotEnabled } from './Lumi';
 import { useLumiState } from './useLumiState';
 import { BUBBLE_GAP, dockBox, isDrag, nearestCorner, sectionLift, type LumiCorner } from './lumiDock';
@@ -50,11 +50,11 @@ function Floating() {
   const bottom = corner[0] === 'b';
   const right = corner[1] === 'r';
   const px = min ? 28 : 64;
-  // Read the viewport once per section/corner change; the lift is transform-only so it stays composited.
-  const lift = useMemo(() => sectionLift(onPrs ? 'prs' : '', corner, globalThis.innerHeight ?? 0), [onPrs, corner]);
+  // The lift is transform-only so it stays composited.
+  const lift = sectionLift(onPrs ? 'prs' : '', corner, globalThis.innerHeight ?? 0);
   const liftTf = lift ? `translateY(-${lift}px)` : '';
   // Only the section-change lift uses the slow transition; while dragging the wrapper follows the pointer with none.
-  const slowTr = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? undefined : 'transform .5s cubic-bezier(.2,.8,.2,1)';
+  const slowTr = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? undefined : 'transform .5s ease-out';
   const slide: CSSProperties = { transform: liftTf || undefined, transition: dragging ? 'none' : slowTr };
 
   // FLIP: the new corner is committed; animate from where she was let go to rest (Web Animations, no state or timers).
@@ -63,10 +63,14 @@ function Floating() {
     const from = drop.current;
     if (!el || !from) return;
     drop.current = undefined;
+    // Rest without the slow CSS transition (it would outrank the animation and slide from a wrong origin).
+    el.style.transition = 'none';
     el.style.transform = liftTf;
-    if (!slowTr) return;
     const r = el.getBoundingClientRect();
-    el.animate([{ transform: `translate(${from.left - r.left}px, ${from.top - r.top}px) ${liftTf}` }], { duration: 280, easing: 'ease-out' });
+    el.style.transition = slowTr ?? '';
+    const x = from.left - r.left;
+    const y = from.top - r.top;
+    if (slowTr && isDrag(x, y)) el.animate([{ transform: `translate(${x}px, ${y}px) ${liftTf}` }, { transform: liftTf || 'none' }], { duration: 280, easing: 'ease-out' });
   }, [dragging]);
 
   // The tick runs only while there is a bubble showing or waiting.
@@ -84,13 +88,13 @@ function Floating() {
     lumiHover(paused, Date.now());
   }, [currentId, paused, lumiHover]);
 
-  const tooltip = useMemo(() => {
-    if (agents.length === 0) return t('lumi.tooltip.idle');
-    const w = quotas.filter((q) => q.model === '*' && !q.stale).sort((a, b) => b.usedPct - a.usedPct)[0];
-    return w
+  // Cheap enough to derive per render (renders are rare: no per-pointermove state).
+  const w = quotas.filter((q) => q.model === '*' && !q.stale).sort((a, b) => b.usedPct - a.usedPct)[0];
+  const tooltip = !agents.length
+    ? t('lumi.tooltip.idle')
+    : w
       ? t('lumi.tooltip.summary', { n: agents.length, quota: t('quotas.pct', { pct: Math.round(w.usedPct) }) })
       : t('lumi.tooltip.summaryNoQuota', { n: agents.length });
-  }, [agents.length, quotas, t]);
 
   if (cityVisible && !current) return null;
 

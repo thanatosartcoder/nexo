@@ -26,7 +26,7 @@ export default function StarterCard() {
   const dk = mascot ? dock : { corner: 'br' as const, min: false };
   const box = dockBox(dk, drawerOpen);
   const lift = sectionLift(onPrs ? 'prs' : '', dk.corner, globalThis.innerHeight ?? 0);
-  const place = { position: 'fixed', zIndex: 45, [box.edge]: box.edgeOffset + box.px + 8, [box.side]: box.sideOffset, width: 320, transform: lift ? `translateY(-${lift}px)` : undefined, transition: 'transform .5s cubic-bezier(.2,.8,.2,1)' } as const;
+  const place = { position: 'fixed', zIndex: 45, [box.edge]: box.edgeOffset + box.px + 8, [box.side]: box.sideOffset, width: 320, transform: lift ? `translateY(-${lift}px)` : undefined, transition: 'transform .5s ease-out' } as const;
 
   const act = starterActions({
     send,
