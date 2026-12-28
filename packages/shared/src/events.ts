@@ -322,6 +322,10 @@ export type HubCommand =
   | { c: 'pr.comment'; number: number; body: string }
   | { c: 'pr.review'; number: number; event: 'approve' | 'request_changes' | 'comment'; body?: string }
   | { c: 'pr.merge'; number: number; method: 'squash' | 'merge' | 'rebase'; deleteBranch?: boolean }
+  /** Mark a draft ready for review (`undo`: back to draft). User action only, never automatic (Fase 24). */
+  | { c: 'pr.ready'; number: number; undo?: boolean }
+  /** Bring the head branch up to date with its base (merge, or `rebase`). User action only (Fase 24). */
+  | { c: 'pr.updateBranch'; number: number; rebase?: boolean }
   | { c: 'pr.rerunCheck'; number: number; runId: string; failedOnly?: boolean }
   | { c: 'pr.create'; title: string; body?: string; head: string; base?: string; draft?: boolean }
   | { c: 'pr.checkoutTask'; number: number }

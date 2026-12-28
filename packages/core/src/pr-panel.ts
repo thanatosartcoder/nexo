@@ -1006,6 +1006,28 @@ export class PrPanelService {
     }
   }
 
+  /** `gh pr ready <n>`, or `--undo` to turn it back into a draft. */
+  async ready(number: number, undo?: boolean): Promise<void> {
+    assertPrNumber(number);
+    const args = ['pr', 'ready', String(number)];
+    if (undo) args.push('--undo');
+    const res = await this.runProbe(this.ghBin, args, DEFAULT_TIMEOUT_MS, this.repoPath);
+    if (!res.ok) {
+      throw ghFailure(res.stderr, res.stdout);
+    }
+  }
+
+  /** `gh pr update-branch <n>`: merges the base into the head, or rebases onto it with `rebase`. */
+  async updateBranch(number: number, rebase?: boolean): Promise<void> {
+    assertPrNumber(number);
+    const args = ['pr', 'update-branch', String(number)];
+    if (rebase) args.push('--rebase');
+    const res = await this.runProbe(this.ghBin, args, DEFAULT_TIMEOUT_MS, this.repoPath);
+    if (!res.ok) {
+      throw ghFailure(res.stderr, res.stdout);
+    }
+  }
+
   async rerunCheck(runId: string, failedOnly = true): Promise<void> {
     assertRunId(runId);
     const args = ['run', 'rerun', runId];

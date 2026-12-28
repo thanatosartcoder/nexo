@@ -1,4 +1,4 @@
-import type { PrSummary } from '@hub/shared';
+import { mergeReadiness, type PrSummary } from '@hub/shared';
 import { isFailedCheck } from './prChecks';
 import { readKey, writeKey } from './safeStorage';
 import type { MessageKey } from '../i18n';
@@ -9,9 +9,11 @@ const isGreen = (pr: PrSummary): boolean => pr.checks.every((c) => c.status === 
 
 /**
  * What Lumi says about the PR you open on the PRs screen (Fase 22 §2): always one sentence. Closed or merged first; then
- * CI failed, a conflict, ready to merge, changes requested, checks running, draft, awaiting review and GitHub still
- * checking mergeability. Its `key` is the PR's state (`ci:<failing checks>`, `conflict`, `ready`, `changes`, `running`,
- * `draft`, `review`, `checking`, `merged`, `closed`).
+ * CI failed, a conflict, ready to merge, changes requested, behind its base, checks running, draft (all green or not),
+ * blocked by the repo's rules, GitHub still checking mergeability and awaiting review. "Ready" only when the repo's
+ * rules say so (`mergeReadiness` kind `ready`, Fase 24). Its `key` is the PR's state (`ci:<failing checks>`,
+ * `conflict`, `ready`, `changes`, `behind`, `running`, `draftGreen`, `draft`, `blocked:review`, `blocked:checks`,
+ * `checking`, `review`, `merged`, `closed`), so a change of readiness (behind → ready) speaks again.
  */
 export function prOpenSummary(pr: PrSummary): Summary {
   const n = pr.number;
@@ -31,15 +33,21 @@ export function prOpenSummary(pr: PrSummary): Summary {
       level: 'error',
     };
   }
-  if (pr.mergeable === 'CONFLICTING') {
+  const r = mergeReadiness(pr);
+  // A draft with conflicts still offers the conflict fix (mergeReadiness puts the draft first).
+  if (r?.kind === 'conflicts' || pr.mergeable === 'CONFLICTING') {
     return { key: 'conflict', text: { key: 'lumi.screen.conflict', params: { n } }, mood: 'error', target, action: { kind: 'fix', fix: { kind: 'conflict', pr: n } }, level: 'error' };
   }
   const green = isGreen(pr);
-  if (!pr.isDraft && pr.reviewDecision === 'APPROVED' && pr.mergeable === 'MERGEABLE' && green) return info('ready', 'success', 'lumi.screen.ready');
+  if (r?.kind === 'ready' && green) return info('ready', 'success', 'lumi.screen.ready');
   if (pr.reviewDecision === 'CHANGES_REQUESTED') return info('changes', 'idle', 'lumi.screen.changes');
+  if (r?.kind === 'behind') return { ...info('behind', 'idle', 'lumi.screen.behind'), text: { key: 'lumi.screen.behind', params: { n, base: pr.baseRefName } } };
   if (pr.checks.some((c) => c.status !== 'completed')) return info('running', 'working', 'lumi.screen.running');
-  if (pr.isDraft) return info('draft', 'idle', 'lumi.screen.draft');
-  if (pr.reviewDecision === 'APPROVED' && pr.mergeable === 'UNKNOWN' && green) return info('checking', 'working', 'lumi.screen.checking');
+  if (r?.kind === 'draft') return pr.checks.length > 0 && green ? info('draftGreen', 'idle', 'lumi.screen.draftGreen') : info('draft', 'idle', 'lumi.screen.draft');
+  if (r?.kind === 'blocked') {
+    return r.blockedBy === 'review' ? info('blocked:review', 'idle', 'lumi.screen.blockedReview') : info('blocked:checks', 'idle', 'lumi.screen.blockedChecks');
+  }
+  if (r?.kind === 'checking' && pr.reviewDecision === 'APPROVED' && green) return info('checking', 'working', 'lumi.screen.checking');
   return info('review', 'idle', pr.checks.length === 0 ? 'lumi.screen.awaitingReview' : 'lumi.screen.awaitingGreen');
 }
 
