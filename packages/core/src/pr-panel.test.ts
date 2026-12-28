@@ -1040,6 +1040,78 @@ describe('Orchestrator PR panel integration', () => {
     expect(listCalls).toBe(3);
   });
 
+  it('re-fetches the opened PR while mergeStateStatus is UNKNOWN: 3 tries 3 s apart, stops when known, on another PR, stopPrWatch and close', async () => {
+    vi.useFakeTimers();
+    let status: string | undefined = 'UNKNOWN';
+    const views: number[] = [];
+    const probe: GhProbe = vi.fn(async (_bin, args) => {
+      if (args[0] === 'pr' && args[1] === 'view') {
+        const n = Number(args[2]);
+        views.push(n);
+        return { ok: true, stdout: JSON.stringify(makeRawPr({ number: n, mergeStateStatus: status })), stderr: '' };
+      }
+      if (args[0] === 'api' && args[1]?.includes('/comments')) return { ok: true, stdout: '[]', stderr: '' };
+      if (args[0] === 'api' && args[1] === 'user') return { ok: true, stdout: 'octocat\n', stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'list') return { ok: true, stdout: '[]', stderr: '' };
+      return { ok: false, stdout: '', stderr: 'unexpected' };
+    });
+    const { orch } = await setupOrchestrator({ ghProbe: probe, worktrees: false });
+    const tick = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      await orch.idle();
+    };
+
+    // Not watched: no retry.
+    await orch.handle({ c: 'pr.detail', number: 42 });
+    await tick(10_000);
+    expect(views).toEqual([42]);
+
+    // Watching an unknown PR (fetched before the watch): 3 tries, 3 s apart, then it stops.
+    await orch.handle({ c: 'pr.watch', active: true, state: 'open', number: 42 });
+    await tick(2_999);
+    expect(views).toHaveLength(1);
+    await tick(1);
+    expect(views).toHaveLength(2);
+    await tick(3_000);
+    await tick(3_000);
+    expect(views).toHaveLength(4);
+    await tick(9_000);
+    expect(views).toHaveLength(4);
+
+    // Missing status counts as unknown; a known status stops the retries at once.
+    await orch.handle({ c: 'pr.watch', active: true, state: 'open', number: 7 });
+    status = undefined;
+    await orch.handle({ c: 'pr.detail', number: 7, force: true });
+    const before = views.length;
+    status = 'BEHIND';
+    await tick(3_000);
+    expect(views).toHaveLength(before + 1);
+    await tick(9_000);
+    expect(views).toHaveLength(before + 1);
+
+    // Moving to another PR cancels a pending retry.
+    status = 'UNKNOWN';
+    await orch.handle({ c: 'pr.detail', number: 7, force: true });
+    const atMove = views.length;
+    await orch.handle({ c: 'pr.watch', active: true, state: 'open', number: 8 });
+    await tick(3_000);
+    expect(views.filter((n) => n === 7)).toHaveLength(views.slice(0, atMove).filter((n) => n === 7).length);
+
+    // stopPrWatch (what a repo switch calls) and close() clear the timer.
+    await orch.handle({ c: 'pr.watch', active: true, state: 'open', number: 9 });
+    await orch.handle({ c: 'pr.detail', number: 9, force: true });
+    const atStop = views.length;
+    orch.stopPrWatch();
+    await tick(10_000);
+    expect(views).toHaveLength(atStop);
+    await orch.handle({ c: 'pr.watch', active: true, state: 'open', number: 10 });
+    await orch.handle({ c: 'pr.detail', number: 10, force: true });
+    const atClose = views.length;
+    orch.close();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(views).toHaveLength(atClose);
+  });
+
   it('refreshes watched pr.detail before pr.list in pollPrPanel so pollingMs transitions cleanly to 60s', async () => {
     vi.useFakeTimers();
 

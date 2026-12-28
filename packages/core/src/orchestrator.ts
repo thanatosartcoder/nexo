@@ -155,6 +155,8 @@ const PR_POLL_ACTIVE_MS = 15_000;
 const PR_POLL_IDLE_MS = 60_000;
 const PR_LIST_FRESH_MS = 15_000;
 const PR_DETAIL_FRESH_MS = 10_000;
+const MERGE_STATE_RETRIES = 3;
+const MERGE_STATE_RETRY_MS = 3_000;
 
 const AGENT_GUIDE = AGENT.guide;
 
@@ -217,6 +219,8 @@ export class Orchestrator {
   } = { active: false, state: 'open', busy: false };
   private prCache = new Map<PrStateFilter, { prs: PrSummary[]; viewerLogin?: string; updatedAt: string; error?: PrPanelError }>();
   private prDetailCache = new Map<number, { detail: PrDetail; updatedAt: string }>();
+  /** Bounded re-fetch of the opened PR while GitHub still computes its mergeStateStatus (Fase 24). */
+  private mergeStateRetry?: { number: number; tries: number; timer?: ReturnType<typeof setTimeout> };
   /** PR head commits seen by the automatic mode's poll (Fase 22), which does not write the panel caches. */
   private autoPrHeads = new Map<number, { sha: string; updatedAt: string }>();
   private prTaskPending = new Map<number, Promise<{ taskId: string; detail: PrDetail; created: boolean }>>();
@@ -2427,16 +2431,55 @@ export class Orchestrator {
       clearTimeout(this.prWatch.timer);
       this.prWatch.timer = undefined;
     }
+    this.clearMergeStateRetry();
+  }
+
+  private clearMergeStateRetry(): void {
+    if (this.mergeStateRetry?.timer) clearTimeout(this.mergeStateRetry.timer);
+    this.mergeStateRetry = undefined;
+  }
+
+  /**
+   * GitHub computes `mergeStateStatus` lazily, so the first fetch often says UNKNOWN. While the opened (watched) PR is
+   * open with an unknown or missing status, re-fetch its detail up to MERGE_STATE_RETRIES times, MERGE_STATE_RETRY_MS
+   * apart. Stops once the status is known, or the watch stops or moves to another PR (repo switch and close stop it).
+   */
+  private scheduleMergeStateRetry(detail: PrDetail): void {
+    const number = detail.number;
+    const status = (detail.mergeStateStatus ?? '').toUpperCase();
+    const unknown = detail.state === 'OPEN' && (status === '' || status === 'UNKNOWN');
+    if (!unknown) {
+      if (this.mergeStateRetry?.number === number) this.clearMergeStateRetry();
+      return;
+    }
+    if (!this.prWatch.active || this.prWatch.number !== number) return;
+    if (this.mergeStateRetry?.number !== number) {
+      this.clearMergeStateRetry();
+      this.mergeStateRetry = { number, tries: 0 };
+    }
+    const retry = this.mergeStateRetry!;
+    if (retry.timer || retry.tries >= MERGE_STATE_RETRIES) return;
+    retry.tries++;
+    retry.timer = setTimeout(() => {
+      retry.timer = undefined;
+      if (this.mergeStateRetry !== retry || !this.prWatch.active || this.prWatch.number !== number) return;
+      this.track(this.refreshPrDetail(number, true).then(() => undefined, () => undefined));
+    }, MERGE_STATE_RETRY_MS);
+    retry.timer.unref?.();
   }
 
   private handlePrWatch(active: boolean, state?: PrStateFilter, number?: number): void {
     if (state) this.prWatch.state = state;
+    if (this.mergeStateRetry && this.mergeStateRetry.number !== number) this.clearMergeStateRetry();
     this.prWatch.number = number;
     if (!active) {
       this.stopPrWatch();
     } else {
       this.prWatch.active = true;
       this.schedulePrPoll();
+      // The detail may have been fetched before the watch named this PR.
+      const cached = number !== undefined ? this.prDetailCache.get(number)?.detail : undefined;
+      if (cached) this.scheduleMergeStateRetry(cached);
     }
   }
 
@@ -2530,6 +2573,7 @@ export class Orchestrator {
     this.prDetailCache.set(number, { detail, updatedAt });
     this.emit({ t: 'pr.detailed', detail, updatedAt });
     if (this.prWatch.active && !this.prWatch.busy) this.schedulePrPoll();
+    this.scheduleMergeStateRetry(detail);
     return detail;
   }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { mergeReadiness, type PrSummary } from '@hub/shared';
-import { canBackToDraft, mergeTitleKey, readinessBadge, readinessCommand } from './mergeReadinessUi';
+import { canBackToDraft, holdEnds, mergeTitleKey, prSnapshotKey, readinessBadge, readinessCommand } from './mergeReadinessUi';
 import { MergePopover, MergeReadinessBadge, PrListCard, ReadinessActionPopover, ReviewPopover } from '../../screens/PrsScreen';
 
 const pr = (over: Partial<PrSummary> = {}): PrSummary =>
@@ -29,12 +29,12 @@ const pr = (over: Partial<PrSummary> = {}): PrSummary =>
 
 // One PR per readiness kind, with the Spanish label it must show.
 const CASES: { name: string; over: Partial<PrSummary>; kind: string; label: string }[] = [
-  { name: 'ready', over: {}, kind: 'ready', label: 'Listo para merge' },
+  { name: 'ready', over: {}, kind: 'ready', label: 'Listo para fusionar' },
   { name: 'behind', over: { mergeStateStatus: 'BEHIND' }, kind: 'behind', label: 'Desactualizado con staging' },
   { name: 'blocked review', over: { mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' }, kind: 'blocked', label: 'Bloqueado: falta aprobación' },
   { name: 'blocked checks', over: { mergeStateStatus: 'BLOCKED' }, kind: 'blocked', label: 'Bloqueado: faltan checks obligatorios' },
   { name: 'draft status', over: { mergeStateStatus: 'DRAFT' }, kind: 'draft', label: 'Borrador' },
-  { name: 'conflicts', over: { mergeStateStatus: 'DIRTY', mergeable: 'CONFLICTING' }, kind: 'conflicts', label: 'Conflictos' },
+  { name: 'conflicts', over: { mergeStateStatus: 'DIRTY', mergeable: 'CONFLICTING' }, kind: 'conflicts', label: 'Conflictos con la base' },
   { name: 'unstable', over: { mergeStateStatus: 'UNSTABLE' }, kind: 'unstable', label: 'Checks no obligatorios fallando' },
   { name: 'checking', over: { mergeStateStatus: 'UNKNOWN' }, kind: 'checking', label: 'Comprobando…' },
 ];
@@ -141,7 +141,38 @@ describe('header readiness action', () => {
   });
 });
 
+describe('after a send the action button holds until the PR changes', () => {
+  const key = prSnapshotKey(pr({ mergeStateStatus: 'BEHIND' }));
+  const hold = { key, seq: 4 };
+  it('the snapshot is number, head, draft flag and merge state', () => {
+    expect(key).toBe('7|aaa|false|BEHIND');
+    expect(prSnapshotKey(pr({ isDraft: true, mergeStateStatus: undefined }))).toBe('7|aaa|true|');
+  });
+  it('keeps holding while the PR is unchanged, even after a success', () => {
+    expect(holdEnds(hold, key)).toBe(false);
+    expect(holdEnds(hold, key, { seq: 5, action: 'updateBranch', number: 7, ok: true })).toBe(false);
+  });
+  it('ends when the refreshed PR differs', () => {
+    expect(holdEnds(hold, prSnapshotKey(pr({ mergeStateStatus: 'BEHIND', headRefOid: 'bbb' })))).toBe(true);
+    expect(holdEnds(hold, prSnapshotKey(pr({ mergeStateStatus: 'CLEAN' })))).toBe(true);
+    expect(holdEnds(hold, prSnapshotKey(pr({ mergeStateStatus: 'BEHIND', number: 8 })))).toBe(true);
+  });
+  it('ends on a later failed ready/updateBranch for this PR only', () => {
+    expect(holdEnds(hold, key, { seq: 5, action: 'updateBranch', number: 7, ok: false })).toBe(true);
+    expect(holdEnds(hold, key, { seq: 5, action: 'ready', number: 7, ok: false })).toBe(true);
+    expect(holdEnds(hold, key, { seq: 4, action: 'updateBranch', number: 7, ok: false })).toBe(false);
+    expect(holdEnds(hold, key, { seq: 5, action: 'updateBranch', number: 70, ok: false })).toBe(false);
+    expect(holdEnds(hold, key, { seq: 5, action: 'merge', number: 7, ok: false })).toBe(false);
+  });
+});
+
 describe('«Volver a borrador» in the Review menu', () => {
+  it('is disabled while it runs', () => {
+    const html = renderToString(
+      <ReviewPopover prNumber={7} busy submitting={false} onSubmit={noop} onBackToDraft={noop} backToDraftRunning initialOpen />,
+    );
+    expect(isDisabled(html, 'data-pr-back-to-draft')).toBe(true);
+  });
   const review = (onBackToDraft?: () => void) =>
     renderToString(<ReviewPopover prNumber={7} busy={false} submitting={false} onSubmit={noop} onBackToDraft={onBackToDraft} initialOpen />);
   it('shows when the screen passes it (open, not draft)', () => {

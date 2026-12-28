@@ -1850,7 +1850,6 @@ export const en: EnMessages = {
     mergeMenu: {
       trigger: 'Merge',
       heading: 'Merge strategy',
-      conflictsWarning: 'This PR has conflicts with the base branch. GitHub may reject the merge until they are resolved.',
       failedCiWarning: 'Some CI checks are failing. Confirm if you want to merge anyway.',
       squashDesc: 'Combines the commits into a single one on the base',
       mergeCommitDesc: 'Keeps the full history with a merge commit',

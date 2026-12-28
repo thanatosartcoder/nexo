@@ -50,7 +50,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Avatar } from '../components/prs/Avatar';
 import { ProfileAnchor } from '../components/prs/ProfileAnchor';
 import { ViewerProfile } from '../components/prs/ViewerProfile';
-import { canBackToDraft, mergeTitleKey, readinessBadge, readinessCommand } from '../components/prs/mergeReadinessUi';
+import { canBackToDraft, holdEnds, mergeTitleKey, prSnapshotKey, readinessBadge, readinessCommand } from '../components/prs/mergeReadinessUi';
 import { useHub } from '../state/store';
 import { slotParts, uiText, type UiText } from '../state/uiText';
 import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
@@ -343,6 +343,7 @@ export function ReviewPopover({
   lastAction,
   onSubmit,
   onBackToDraft,
+  backToDraftRunning = false,
   initialOpen = false,
 }: {
   prNumber: number;
@@ -352,6 +353,8 @@ export function ReviewPopover({
   onSubmit: (event: ReviewChoice, body?: string) => void;
   /** «Volver a borrador»: only passed for an open PR that is not a draft. */
   onBackToDraft?: () => void;
+  /** «Volver a borrador» is running (`prActionBusy === 'ready'`): the menu stays open with a spinner. */
+  backToDraftRunning?: boolean;
   /** Tests only: render the menu open. */
   initialOpen?: boolean;
 }) {
@@ -380,10 +383,11 @@ export function ReviewPopover({
   useEffect(() => {
     if (pendingSeqRef.current === undefined || !lastAction) return;
     if (lastAction.seq <= pendingSeqRef.current) return;
-    if (lastAction.action !== 'review' || lastAction.number !== prNumber) return;
+    if ((lastAction.action !== 'review' && lastAction.action !== 'ready') || lastAction.number !== prNumber) return;
     pendingSeqRef.current = undefined;
     if (lastAction.ok) {
-      setBody('');
+      // «Volver a borrador» keeps a review being written.
+      if (lastAction.action === 'review') setBody('');
       setErrorMsg(undefined);
       setOpen(false);
     } else {
@@ -391,13 +395,14 @@ export function ReviewPopover({
     }
   }, [lastAction, prNumber]);
 
+  const holding = submitting || backToDraftRunning;
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (!submitting && rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      if (!holding && rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (!submitting && e.key === 'Escape') setOpen(false);
+      if (!holding && e.key === 'Escape') setOpen(false);
     };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
@@ -405,7 +410,7 @@ export function ReviewPopover({
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, submitting]);
+  }, [open, holding]);
 
   const needsBody = event === 'request_changes' || event === 'comment';
   const canSubmit = !busy && (!needsBody || body.trim().length > 0);
@@ -529,19 +534,21 @@ export function ReviewPopover({
                     data-pr-back-to-draft-confirm
                     disabled={busy}
                     onClick={() => {
+                      setErrorMsg(undefined);
+                      pendingSeqRef.current = lastAction?.seq ?? 0;
                       onBackToDraft();
-                      setOpen(false);
                     }}
-                    className="h-8 rounded-full border border-line bg-surface px-3 text-xs text-text-2 hover:text-text disabled:opacity-40"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs text-text-2 hover:text-text disabled:opacity-40"
                   >
-                    {t('prs.readyAction.confirm')}
+                    {backToDraftRunning && <Loader2 size={12} className="animate-spin" />}
+                    <span>{t('prs.readyAction.confirm')}</span>
                   </button>
                 </div>
               ) : (
                 <button
                   type="button"
                   data-pr-back-to-draft
-                  disabled={busy}
+                  disabled={busy || backToDraftRunning}
                   onClick={() => setConfirmDraft(true)}
                   className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs text-text-2 hover:text-text disabled:opacity-40"
                 >
@@ -598,7 +605,6 @@ export function MergePopover({
   const readiness = mergeReadiness(pr);
   const canMerge = readiness?.canMerge ?? false;
   const titleKey = readiness && mergeTitleKey(readiness);
-  const hasConflicts = readiness?.kind === 'conflicts';
 
   return (
     <div ref={rootRef} className="relative">
@@ -619,14 +625,10 @@ export function MergePopover({
         <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-4 shadow-2xl animate-[menu-in_.11s_ease-out]">
           <p className="label-mono">{t('prs.mergeMenu.heading')}</p>
 
-          {(hasConflicts || hasFailedCi) && (
+          {hasFailedCi && (
             <div className="mt-2.5 flex items-start gap-2 rounded-[var(--radius-chip)] border border-warning/40 bg-warning/10 p-2.5 text-[11.5px] text-warning">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-              <span>
-                {hasConflicts
-                  ? t('prs.mergeMenu.conflictsWarning')
-                  : t('prs.mergeMenu.failedCiWarning')}
-              </span>
+              <span>{t('prs.mergeMenu.failedCiWarning')}</span>
             </div>
           )}
 
@@ -705,19 +707,35 @@ export function ReadinessActionPopover({
   pr,
   busy,
   busyAction,
+  lastAction,
   onSubmit,
 }: {
   pr: PrSummary;
   busy: boolean;
   /** The store's `prActionBusy`: spins while this action's command runs. */
   busyAction?: string;
+  lastAction?: PrLastAction;
   onSubmit: (action: 'markReady' | 'updateBranch', rebase: boolean) => void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [rebase, setRebase] = useState(false);
+  // After a send, the PR's snapshot: the button stays off until the refreshed PR differs, the command fails or 10 s pass,
+  // so a quick second click never fires a second, failing gh call.
+  const [hold, setHold] = useState<{ key: string; seq: number } | undefined>();
   const rootRef = useRef<HTMLDivElement>(null);
   const action = mergeReadiness(pr)?.action;
+  const snapshot = prSnapshotKey(pr);
+
+  useEffect(() => {
+    if (!hold) return;
+    if (holdEnds(hold, snapshot, lastAction)) {
+      setHold(undefined);
+      return;
+    }
+    const id = window.setTimeout(() => setHold(undefined), 10_000);
+    return () => window.clearTimeout(id);
+  }, [hold, snapshot, lastAction]);
 
   useEffect(() => {
     setOpen(false);
@@ -743,14 +761,14 @@ export function ReadinessActionPopover({
   if (!action) return null;
   const label = t(action === 'markReady' ? 'prs.readyAction.markReady' : 'prs.readyAction.updateBranch');
   const Icon = action === 'markReady' ? GitPullRequest : RefreshCw;
-  const running = busyAction === (action === 'markReady' ? 'ready' : 'updateBranch');
+  const running = busyAction === (action === 'markReady' ? 'ready' : 'updateBranch') || hold !== undefined;
 
   return (
     <div ref={rootRef} className="relative">
       <button
         type="button"
         data-pr-ready-action={action}
-        disabled={busy}
+        disabled={busy || hold !== undefined}
         onClick={() => setOpen((v) => !v)}
         className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface-raised px-3.5 text-xs font-medium text-text transition-colors hover:bg-glass-hover disabled:opacity-40"
       >
@@ -789,8 +807,9 @@ export function ReadinessActionPopover({
             <button
               type="button"
               data-pr-ready-confirm
-              disabled={busy}
+              disabled={busy || hold !== undefined}
               onClick={() => {
+                setHold({ key: snapshot, seq: lastAction?.seq ?? 0 });
                 onSubmit(action, rebase);
                 setOpen(false);
               }}
@@ -1672,6 +1691,7 @@ export function PrsScreen() {
                         pr={activePr}
                         busy={Boolean(prActionBusy)}
                         busyAction={prActionBusy}
+                        lastAction={prLastAction}
                         onSubmit={handleReadyAction}
                       />
                       <ReviewPopover
@@ -1681,6 +1701,7 @@ export function PrsScreen() {
                         lastAction={prLastAction}
                         onSubmit={handleReviewSubmit}
                         onBackToDraft={canBackToDraft(activePr) ? () => handleReadyAction('backToDraft') : undefined}
+                        backToDraftRunning={prActionBusy === 'ready'}
                       />
                       <MergePopover
                         pr={activePr}

@@ -1797,12 +1797,12 @@ export const es = {
       pending: 'Pendiente',
     },
     mergeability: {
-      ready: 'Listo para merge',
+      ready: 'Listo para fusionar',
       behind: 'Desactualizado con {base}',
       blockedReview: 'Bloqueado: falta aprobación',
       blockedChecks: 'Bloqueado: faltan checks obligatorios',
       draft: 'Borrador',
-      conflicts: 'Conflictos',
+      conflicts: 'Conflictos con la base',
       unstable: 'Checks no obligatorios fallando',
       checking: 'Comprobando…',
     },
@@ -1851,7 +1851,6 @@ export const es = {
     mergeMenu: {
       trigger: 'Fusionar',
       heading: 'Estrategia de fusión',
-      conflictsWarning: 'Este PR tiene conflictos con la rama base. GitHub puede rechazar la fusión hasta resolverlos.',
       failedCiWarning: 'Hay checks de CI en rojo. Confirma si deseas fusionar igualmente.',
       squashDesc: 'Combina los commits en uno solo sobre la base',
       mergeCommitDesc: 'Conserva el historial completo con commit de merge',

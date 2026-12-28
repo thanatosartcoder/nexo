@@ -46,3 +46,18 @@ export function canBackToDraft(pr: Parameters<typeof mergeReadiness>[0]): boolea
   const r = mergeReadiness(pr);
   return r !== undefined && r.kind !== 'draft';
 }
+
+/** What the header action waits on after a send: a refreshed PR with another head, draft flag or merge state. */
+export const prSnapshotKey = (pr: { number: number; headRefOid?: string; isDraft: boolean; mergeStateStatus?: string }): string =>
+  `${pr.number}|${pr.headRefOid ?? ''}|${pr.isDraft}|${pr.mergeStateStatus ?? ''}`;
+
+/** The hold after a send ends when the PR's snapshot changed or a later ready/updateBranch result for it failed. */
+export function holdEnds(
+  hold: { key: string; seq: number },
+  snapshot: string,
+  last?: { seq: number; action: string; number?: number; ok: boolean },
+): boolean {
+  if (hold.key !== snapshot) return true;
+  if (!last || last.seq <= hold.seq || last.ok) return false;
+  return (last.action === 'ready' || last.action === 'updateBranch') && snapshot.startsWith(`${last.number}|`);
+}
