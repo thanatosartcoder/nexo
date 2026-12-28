@@ -198,8 +198,11 @@ export type HubEvent =
       taskId?: string;
       runId?: string;
     }
-  /** Answer to `automation.fix`: an agent is on its way (`ok`), or why not. `message` says what happened. */
-  | { t: 'automation.result'; fix: FixRef; ok: boolean; taskId?: string; reason?: FixFailReason; message?: Msg; auto?: boolean }
+  /**
+   * Answer to `automation.fix`: an agent is on its way (`ok`), or why not. `message` says what happened.
+   * `repoPath` is set by the Workspace when the answer comes from an inactive repo.
+   */
+  | { t: 'automation.result'; fix: FixRef; ok: boolean; taskId?: string; reason?: FixFailReason; message?: Msg; auto?: boolean; repoPath?: string }
   /** The automatic mode sent an agent (Fase 22 §5). `repoPath` names the repo, which may not be the active one. */
   | { t: 'automation.launched'; fix: FixRef; taskId: string; repoPath?: string }
   /** The automatic mode hit its daily cap; sent once per local day and repo. */

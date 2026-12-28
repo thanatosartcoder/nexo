@@ -256,6 +256,20 @@ describe('automatic mode · pull requests', () => {
     // The poll does not send pr.listed, which would switch the desktop's PR filter.
     expect(events.some((e) => e.t === 'pr.listed')).toBe(false);
     expect(gh.wrote()).toBe(false);
+
+    // A person pushes a new head that fails too, while the automatic fix waits in review. PR kinds are not
+    // loop-guarded, and the key follows the poll's (newer) head, not the cached PR detail's old one.
+    gh.setList([rawPr({ headRefOid: 'def5678' })]);
+    await orch.automation.pollOnce();
+    await orch.idle();
+    expect(of(events, 'automation.launched')).toHaveLength(2);
+    expect(repoOf(orch).automationJobsForTask(launched[0]!.taskId).map((j) => j.errorKey).sort()).toEqual(['ci:42:abc1234', 'ci:42:def5678']);
+    expect(of(events, 'automation.skipped')).toEqual([]);
+    // The same head on a later poll is no new failure (and would be a duplicate while the fix waits in review).
+    await orch.automation.pollOnce();
+    await orch.idle();
+    expect(of(events, 'automation.launched')).toHaveLength(2);
+    expect(await orch.runFix({ kind: 'ci', pr: 42 }, { auto: true })).toMatchObject({ ok: false, reason: 'duplicate' });
   });
 
   it('scope mine skips a PR by someone else', async () => {

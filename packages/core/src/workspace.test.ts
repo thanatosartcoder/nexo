@@ -292,7 +292,7 @@ describe('Workspace multi-repo (Fase 9.4, ADR-0022)', () => {
         events.length = 0;
         // A task that does not exist: the fix fails, and both answers reach the desktop.
         await b.automation.onRunFailed('task_missing');
-        expect(events.find((e) => e.t === 'automation.result')).toMatchObject({ ok: false, reason: 'error', auto: true });
+        expect(events.find((e) => e.t === 'automation.result')).toMatchObject({ ok: false, reason: 'error', auto: true, repoPath: repoB });
         expect(events.find((e) => e.t === 'automation.skipped')).toMatchObject({ reason: 'error', repoPath: repoB });
       } finally {
         ws.close();

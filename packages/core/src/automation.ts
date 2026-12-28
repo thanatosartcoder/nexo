@@ -15,11 +15,10 @@ export interface AutomationDay {
 /** What the automatic mode did with one error. */
 export type AutomationOutcome = { launched: true; taskId: string } | { launched: false; reason?: AutomationSkipReason };
 
-/** Facts about a PR error the checks need (scope and loop guard). */
+/** Facts about a PR error the scope check needs. */
 export interface PrContext {
   author?: string;
   viewerLogin?: string;
-  linkedTaskId?: string;
 }
 
 export interface AutomationDeps {
@@ -33,8 +32,6 @@ export interface AutomationDeps {
     setSetting(key: string, value: string): void;
     automationJobsForTask(taskId: string): AutomationJob[];
     taskStatus(taskId: string): TaskStatus | undefined;
-    /** The task linked to a PR, when there is one. */
-    prTask(pr: number): string | undefined;
   };
   /** Would `runFix` answer `duplicate` right now? Same rule as `runFix`; an unreadable key is not a duplicate. */
   isDuplicate: (fix: FixRef) => Promise<boolean>;
@@ -49,6 +46,8 @@ export interface AutomationDeps {
   pollMs: () => number;
   /** Repo this service belongs to, carried on its events. */
   repoPath?: string;
+  /** Registers background work (the orchestrator's `track`, so `idle()` waits for timer polls). */
+  track?: <T>(p: Promise<T>) => Promise<T>;
 }
 
 /** Same failed-check rule as the PR panel and `fixPrCi`. */
@@ -88,7 +87,10 @@ export class AutomationService {
   private queue: Promise<unknown> = Promise.resolve();
   private timer?: ReturnType<typeof setInterval>;
   private polling = false;
-  private busy = false;
+  /** Bumped whenever the poll stops: a poll that started under an older generation is discarded. */
+  private gen = 0;
+  /** Generation of the poll in flight, if any. */
+  private inFlight?: number;
   /** Nothing was recorded yet since the poll started: the next poll records the baseline and triggers nothing. */
   private baselined = false;
   /** `pr:headSha` of PRs with a failed check in the last poll. */
@@ -117,16 +119,23 @@ export class AutomationService {
       return;
     }
     this.polling = true;
-    this.timer = setInterval(() => void this.pollOnce(), ms);
+    this.timer = setInterval(() => this.trackPoll(), ms);
     this.timer.unref?.();
     // The first poll records the baseline right away.
-    void this.pollOnce();
+    this.trackPoll();
+  }
+
+  private trackPoll(): void {
+    const p = this.pollOnce();
+    if (this.d.track) void this.d.track(p);
   }
 
   private stopPoll(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.polling = false;
+    this.gen++;
+    this.inFlight = undefined;
     this.baselined = false;
     this.failedCi.clear();
     this.conflicting.clear();
@@ -142,11 +151,13 @@ export class AutomationService {
    * CONFLICTING. `UNKNOWN` (GitHub still computing) keeps the PR's previous state.
    */
   async pollOnce(): Promise<void> {
-    if (!this.wantsPoll() || this.busy) return;
-    this.busy = true;
+    if (!this.wantsPoll() || this.inFlight === this.gen) return;
+    const gen = this.gen;
+    this.inFlight = gen;
     try {
       const res = await this.d.listPrs();
-      if (res.error) return;
+      // Stopped (disabled or closed) while gh answered: this snapshot belongs to the old poll.
+      if (gen !== this.gen || res.error) return;
       const open = res.prs.filter((p) => p.state === 'OPEN');
       const failedCi = new Set<string>();
       const conflicting = new Set<number>();
@@ -163,7 +174,7 @@ export class AutomationService {
       if (first) return;
       const pending: Promise<AutomationOutcome>[] = [];
       for (const pr of open) {
-        const ctx: PrContext = { author: pr.author, viewerLogin: res.viewerLogin, linkedTaskId: pr.linkedTaskId };
+        const ctx: PrContext = { author: pr.author, viewerLogin: res.viewerLogin };
         const ciKey = `${pr.number}:${pr.headRefOid}`;
         if (failedCi.has(ciKey) && !prevCi.has(ciKey)) {
           const runId = pr.checks.find((c) => isFailedCheck(c) && c.runId)?.runId;
@@ -177,7 +188,7 @@ export class AutomationService {
     } catch (err) {
       console.warn(`[automation] poll: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      this.busy = false;
+      if (this.inFlight === gen) this.inFlight = undefined;
     }
   }
 
@@ -216,8 +227,8 @@ export class AutomationService {
     if ('pr' in fix && a.scope === 'mine' && (!pr.viewerLogin || pr.author !== pr.viewerLogin)) return this.skip(fix, 'scope');
     // 3. Duplicate, with runFix's own rule (runFix checks again when launching).
     if (await this.d.isDuplicate(fix)) return this.skip(fix, 'duplicate');
-    // 4. Loop guard.
-    if (this.looping(fix, pr)) return this.skip(fix, 'loop');
+    // 4. Loop guard (task kinds only).
+    if ('taskId' in fix && this.looping(fix.taskId, fix.kind)) return this.skip(fix, 'loop');
     // 5. Daily cap.
     const day = this.day();
     if (day.count >= a.dailyCap) {
@@ -244,17 +255,17 @@ export class AutomationService {
   }
 
   /**
-   * Loop guard (automatic launches only): the error's task already has an automatic job of the same kind, and that
-   * task is not done. For task kinds the task is the fix's; for PR kinds it is the PR's linked task (none yet: no
-   * loop). So an agent sent by the automation whose own work fails again is never relaunched on its own; the person
-   * decides. A merged (done) task starts over.
+   * Loop guard (automatic launches of task kinds only): the task already has an automatic job of the same kind and is
+   * not done. So an agent sent by the automation whose own work fails again is never relaunched on its own; the
+   * person decides. A merged (done) task starts over.
+   *
+   * PR kinds are never loop-guarded: automatic fixes are never pushed, so a new head commit always comes from a
+   * person, and the same head is already a duplicate (the key carries the head commit).
    */
-  private looping(fix: FixRef, pr: PrContext): boolean {
-    const taskId = 'taskId' in fix ? fix.taskId : (pr.linkedTaskId ?? this.d.store.prTask(fix.pr));
-    if (!taskId) return false;
+  private looping(taskId: string, kind: FixRef['kind']): boolean {
     const status = this.d.store.taskStatus(taskId);
     if (!status || status === 'done') return false;
-    return this.d.store.automationJobsForTask(taskId).some((j) => j.auto && j.kind === fix.kind);
+    return this.d.store.automationJobsForTask(taskId).some((j) => j.auto && j.kind === kind);
   }
 
   /** Today's counter; a stored counter from another day counts as zero. */

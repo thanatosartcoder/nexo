@@ -35,7 +35,7 @@ function pr(number: number, over: Partial<PrSummary> = {}): PrSummary {
 }
 
 /** A service over in-memory fakes; every dependency is observable and replaceable. */
-function harness(over: { automation?: Partial<AutomationSettings>; pollMs?: number } = {}) {
+function harness(over: { automation?: Partial<AutomationSettings>; pollMs?: number; track?: AutomationDeps['track'] } = {}) {
   let automation: AutomationSettings = mergeAutomation(DEFAULT_AUTOMATION, { enabled: true, ...over.automation });
   let clock = new Date(2026, 11, 27, 10, 0, 0);
   const settings = new Map<string, string>();
@@ -70,7 +70,6 @@ function harness(over: { automation?: Partial<AutomationSettings>; pollMs?: numb
       setSetting: (k, v) => void settings.set(k, v),
       automationJobsForTask: (taskId) => jobs.filter((j) => j.taskId === taskId),
       taskStatus: (taskId) => statuses.get(taskId),
-      prTask: (n) => prTasks.get(n),
     },
     isDuplicate: async () => duplicate,
     runFix,
@@ -79,6 +78,7 @@ function harness(over: { automation?: Partial<AutomationSettings>; pollMs?: numb
     emit: (e) => events.push(e),
     pollMs: () => over.pollMs ?? 0,
     repoPath: '/tmp/repo-a',
+    ...(over.track ? { track: over.track } : {}),
   };
   const svc = new AutomationService(deps);
   services.push(svc);
@@ -247,15 +247,20 @@ describe('AutomationService · checks', () => {
     expect(await h.svc.onRunFailed('t3')).toMatchObject({ launched: true });
   });
 
-  it('loop: a PR whose linked task already had an automatic fix of that kind is not relaunched', async () => {
+  it('loop: PR kinds are never loop-guarded; a new head after an automatic fix launches again', async () => {
     const h = harness({ automation: { dailyCap: 20 } });
     h.prTasks.set(7, 'task_pr7');
     h.statuses.set('task_pr7', 'review');
     expect(await h.svc.trigger({ kind: 'ci', pr: 7 }, { author: ME, viewerLogin: ME })).toMatchObject({ launched: true });
+    // The automatic fix's task has an auto ci job and is not done; the PR fails again on a new head (a person pushed).
     h.statuses.set('task_pr7', 'todo');
-    // The linked task comes from the PR summary or from the store.
-    expect(await h.svc.trigger({ kind: 'ci', pr: 7, runId: '9' }, { author: ME, viewerLogin: ME })).toEqual({ launched: false, reason: 'loop' });
-    expect(await h.svc.trigger({ kind: 'conflict', pr: 7 }, { author: ME, viewerLogin: ME, linkedTaskId: 'task_pr7' })).toMatchObject({ launched: true });
+    expect(h.jobs).toEqual([expect.objectContaining({ taskId: 'task_pr7', kind: 'ci', auto: true })]);
+    expect(await h.svc.trigger({ kind: 'ci', pr: 7, runId: '9' }, { author: ME, viewerLogin: ME })).toMatchObject({ launched: true });
+    expect(await h.svc.trigger({ kind: 'conflict', pr: 7 }, { author: ME, viewerLogin: ME })).toMatchObject({ launched: true });
+    // The same head is still caught, as a duplicate.
+    h.setDuplicate(true);
+    expect(await h.svc.trigger({ kind: 'ci', pr: 7 }, { author: ME, viewerLogin: ME })).toEqual({ launched: false, reason: 'duplicate' });
+    expect(h.of('automation.skipped').some((e) => e.reason === 'loop')).toBe(false);
   });
 
   it('cap: launches stop at dailyCap, capReached is sent once a day, and errors or clean merges never count', async () => {
@@ -313,6 +318,47 @@ describe('AutomationService · checks', () => {
 });
 
 describe('AutomationService · poll timer', () => {
+  it('a poll still waiting for gh when the mode is turned off is discarded; turning it on again starts with a baseline', async () => {
+    const h = harness({ pollMs: 0 });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    h.setPrs([pr(1)]);
+    const original = h.listPrs.getMockImplementation()!;
+    h.listPrs.mockImplementationOnce(async () => {
+      await gate;
+      return original();
+    });
+    // Poll 1 (would be the baseline) is pending at gh.
+    const pending = h.svc.pollOnce();
+    // Turned off and on again while it waits (with a timer, sync() would do this; close() resets the same state).
+    h.svc.close();
+    release();
+    await pending;
+    // The stale poll recorded nothing, so this first poll after re-enabling is a baseline: no launch for PR 2.
+    h.setPrs([pr(1), pr(2, { checks: [check('failure', '2')] })]);
+    await h.svc.pollOnce();
+    expect(h.runFix).not.toHaveBeenCalled();
+    // And a later failure is a trigger, so the baseline did happen.
+    h.setPrs([pr(1, { checks: [check('failure', '1')] }), pr(2, { checks: [check('failure', '2')] })]);
+    await h.svc.pollOnce();
+    expect(h.runFix.mock.calls.map((c) => c[0])).toEqual([{ kind: 'ci', pr: 1, runId: '1' }]);
+  });
+
+  it('timer polls are handed to track(), so the owner can wait for them', async () => {
+    const tracked: Promise<unknown>[] = [];
+    const h = harness({
+      pollMs: 60_000,
+      track: (p) => {
+        tracked.push(p);
+        return p;
+      },
+    });
+    h.svc.sync();
+    expect(tracked).toHaveLength(1);
+    await Promise.all(tracked);
+    expect(h.listPrs).toHaveBeenCalledTimes(1);
+  });
+
   it('no timer and no gh call while the automatic mode is off, or with pollMs 0', async () => {
     const off = harness({ automation: { enabled: false }, pollMs: 60_000 });
     off.svc.sync();

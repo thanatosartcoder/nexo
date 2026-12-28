@@ -217,6 +217,8 @@ export class Orchestrator {
   } = { active: false, state: 'open', busy: false };
   private prCache = new Map<PrStateFilter, { prs: PrSummary[]; viewerLogin?: string; updatedAt: string; error?: PrPanelError }>();
   private prDetailCache = new Map<number, { detail: PrDetail; updatedAt: string }>();
+  /** PR head commits seen by the automatic mode's poll (Fase 22), which does not write the panel caches. */
+  private autoPrHeads = new Map<number, { sha: string; updatedAt: string }>();
   private prTaskPending = new Map<number, Promise<{ taskId: string; detail: PrDetail; created: boolean }>>();
   private readonly shells: ShellManager;
   private prTimer?: ReturnType<typeof setInterval>;
@@ -386,7 +388,6 @@ export class Orchestrator {
         setSetting: (k, v) => this.repo.setSetting(k, v),
         automationJobsForTask: (taskId) => this.repo.automationJobsForTask(taskId),
         taskStatus: (taskId) => this.repo.task(taskId)?.status,
-        prTask: (pr) => this.linkedPrTasks().get(pr),
       },
       isDuplicate: (fix) => this.isDuplicateFix(fix),
       runFix: (fix, opts) => this.runFix(fix, opts),
@@ -396,6 +397,7 @@ export class Orchestrator {
       // Same rule as the PR/CI watchers: only in a git repo with worktrees, where PR fixes can run.
       pollMs: () => (this.useWorktrees ? (this.cfg.prPollMs ?? 120_000) : 0),
       repoPath: cfg.repoPath,
+      track: (p) => this.track(p),
     });
   }
 
@@ -2932,6 +2934,10 @@ export class Orchestrator {
     const res = await this.prPanel.list('open');
     const linked = this.linkedPrTasks();
     const prs = res.prs.map((p) => this.enrichPrSummary(p, linked));
+    if (!res.error) {
+      const at = now();
+      for (const p of prs) if (p.headRefOid) this.autoPrHeads.set(p.number, { sha: p.headRefOid, updatedAt: at });
+    }
     return { prs, ...(res.viewerLogin ? { viewerLogin: res.viewerLogin } : {}), ...(res.error ? { error: res.error } : {}) };
   }
 
@@ -2969,11 +2975,20 @@ export class Orchestrator {
   }
 
   /**
-   * Head commit of a PR: from the panel caches, else from GitHub (the detail is cached for ensurePrTask).
-   * With `optional`, a failed read gives undefined (the caller has another key part) instead of throwing.
+   * Head commit of a PR: the freshest of the panel caches and the automatic poll's list, else from GitHub (the detail
+   * is cached for ensurePrTask). With `optional`, a failed read gives undefined (the caller has another key part).
+   * Freshest matters: an old detail entry would give a new failure the old head's key and wrongly match its job.
    */
   private async prHead(pr: number, optional: boolean): Promise<string | undefined> {
-    const known = this.prDetailCache.get(pr)?.detail.headRefOid || this.prCache.get('open')?.prs.find((p) => p.number === pr)?.headRefOid;
+    const detail = this.prDetailCache.get(pr);
+    const list = this.prCache.get('open');
+    const listed = list?.prs.find((p) => p.number === pr)?.headRefOid;
+    const candidates = [
+      ...(detail?.detail.headRefOid ? [{ sha: detail.detail.headRefOid, updatedAt: detail.updatedAt }] : []),
+      ...(listed && list ? [{ sha: listed, updatedAt: list.updatedAt }] : []),
+      ...(this.autoPrHeads.has(pr) ? [this.autoPrHeads.get(pr)!] : []),
+    ];
+    const known = candidates.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]?.sha;
     if (known) return known;
     try {
       const detail = await this.prPanel.detail(pr);

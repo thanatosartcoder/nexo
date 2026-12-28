@@ -203,7 +203,7 @@ export class Workspace implements CoreTarget {
       this.emit({ ...e, repo: name });
     } else if (e.t === 'automation.result' || e.t === 'automation.launched' || e.t === 'automation.capReached' || e.t === 'automation.skipped') {
       // The automatic mode runs in every open repo; the desktop must hear its launches wherever they happen.
-      this.emit(e.t === 'automation.result' ? e : { ...e, repoPath: e.repoPath ?? repoPath });
+      this.emit({ ...e, repoPath: e.repoPath ?? repoPath });
     } else if (e.t === 'workflow.finished') {
       this.emit(noticeEvent('info', msg('workspace.flowFinished', { repo: name, flow: e.slug })));
     }
