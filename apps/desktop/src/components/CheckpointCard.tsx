@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Pencil, SkipForward } from 'lucide-react';
-import type { CheckpointView, WorkflowView } from '@hub/shared';
+import { Loader2, Pencil, SkipForward } from 'lucide-react';
+import type { CheckpointView, HubCommand, WorkflowView } from '@hub/shared';
 import { useHub } from '../state/store';
+import { flowHoldKey, useSendHold } from '../state/sendHold';
 import { roleName } from '../state/roleLabels';
 import { useT } from '../i18n';
 import { Pill, ProviderBadge } from './primitives';
@@ -49,13 +50,18 @@ export function CheckpointCard({ wf, live }: { wf: WorkflowView & { checkpoint: 
   const nextName = next ? stepName(next.label, next.role) : '';
   const trimmed = note.trim();
   const files = cp.files;
+  const { held, hold } = useSendHold(flowHoldKey(wf));
+  const act = (cmd: HubCommand) => {
+    hold();
+    send(cmd);
+  };
 
   const diffOpen = () => {
     useHub.setState({ diffTaskId: wf.taskId });
     send({ c: 'workflow.checkpointDiff', workflowRunId: runId });
   };
   const approve = (extra: { nextInstructions?: string; skipNext?: boolean }) => {
-    send({ c: 'workflow.approve', workflowRunId: runId, ...(trimmed ? { note: trimmed } : {}), ...extra });
+    act({ c: 'workflow.approve', workflowRunId: runId, ...(trimmed ? { note: trimmed } : {}), ...extra });
     setNote('');
     setEditing(false);
   };
@@ -117,17 +123,18 @@ export function CheckpointCard({ wf, live }: { wf: WorkflowView & { checkpoint: 
         <Pill
           variant="cta"
           className="h-10 flex-1 text-[13px]"
-          disabled={!live}
+          disabled={!live || held}
           onClick={() => approve(editing && instr !== (next?.instructions ?? '') ? { nextInstructions: instr } : {})}
         >
+          {held && <Loader2 size={13} className="animate-spin" />}
           {t('tasks.checkpoint.approve')}
         </Pill>
         <Pill
           variant="warning"
           className="h-10 flex-1 text-[13px]"
-          disabled={!live || !trimmed}
+          disabled={!live || held || !trimmed}
           onClick={() => {
-            send({ c: 'workflow.reject', workflowRunId: runId, note: trimmed });
+            act({ c: 'workflow.reject', workflowRunId: runId, note: trimmed });
             setNote('');
             setEditing(false);
           }}
@@ -143,12 +150,12 @@ export function CheckpointCard({ wf, live }: { wf: WorkflowView & { checkpoint: 
                 <Pencil size={12} /> {t('tasks.checkpoint.editNext', { step: nextName })}
               </Pill>
             )}
-            <Pill className="h-9 text-[12px]" disabled={!live} onClick={() => approve({ skipNext: true })}>
+            <Pill className="h-9 text-[12px]" disabled={!live || held} onClick={() => approve({ skipNext: true })}>
               <SkipForward size={12} /> {t('tasks.checkpoint.skipNext', { step: nextName })}
             </Pill>
           </>
         )}
-        <Pill className="h-9 text-[12px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId: wf.taskId })}>
+        <Pill className="h-9 text-[12px]" disabled={!live || held} onClick={() => act({ c: 'workflow.cancel', taskId: wf.taskId })}>
           {t('common.cancel')}
         </Pill>
       </div>

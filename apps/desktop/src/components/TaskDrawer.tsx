@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Maximize2, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
-import { appendChecklistItem, parseChecklist, toggleChecklistItem, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
+import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Loader2, Maximize2, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
+import { appendChecklistItem, parseChecklist, toggleChecklistItem, type HubCommand, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
 import { useHub } from '../state/store';
+import { flowHoldKey, useSendHold } from '../state/sendHold';
 import { MarkdownView } from './MarkdownView';
 import { Pill, ProviderBadge, Toggle, cx } from './primitives';
 import { CheckpointCard } from './CheckpointCard';
@@ -90,6 +91,11 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
   const [slug, setSlug] = useState('');
   const [note, setNote] = useState('');
   const [supervised, setSupervised] = useState(true);
+  const { held, hold } = useSendHold(flowHoldKey(wf));
+  const act = (cmd: HubCommand) => {
+    hold();
+    send(cmd);
+  };
   useEffect(() => {
     if (!slug && usable[0]) setSlug(usable[0].slug);
   }, [usable.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -143,9 +149,9 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
               <Pill
                 variant="cta"
                 className="h-10 flex-1 text-[13px]"
-                disabled={!live}
+                disabled={!live || held}
                 onClick={() => {
-                  send({ c: 'workflow.approve', workflowRunId: wf.id!, ...(note.trim() ? { note: note.trim() } : {}) });
+                  act({ c: 'workflow.approve', workflowRunId: wf.id!, ...(note.trim() ? { note: note.trim() } : {}) });
                   setNote('');
                 }}
               >
@@ -154,15 +160,15 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
               <Pill
                 variant="warning"
                 className="h-10 flex-1 text-[13px]"
-                disabled={!live || !note.trim() || (wf.step ?? 0) === 0}
+                disabled={!live || held || !note.trim() || (wf.step ?? 0) === 0}
                 onClick={() => {
-                  send({ c: 'workflow.reject', workflowRunId: wf.id!, note: note.trim() });
+                  act({ c: 'workflow.reject', workflowRunId: wf.id!, note: note.trim() });
                   setNote('');
                 }}
               >
                 {t('common.requestChanges')}
               </Pill>
-              <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
+              <Pill className="h-10 text-[13px]" disabled={!live || held} onClick={() => act({ c: 'workflow.cancel', taskId })}>
                 {t('common.cancel')}
               </Pill>
             </div>
@@ -170,15 +176,15 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
         ) : (
           <div className="mt-2.5 flex gap-2">
             {wf.status === 'running' ? (
-              <Pill className="h-10 flex-1 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.pause', taskId })}>
+              <Pill className="h-10 flex-1 text-[13px]" disabled={!live || held} onClick={() => act({ c: 'workflow.pause', taskId })}>
                 <Pause size={13} /> {t('tasks.flow.pause')}
               </Pill>
             ) : (
-              <Pill variant="cta" className="h-10 flex-1 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.resume', taskId })}>
+              <Pill variant="cta" className="h-10 flex-1 text-[13px]" disabled={!live || held} onClick={() => act({ c: 'workflow.resume', taskId })}>
                 <Play size={13} /> {t('tasks.flow.resume')}
               </Pill>
             )}
-            <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
+            <Pill className="h-10 text-[13px]" disabled={!live || held} onClick={() => act({ c: 'workflow.cancel', taskId })}>
               {t('common.cancel')}
             </Pill>
           </div>
@@ -200,8 +206,8 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
             ))}
           </select>
         </label>
-        <Pill disabled={!live || !slug} onClick={() => send({ c: 'flow.apply', taskId, slug, supervised })}>
-          <Route size={14} /> {t('tasks.flow.applyButton')}
+        <Pill disabled={!live || held || !slug} onClick={() => act({ c: 'flow.apply', taskId, slug, supervised })}>
+          {held ? <Loader2 size={14} className="animate-spin" /> : <Route size={14} />} {t('tasks.flow.applyButton')}
         </Pill>
       </div>
       <div title={t('tasks.flow.supervisedHint')}>

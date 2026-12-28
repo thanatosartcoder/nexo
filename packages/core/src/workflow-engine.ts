@@ -546,6 +546,8 @@ export class WorkflowEngine {
       );
     }
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: null, waitUntil: null });
+    // Tell the UI now: the snapshot, worktree and agent launch below can take a second or more.
+    this.emitView(wfId);
     if (!(await this.recordBase(wfId, i, !!opts.keepBase))) return;
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
@@ -579,6 +581,8 @@ export class WorkflowEngine {
     }
 
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: null, waitUntil: null });
+    // Tell the UI now: the snapshot, worktree and agent launch below can take a second or more.
+    this.emitView(wfId);
     if (!(await this.recordBase(wfId, i, !!opts.keepBase))) return;
     const task = this.h.repo.taskRow(row.task_id)!;
     const handoff = i === 0 && !opts.note ? undefined : await this.h.handoffFor(row.task_id);
@@ -685,6 +689,7 @@ export class WorkflowEngine {
     const flow = this.def(row);
     const step = flow.steps[i] as FlowStep;
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: msg('flow.arenaPending') });
+    this.emitView(wfId);
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
     const intro = WorkflowEngine.withPrompt(

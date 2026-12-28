@@ -279,9 +279,10 @@ function NewTaskInput() {
   };
 
   return (
-    <div ref={boxRef} className="relative">
+    // Shrinks down to 140 px so the top bar fits the 1200 px minimum window without pushing the quota pills off-screen.
+    <div ref={boxRef} className="relative" style={{ flex: '0 1 340px', minWidth: 140 }}>
       <form
-        className="glass flex h-10 w-[340px] items-center gap-2 rounded-full px-4"
+        className="glass flex h-10 w-full items-center gap-2 rounded-full px-4"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -963,7 +964,7 @@ export function TopBar() {
   const mode = useHub((s) => s.mode);
   const connected = useHub((s) => s.connected);
   return (
-    <header className="flex h-[72px] shrink-0 items-center gap-3 pr-5 pt-2" data-tauri-drag-region>
+    <header className="flex h-[72px] shrink-0 items-center gap-2 pr-5 pt-2" data-tauri-drag-region>
       <RepoSwitcher />
       <div className="mx-2 h-5 w-px bg-line-strong" aria-hidden />
       <div className="flex items-center gap-2">

@@ -340,4 +340,32 @@ describe('Orchestrator (Fase 26) · supervised flows', () => {
     expect(wf(orch, t.id).steps[1]!.runIds).toEqual([]);
     orch.close();
   });
+
+  it('the UI hears the step is running before its agent launches (apply and approve)', async () => {
+    // Each launch records the flow views already emitted, to prove the view comes before the slow work.
+    const seen: { step: number; status?: string; checkpoint: boolean }[][] = [];
+    let events: HubEvent[] = [];
+    const watch = (adapter: ProviderAdapter): ProviderAdapter => ({
+      ...adapter,
+      run(req) {
+        seen.push(
+          events.flatMap((e) => (e.t === 'workflow.updated' ? [{ step: e.workflow.step ?? -1, status: e.workflow.status, checkpoint: !!e.workflow.checkpoint }] : [])),
+        );
+        return adapter.run(req);
+      },
+    });
+    const ctx = await setup({ claude: watch(fakeAdapter('claude', CLAUDE, QUICK)), gemini: watch(fakeAdapter('gemini', GEMINI, QUICK)) });
+    events = ctx.events;
+    const { orch } = ctx;
+    await orch.handle({ c: 'flow.save', yaml: THREE });
+    const t = orch.createTask('Rápido');
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'tres-pasos' });
+    await atCheckpoint(orch, t.id);
+    expect(seen[0]!.at(-1)).toEqual({ step: 0, status: 'running', checkpoint: false });
+
+    await orch.handle({ c: 'workflow.approve', workflowRunId: wf(orch, t.id).id! });
+    await atCheckpoint(orch, t.id);
+    expect(seen[1]!.at(-1)).toEqual({ step: 1, status: 'running', checkpoint: false });
+    orch.close();
+  });
 });
