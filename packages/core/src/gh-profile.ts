@@ -164,6 +164,146 @@ export function mapProfile(json: unknown): MappedProfile {
   };
 }
 
+// ---- Visible activity (fallback calendar when GitHub hides a user's contributions) ----
+
+/** Pages of 100 read per search at most (300 PRs authored, 300 reviewed). */
+export const VISIBLE_ACTIVITY_MAX_PAGES = 3;
+
+/** PRs authored by the login, with their commits (the login's own are counted). `$q` is `author:X is:pr created:>=D`. */
+export const GH_AUTHORED_PRS_QUERY = `query($q: String!, $after: String) {
+  search(type: ISSUE, first: 100, query: $q, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { createdAt commits(first: 100) { totalCount nodes { commit { authoredDate author { user { login } } } } } } }
+  }
+}`;
+
+/** PRs reviewed by the login, with the login's reviews on each. `$q` is `reviewed-by:X is:pr updated:>=D`. */
+export const GH_REVIEWED_PRS_QUERY = `query($q: String!, $login: String!, $after: String) {
+  search(type: ISSUE, first: 100, query: $q, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest { reviews(author: $login, first: 50) { totalCount nodes { submittedAt author { login } } } } }
+  }
+}`;
+
+const DAY_MS = 86_400_000;
+type CalendarWeek = { days: { date: string; count: number; level: GhContributionLevel }[] };
+
+/** First day (UTC midnight, a Sunday) of GitHub's 53-week calendar that ends on `today`. */
+export function calendarStart(today: Date): Date {
+  const t = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  return new Date(t - (new Date(t).getUTCDay() + 52 * 7) * DAY_MS);
+}
+
+/** Search strings for the visible-activity fallback. `login` must already match GH_LOGIN_RE. */
+export function visibleActivitySearchVars(login: string, today: Date): { authored: string; reviewed: string } {
+  const since = calendarStart(today).toISOString().slice(0, 10);
+  return { authored: `author:${login} is:pr created:>=${since}`, reviewed: `reviewed-by:${login} is:pr updated:>=${since}` };
+}
+
+/** Level 1–4 thresholds from the quartiles of the non-zero day counts (as GitHub does); 0 stays 0. */
+function levelFor(sortedNonZero: number[]): (count: number) => GhContributionLevel {
+  const q = (p: number) => sortedNonZero[Math.min(sortedNonZero.length - 1, Math.floor(p * sortedNonZero.length))]!;
+  if (sortedNonZero.length === 0) return () => 0;
+  const [q1, q2, q3] = [q(0.25), q(0.5), q(0.75)];
+  return (c) => (c <= 0 ? 0 : c <= q1 ? 1 : c <= q2 ? 2 : c <= q3 ? 3 : 4);
+}
+
+/**
+ * Pure: buckets ISO timestamps per UTC day into GitHub's calendar shape, 53 Sunday-start weeks ending `today` (the
+ * last week is partial). Dates outside the window or unparsable are dropped; `total` counts only the kept ones.
+ */
+export function buildCalendar(dates: string[], today: Date): { total: number; weeks: CalendarWeek[] } {
+  const start = calendarStart(today).getTime();
+  const end = start + (52 * 7 + new Date(today).getUTCDay() + 1) * DAY_MS; // exclusive: the day after today
+  const perDay = new Map<number, number>();
+  let total = 0;
+  for (const d of dates) {
+    const ms = Date.parse(d);
+    if (!Number.isFinite(ms) || ms < start || ms >= end) continue;
+    const day = Math.floor((ms - start) / DAY_MS);
+    perDay.set(day, (perDay.get(day) ?? 0) + 1);
+    total++;
+  }
+  const level = levelFor([...perDay.values()].sort((a, b) => a - b));
+  const days = Math.round((end - start) / DAY_MS);
+  const weeks: CalendarWeek[] = [];
+  for (let i = 0; i < days; i++) {
+    if (i % 7 === 0) weeks.push({ days: [] });
+    const c = perDay.get(i) ?? 0;
+    weeks[weeks.length - 1]!.days.push({ date: new Date(start + i * DAY_MS).toISOString().slice(0, 10), count: c, level: level(c) });
+  }
+  return { total, weeks };
+}
+
+/** One page of a visible-activity search: the dates found, whether more pages exist and whether anything was cut. */
+export interface ActivityPage {
+  prDates: string[];
+  commitDates: string[];
+  reviewDates: string[];
+  hasNextPage: boolean;
+  endCursor?: string;
+  /** A connection inside a node (commits, reviews) had more items than were read. */
+  cut: boolean;
+}
+
+const nodesOf = (v: unknown): unknown[] => (Array.isArray(obj(v)?.nodes) ? (obj(v)!.nodes as unknown[]) : []);
+
+/**
+ * Pure: reads one page of GH_AUTHORED_PRS_QUERY or GH_REVIEWED_PRS_QUERY. Only commits whose author user is `login`
+ * (case-insensitive) and only reviews by `login` count. Returns undefined for an answer without `data.search`.
+ */
+export function mapActivityPage(json: unknown, login: string): ActivityPage | undefined {
+  const search = obj(obj(obj(json)?.data)?.search);
+  if (!search) return undefined;
+  const me = login.toLowerCase();
+  const page: ActivityPage = { prDates: [], commitDates: [], reviewDates: [], hasNextPage: false, cut: false };
+  for (const n of nodesOf(search)) {
+    const pr = obj(n);
+    if (!pr) continue;
+    const created = str(pr.createdAt);
+    if (created && 'commits' in pr) page.prDates.push(created);
+    if (pr.commits !== undefined) {
+      const commits = obj(pr.commits);
+      const items = nodesOf(commits);
+      if (count(commits?.totalCount) > items.length) page.cut = true;
+      for (const c of items) {
+        const commit = obj(obj(c)?.commit);
+        const who = str(obj(obj(commit?.author)?.user)?.login);
+        const when = str(commit?.authoredDate);
+        if (who && when && who.toLowerCase() === me) page.commitDates.push(when);
+      }
+    }
+    if (pr.reviews !== undefined) {
+      const reviews = obj(pr.reviews);
+      const items = nodesOf(reviews);
+      if (count(reviews?.totalCount) > items.length) page.cut = true;
+      for (const r of items) {
+        const review = obj(r);
+        const who = str(obj(review?.author)?.login);
+        const when = str(review?.submittedAt);
+        if (when && (!who || who.toLowerCase() === me)) page.reviewDates.push(when);
+      }
+    }
+  }
+  const info = obj(search.pageInfo);
+  page.hasNextPage = info?.hasNextPage === true;
+  const cursor = str(info?.endCursor);
+  if (cursor) page.endCursor = cursor;
+  return page;
+}
+
+/** Pure: the GhProfile.visibleActivity from the collected pages (window filtering happens in buildCalendar). */
+export function buildVisibleActivity(pages: ActivityPage[], truncated: boolean, today: Date): NonNullable<GhProfile['visibleActivity']> {
+  const all = (pick: (p: ActivityPage) => string[]) => pages.flatMap(pick);
+  const prs = buildCalendar(all((p) => p.prDates), today).total;
+  const commits = buildCalendar(all((p) => p.commitDates), today).total;
+  const reviews = buildCalendar(all((p) => p.reviewDates), today).total;
+  const { total, weeks } = buildCalendar([...all((p) => p.prDates), ...all((p) => p.commitDates), ...all((p) => p.reviewDates)], today);
+  return { total, weeks, sources: { prs, commits, reviews }, ...(truncated || pages.some((p) => p.cut) ? { truncated: true as const } : {}) };
+}
+
 /** Base data and contributions stay valid this long; a not-found answer too. */
 export const PROFILE_BASE_TTL_MS = 60 * 60_000;
 /** Repo activity is refreshed after this long (the cached profile is still served meanwhile). */

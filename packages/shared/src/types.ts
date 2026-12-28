@@ -1051,6 +1051,18 @@ export interface GhProfile {
    * count); `sample` is how many merged PRs were sampled (at most 30).
    */
   activity?: { opened: number; merged: number; reviewed: number; medianMergeHours?: number; ciGreenRate?: number; sample: number };
+  /**
+   * Fallback calendar built from searches the viewer can run (they see private repos the viewer can access), only
+   * when the official calendar total is 0 and the login is not a bot. Counts authored PRs, the login's commits in
+   * them and its reviews over the calendar's window. `truncated` means some pages or connections were not read, so
+   * `total` is a lower bound.
+   */
+  visibleActivity?: {
+    total: number;
+    weeks: { days: { date: string; count: number; level: GhContributionLevel }[] }[];
+    sources: { prs: number; commits: number; reviews: number };
+    truncated?: true;
+  };
 }
 
 export interface PrReviewComment {

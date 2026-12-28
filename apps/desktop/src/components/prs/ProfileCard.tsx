@@ -91,6 +91,7 @@ export function ProfileCard({ login, isBot, entry, isViewer }: ProfileCardProps)
   if (!p) return <p className="text-xs text-danger" style={PAD}>{entry.error ? uiText(entry.error) : t('prs.profile.notFound')}</p>;
 
   const a = p.activity;
+  const va = p.visibleActivity;
   const extras = [a?.medianMergeHours !== undefined ? { label: t('prs.profile.medianMerge'), value: formatDuration(a.medianMergeHours) } : undefined, a?.ciGreenRate !== undefined ? { label: t('prs.profile.ciGreen'), value: formatPercent(a.ciGreenRate) } : undefined].filter(
     (x): x is { label: string; value: string } => Boolean(x),
   );
@@ -119,10 +120,25 @@ export function ProfileCard({ login, isBot, entry, isViewer }: ProfileCardProps)
       </div>
 
       {p.contributions && p.contributions.total === 0 && !isViewer ? (
-        // Other users' calendars only count public work: 0 usually means private repos or hidden contributions.
-        <p className="text-xs text-text-muted" style={SECTION}>
-          {t('prs.profile.contributionsHidden')}
-        </p>
+        va && va.total > 0 ? (
+          // GitHub hides this user's calendar (private repos); show what the viewer can see instead.
+          <div style={SECTION}>
+            <div style={{ overflowX: 'auto' }}>
+              <ContributionGraph weeks={va.weeks} />
+            </div>
+            <p className="text-xs text-text-2" style={{ marginTop: 6 }}>
+              {t(va.truncated ? 'prs.profile.visibleAtLeast' : 'prs.profile.visibleYear', { n: va.total })}
+            </p>
+            <p className="text-xs text-text-muted" style={{ marginTop: 2, fontSize: 11 }}>
+              {[t('prs.profile.visiblePrs', { n: va.sources.prs }), t('prs.profile.visibleCommits', { n: va.sources.commits }), t('prs.profile.visibleReviews', { n: va.sources.reviews })].join(' · ')}
+            </p>
+          </div>
+        ) : (
+          // Other users' calendars only count public work: 0 usually means private repos or hidden contributions.
+          <p className="text-xs text-text-muted" style={SECTION}>
+            {t('prs.profile.contributionsHidden')}
+          </p>
+        )
       ) : p.contributions && (
         <div style={SECTION}>
           <div style={{ overflowX: 'auto' }}>

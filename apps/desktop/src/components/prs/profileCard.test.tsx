@@ -194,6 +194,23 @@ describe('<ProfileCard>', () => {
     expect(some).toContain('<svg');
     expect(some).not.toContain('GitHub no muestra');
   });
+  it('a hidden calendar with visible activity shows that graph and the visible totals', () => {
+    const zero = { ...profile, contributions: { total: 0, weeks: [{ days: [day('2026-03-12')] }] } };
+    const visibleActivity = { total: 42, weeks: [{ days: [day('2026-03-12')] }], sources: { prs: 10, commits: 25, reviews: 7 } };
+    const out = html({ login: 'octocat', entry: { loading: false, profile: { ...zero, visibleActivity } } });
+    expect(out).toContain('<svg');
+    expect(out).toContain('42 contribuciones visibles para ti en el último año');
+    expect(out).toContain('10 PRs · 25 commits en PRs · 7 revisiones');
+    expect(out).not.toContain('GitHub no muestra');
+    const cut = html({ login: 'octocat', entry: { loading: false, profile: { ...zero, visibleActivity: { ...visibleActivity, truncated: true as const } } } });
+    expect(cut).toContain('Al menos 42 contribuciones visibles para ti');
+    const none = html({ login: 'octocat', entry: { loading: false, profile: { ...zero, visibleActivity: { ...visibleActivity, total: 0, sources: { prs: 0, commits: 0, reviews: 0 } } } } });
+    expect(none).toContain('GitHub no muestra sus contribuciones');
+    expect(none).not.toContain('<svg');
+    const mine = html({ login: 'octocat', isViewer: true, entry: { loading: false, profile: { ...zero, visibleActivity } } });
+    expect(mine).toContain('0 contribuciones en el último año');
+    expect(mine).not.toContain('visibles para ti');
+  });
   it('shows the error text', () => {
     const out = html({ login: 'octocat', entry: { loading: false, error: { msg: { code: 'pr.noAuth', message: 'gh is not logged in' } as never, fallback: 'gh is not logged in' } } });
     expect(out).toContain('text-danger');

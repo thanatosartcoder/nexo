@@ -15,7 +15,22 @@ import type {
   PrSummary,
 } from '@hub/shared';
 import { HubError, isBotLogin, msg, type Msg } from '@hub/shared';
-import { GH_LOGIN_RE, GH_PROFILE_QUERY, GhProfileCache, botProfile, mapProfile, profileSearchVars, type ProfileResult } from './gh-profile';
+import {
+  GH_AUTHORED_PRS_QUERY,
+  GH_LOGIN_RE,
+  GH_PROFILE_QUERY,
+  GH_REVIEWED_PRS_QUERY,
+  GhProfileCache,
+  VISIBLE_ACTIVITY_MAX_PAGES,
+  botProfile,
+  buildVisibleActivity,
+  mapActivityPage,
+  mapProfile,
+  profileSearchVars,
+  visibleActivitySearchVars,
+  type ActivityPage,
+  type ProfileResult,
+} from './gh-profile';
 
 export type GhProbe = (
   bin: string,
@@ -677,7 +692,7 @@ export class PrPanelService {
     private readonly repoPath: string,
     private readonly ghBin = 'gh',
     private readonly runProbe: GhProbe = defaultGhProbe,
-    now: () => number = Date.now,
+    private readonly now: () => number = Date.now,
   ) {
     this.profiles = new GhProfileCache(now);
   }
@@ -727,7 +742,42 @@ export class PrPanelService {
     if (mapped?.ok === false && mapped.reason === 'not-found') return { notFound: true };
     if (!res.ok) throw ghFailure(res.stderr, res.stdout);
     if (!mapped?.ok) throw new HubError(msg('pr.badProfileResponse', { login }));
-    return { profile: mapped.profile };
+    const profile = mapped.profile;
+    // Other users' calendars only count public work; rebuild one from what the viewer can see (private repos too).
+    if (profile.contributions?.total === 0 && !profile.isBot && !isBotLogin(login)) {
+      const visibleActivity = await this.fetchVisibleActivity(login).catch(() => undefined);
+      if (visibleActivity) return { profile: { ...profile, visibleActivity } };
+    }
+    return { profile };
+  }
+
+  /** Authored and reviewed PR searches in parallel, each paginated sequentially (at most 3 pages). Throws on any failure. */
+  private async fetchVisibleActivity(login: string): Promise<GhProfile['visibleActivity']> {
+    const today = new Date(this.now());
+    const q = visibleActivitySearchVars(login, today);
+    const [authored, reviewed] = await Promise.all([
+      this.searchPages(GH_AUTHORED_PRS_QUERY, q.authored, login, false),
+      this.searchPages(GH_REVIEWED_PRS_QUERY, q.reviewed, login, true),
+    ]);
+    return buildVisibleActivity([...authored.pages, ...reviewed.pages], authored.truncated || reviewed.truncated, today);
+  }
+
+  private async searchPages(query: string, q: string, login: string, withLogin: boolean): Promise<{ pages: ActivityPage[]; truncated: boolean }> {
+    const pages: ActivityPage[] = [];
+    let after: string | undefined;
+    for (let i = 0; i < VISIBLE_ACTIVITY_MAX_PAGES; i++) {
+      const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `q=${q}`];
+      if (withLogin) args.push('-f', `login=${login}`);
+      if (after) args.push('-f', `after=${after}`);
+      const res = await this.runProbe(this.ghBin, args, PROFILE_TIMEOUT_MS, this.repoPath);
+      if (!res.ok) throw ghFailure(res.stderr, res.stdout);
+      const page = mapActivityPage(JSON.parse(res.stdout) as unknown, login);
+      if (!page) throw new HubError(msg('pr.badProfileResponse', { login }));
+      pages.push(page);
+      if (!page.hasNextPage || !page.endCursor) return { pages, truncated: false };
+      after = page.endCursor;
+    }
+    return { pages, truncated: true };
   }
 
   async viewerLogin(): Promise<string | undefined> {

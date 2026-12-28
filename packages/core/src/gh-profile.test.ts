@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HubError } from '@hub/shared';
 import {
+  GH_AUTHORED_PRS_QUERY,
   GH_PROFILE_QUERY,
+  GH_REVIEWED_PRS_QUERY,
+  buildCalendar,
+  calendarStart,
+  mapActivityPage,
+  visibleActivitySearchVars,
   GhProfileCache,
   PROFILE_ACTIVITY_TTL_MS,
   PROFILE_BASE_TTL_MS,
@@ -289,5 +295,184 @@ describe('PrPanelService.profile', () => {
     const svc = new PrPanelService('/repo', 'gh', probe);
     const err = (await svc.profile('ana').catch((e: unknown) => e)) as HubError;
     expect(err.msg).toMatchObject({ code: 'pr.badProfileResponse', params: { login: 'ana' } });
+  });
+});
+
+// 2026-12-27 is a Sunday; the calendar starts 52 weeks earlier on 2025-12-28.
+const TODAY = new Date('2026-12-27T15:00:00Z');
+
+describe('buildCalendar', () => {
+  it('builds 53 Sunday-start weeks ending today', () => {
+    const { weeks, total } = buildCalendar([], TODAY);
+    expect(total).toBe(0);
+    expect(weeks).toHaveLength(53);
+    expect(weeks[0]!.days[0]!.date).toBe('2025-12-28');
+    expect(new Date(`${weeks[0]!.days[0]!.date}T00:00:00Z`).getUTCDay()).toBe(0);
+    expect(weeks.slice(0, 52).every((w) => w.days.length === 7)).toBe(true);
+    expect(weeks[52]!.days.map((d) => d.date)).toEqual(['2026-12-27']);
+    // A Wednesday: the last week holds Sunday to Wednesday.
+    const wed = buildCalendar([], new Date('2026-12-30T23:59:00Z'));
+    expect(wed.weeks).toHaveLength(53);
+    expect(wed.weeks[52]!.days.map((d) => d.date)).toEqual(['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30']);
+    expect(wed.weeks[0]!.days[0]!.date).toBe('2025-12-28');
+  });
+
+  it('buckets per UTC day and drops dates outside the window or unparsable', () => {
+    const { weeks, total } = buildCalendar(
+      ['2026-12-27T23:59:59Z', '2026-12-27T00:00:00Z', '2025-12-28T00:00:00Z', '2025-12-27T23:59:59Z', '2026-12-28T00:00:00Z', 'nope', '2026-06-01T10:00:00-05:00'],
+      TODAY,
+    );
+    expect(total).toBe(4);
+    const byDate = new Map(weeks.flatMap((w) => w.days).map((d) => [d.date, d.count]));
+    expect(byDate.get('2026-12-27')).toBe(2);
+    expect(byDate.get('2025-12-28')).toBe(1);
+    expect(byDate.get('2026-06-01')).toBe(1);
+    expect(byDate.has('2025-12-27')).toBe(false);
+  });
+
+  it('computes levels from the quartiles of the non-zero days', () => {
+    const dates: string[] = [];
+    // Days with 1, 2, 3, ... 8 contributions.
+    for (let n = 1; n <= 8; n++) for (let i = 0; i < n; i++) dates.push(`2026-03-0${n}T12:00:00Z`);
+    const days = new Map(buildCalendar(dates, TODAY).weeks.flatMap((w) => w.days).map((d) => [d.date, d.level]));
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map((n) => days.get(`2026-03-0${n}`))).toEqual([1, 1, 1, 2, 2, 3, 3, 4]);
+    expect(days.get('2026-03-09')).toBe(0);
+  });
+
+  it('calendarStart and the search strings use the window start', () => {
+    expect(calendarStart(TODAY).toISOString()).toBe('2025-12-28T00:00:00.000Z');
+    expect(visibleActivitySearchVars('ana', TODAY)).toEqual({ authored: 'author:ana is:pr created:>=2025-12-28', reviewed: 'reviewed-by:ana is:pr updated:>=2025-12-28' });
+  });
+});
+
+function authoredPage(prs: { createdAt: string; commits: [string, string | null][]; totalCount?: number }[], next?: string) {
+  return {
+    data: {
+      search: {
+        issueCount: prs.length,
+        pageInfo: { hasNextPage: Boolean(next), endCursor: next ?? null },
+        nodes: prs.map((p) => ({
+          createdAt: p.createdAt,
+          commits: { totalCount: p.totalCount ?? p.commits.length, nodes: p.commits.map(([date, who]) => ({ commit: { authoredDate: date, author: { user: who ? { login: who } : null } } })) },
+        })),
+      },
+    },
+  };
+}
+
+function reviewedPage(prs: [string, string][][], next?: string) {
+  return {
+    data: {
+      search: {
+        issueCount: prs.length,
+        pageInfo: { hasNextPage: Boolean(next), endCursor: next ?? null },
+        nodes: prs.map((reviews) => ({ reviews: { totalCount: reviews.length, nodes: reviews.map(([date, who]) => ({ submittedAt: date, author: { login: who } })) } })),
+      },
+    },
+  };
+}
+
+describe('mapActivityPage', () => {
+  it('keeps only the login\'s commits and reviews (case-insensitive)', () => {
+    const a = mapActivityPage(
+      authoredPage([{ createdAt: '2026-05-01T00:00:00Z', commits: [['2026-05-01T01:00:00Z', 'Ana'], ['2026-05-01T02:00:00Z', 'bob'], ['2026-05-01T03:00:00Z', null]] }], 'c1'),
+      'ana',
+    )!;
+    expect(a).toMatchObject({ prDates: ['2026-05-01T00:00:00Z'], commitDates: ['2026-05-01T01:00:00Z'], reviewDates: [], hasNextPage: true, endCursor: 'c1', cut: false });
+    const r = mapActivityPage(reviewedPage([[['2026-05-02T00:00:00Z', 'ANA'], ['2026-05-02T01:00:00Z', 'bob']]]), 'ana')!;
+    expect(r).toMatchObject({ prDates: [], commitDates: [], reviewDates: ['2026-05-02T00:00:00Z'], hasNextPage: false, cut: false });
+    expect(mapActivityPage({ data: {} }, 'ana')).toBeUndefined();
+  });
+
+  it('flags a commits connection with more items than read', () => {
+    const page = mapActivityPage(authoredPage([{ createdAt: '2026-05-01T00:00:00Z', commits: [['2026-05-01T01:00:00Z', 'ana']], totalCount: 250 }]), 'ana')!;
+    expect(page.cut).toBe(true);
+  });
+});
+
+describe('PrPanelService.profile visible activity', () => {
+  const hiddenUser = (total: number) => {
+    const body = graphqlBody() as unknown as { data: { user: { contributionsCollection: { contributionCalendar: { totalContributions: number } } } } };
+    body.data.user.contributionsCollection.contributionCalendar.totalContributions = total;
+    return JSON.stringify(body);
+  };
+
+  function probeFor(opts: { total: number; authored?: (after?: string) => unknown; reviewed?: (after?: string) => unknown; failSearch?: boolean }) {
+    const calls: string[][] = [];
+    const probe: GhProbe = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      if (args[0] === 'repo') return { ok: true, stdout: 'acme/nexo\n', stderr: '' };
+      const query = args.find((a: string) => a.startsWith('query='))!.slice(6);
+      const after = args.find((a: string) => a.startsWith('after='))?.slice(6);
+      if (query === GH_PROFILE_QUERY) return { ok: true, stdout: hiddenUser(opts.total), stderr: '' };
+      if (opts.failSearch) return { ok: false, stdout: '', stderr: 'HTTP 502' };
+      if (query === GH_AUTHORED_PRS_QUERY) return { ok: true, stdout: JSON.stringify(opts.authored?.(after) ?? authoredPage([])), stderr: '' };
+      if (query === GH_REVIEWED_PRS_QUERY) return { ok: true, stdout: JSON.stringify(opts.reviewed?.(after) ?? reviewedPage([])), stderr: '' };
+      return { ok: false, stdout: '', stderr: 'unexpected' };
+    });
+    const searches = () => calls.filter((a) => a.some((x) => x === `query=${GH_AUTHORED_PRS_QUERY}` || x === `query=${GH_REVIEWED_PRS_QUERY}`));
+    return { probe, calls, searches };
+  }
+
+  it('builds visible activity from authored PRs, own commits and own reviews when the official total is 0', async () => {
+    const { probe, searches } = probeFor({
+      total: 0,
+      authored: () =>
+        authoredPage([
+          { createdAt: '2026-12-20T10:00:00Z', commits: [['2026-12-20T09:00:00Z', 'octocat'], ['2026-12-20T09:30:00Z', 'someone-else'], ['2024-01-01T00:00:00Z', 'octocat']] },
+        ]),
+      reviewed: () => reviewedPage([[['2026-12-21T10:00:00Z', 'OctoCat'], ['2026-12-21T11:00:00Z', 'someone-else']]]),
+    });
+    const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
+    const p = await svc.profile('octocat');
+    expect(p.visibleActivity).toMatchObject({ total: 3, sources: { prs: 1, commits: 1, reviews: 1 } });
+    expect(p.visibleActivity!.truncated).toBeUndefined();
+    expect(p.visibleActivity!.weeks).toHaveLength(53);
+    const s = searches();
+    expect(s).toHaveLength(2);
+    expect(s.find((a) => a.includes(`query=${GH_AUTHORED_PRS_QUERY}`))).toContain('q=author:octocat is:pr created:>=2025-12-28');
+    const rev = s.find((a) => a.includes(`query=${GH_REVIEWED_PRS_QUERY}`))!;
+    expect(rev).toContain('q=reviewed-by:octocat is:pr updated:>=2025-12-28');
+    expect(rev).toContain('login=octocat');
+    // Cached with the profile: no new searches.
+    await svc.profile('octocat');
+    expect(searches()).toHaveLength(2);
+  });
+
+  it('paginates with the cursor and marks truncation after 3 pages', async () => {
+    const pr = { createdAt: '2026-12-20T10:00:00Z', commits: [] as [string, string | null][] };
+    const { probe, searches } = probeFor({
+      total: 0,
+      authored: (after) => authoredPage([pr], `c${after ? Number(after.slice(1)) + 1 : 1}`),
+      reviewed: (after) => reviewedPage([], after ? undefined : 'r1'),
+    });
+    const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
+    const p = await svc.profile('octocat');
+    const authored = searches().filter((a) => a.includes(`query=${GH_AUTHORED_PRS_QUERY}`));
+    expect(authored).toHaveLength(3);
+    expect(authored[0]!.some((a) => a.startsWith('after='))).toBe(false);
+    expect(authored[1]).toContain('after=c1');
+    expect(authored[2]).toContain('after=c2');
+    expect(searches().filter((a) => a.includes(`query=${GH_REVIEWED_PRS_QUERY}`))).toHaveLength(2);
+    expect(p.visibleActivity).toMatchObject({ total: 3, sources: { prs: 3 }, truncated: true });
+  });
+
+  it('still returns the profile when the visible-activity searches fail', async () => {
+    const { probe, searches } = probeFor({ total: 0, failSearch: true });
+    const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
+    const p = await svc.profile('octocat');
+    expect(p.login).toBe('octocat');
+    expect(p.contributions?.total).toBe(0);
+    expect(p.visibleActivity).toBeUndefined();
+    expect(searches().length).toBeGreaterThan(0);
+  });
+
+  it('does not search when the official total is above 0, nor for bots', async () => {
+    const { probe, searches } = probeFor({ total: 9 });
+    const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
+    expect((await svc.profile('octocat')).visibleActivity).toBeUndefined();
+    await svc.profile('dependabot[bot]');
+    await svc.profile('copilot', { isBot: true });
+    expect(searches()).toHaveLength(0);
   });
 });

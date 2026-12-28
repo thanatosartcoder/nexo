@@ -28,13 +28,13 @@ describe('<ViewerProfile>', () => {
     expect(out).toContain('alt="octocat"');
     expect(out).toContain('width="24"');
     expect(out).toContain('Mona Octocat');
-    expect(out).toContain('412 contribuciones este año');
+    expect(out).toContain('412 contribuciones en el último año');
   });
 
   it('uses the singular and the login when there is no name', () => {
     const out = renderToString(<ViewerProfileView login="octocat" entry={{ loading: false, profile: { ...profile, name: undefined } }} />);
     expect(out).toContain('>octocat<');
-    expect(out).toContain('1 contribución este año');
+    expect(out).toContain('1 contribución en el último año');
   });
 
   it('shows only the avatar and login while loading, after an error or without an entry', () => {

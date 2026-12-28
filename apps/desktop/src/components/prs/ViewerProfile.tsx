@@ -12,7 +12,7 @@ export function shouldLoadViewer(login: string | undefined, hasEntry: boolean): 
 
 /**
  * Pure render of the viewer's own profile next to the PRs title (Phase 23 §4.3): 24 px avatar, name (or login) and
- * «N contributions this year». While loading or after an error it shows only the avatar and login, with no error UI.
+ * «N contributions in the last year». While loading or after an error it shows only the avatar and login, with no error UI.
  * Hovering or focusing opens the full card through ProfileAnchor, which recognises the viewer by `prViewerLogin`.
  */
 export function ViewerProfileView({ login, entry }: { login: string; entry?: ProfileEntry }) {
