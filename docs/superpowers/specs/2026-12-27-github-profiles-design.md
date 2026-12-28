@@ -120,4 +120,8 @@ Todo pasa por i18n, en es y en. `check-i18n` debe dar 0.
   - la cabecera de tu perfil.
 
 ## 11. Notas de implementación
-(Se completan al cerrar la fase.)
+- Cambios por feedback del usuario durante la fase: el gráfico de otros usuarios suele venir a 0 porque GitHub solo cuenta sus contribuciones públicas; se añadió un calendario de «actividad visible para ti» (PRs creados, commits propios en esos PRs y revisiones enviadas, búsquedas GraphQL de hasta 3 páginas, caché 1 h, conserva el valor anterior si falla) y, si tampoco hay actividad visible, una nota explicativa en vez de una cuadrícula vacía.
+- Tarjeta de 400 px con celdas de 6 px sin escalar; apertura a los 250 ms (en vez de 350) con respuesta inmediata al pasar el ratón (subrayado, anillo de acento en la foto, cursor de mano).
+- Los commits solo llevan foto cuando GitHub da el login (`authors[].login`); los nombres de git sueltos se muestran como texto. Los equipos en revisores salen como texto con icono, sin tarjeta.
+- Datos parciales: si `gh` sale con error pero devuelve `data`, se usan (organizaciones con SAML).
+- La foto de la lista mide 16 px para no cambiar la altura de la fila.
