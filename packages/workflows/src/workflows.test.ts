@@ -134,6 +134,12 @@ describe('flowToYaml', () => {
     expect(flowToYaml(r.flow)).toContain('pause: true');
   });
 
+  it('does not write pause: false', () => {
+    const r = parseFlowYaml(`name: Pausa\nversion: 1\ntrigger: { type: manual }\nsteps:\n  - role: planner\n    model: claude-opus-5-5\n    pause: false\n`, KNOWN);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(flowToYaml(r.flow)).not.toContain('pause');
+  });
+
   it('rejects a non-boolean pause', () => {
     const r = parseFlowYaml(`name: Pausa\nversion: 1\ntrigger: { type: manual }\nsteps:\n  - role: planner\n    model: claude-opus-5-5\n    pause: "yes"\n`, KNOWN);
     expect(r.ok).toBe(false);
