@@ -1,7 +1,7 @@
 import { coded } from './test-coded-events';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { now, openDb, openGlobalDb } from '@hub/db';
 import type { HubEvent, ModelInfo, ProviderAdapter, WeeklyReport } from '@hub/shared';
@@ -276,6 +276,24 @@ describe('Workspace multi-repo (Fase 9.4, ADR-0022)', () => {
         events.length = 0;
         await ws.handle({ c: 'machine.info' });
         expect(events.filter((e) => e.t === 'machine.info')).toEqual([{ t: 'machine.info', machine: m }]);
+      } finally {
+        ws.close();
+        globalDb.close();
+      }
+    });
+
+    it('forwards the automatic mode of an inactive repo, with its path, and syncs its poll on settings changes', async () => {
+      const { ws, repoB, globalDb, events } = await twoRepos();
+      try {
+        const b = ws.orchestratorFor(repoB)!;
+        const sync = vi.spyOn(b, 'syncAutomation');
+        await ws.handle({ c: 'settings.update', patch: { automation: { enabled: true } } });
+        expect(sync).toHaveBeenCalledTimes(1);
+        events.length = 0;
+        // A task that does not exist: the fix fails, and both answers reach the desktop.
+        await b.automation.onRunFailed('task_missing');
+        expect(events.find((e) => e.t === 'automation.result')).toMatchObject({ ok: false, reason: 'error', auto: true });
+        expect(events.find((e) => e.t === 'automation.skipped')).toMatchObject({ reason: 'error', repoPath: repoB });
       } finally {
         ws.close();
         globalDb.close();

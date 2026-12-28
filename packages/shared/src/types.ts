@@ -619,6 +619,8 @@ export type FixRef =
 
 /** Why `automation.fix` did not launch an agent. */
 export type FixFailReason = 'duplicate' | 'cap' | 'quota' | 'error';
+/** Why the automatic mode did not send an agent for an error (Fase 22 §5). */
+export type AutomationSkipReason = 'kind' | 'scope' | 'loop' | 'cap' | 'quota' | 'duplicate' | 'error';
 
 /** Diagnostic check status for Nexo Doctor (Plan 4, Fase 14.3). */
 export type DoctorStatus = 'ok' | 'warn' | 'error';

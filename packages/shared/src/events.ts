@@ -26,6 +26,7 @@ import type {
   AssignmentTable,
   AutomationPatch,
   FixFailReason,
+  AutomationSkipReason,
   FixRef,
   HubSettings,
   RouteStep,
@@ -199,6 +200,12 @@ export type HubEvent =
     }
   /** Answer to `automation.fix`: an agent is on its way (`ok`), or why not. `message` says what happened. */
   | { t: 'automation.result'; fix: FixRef; ok: boolean; taskId?: string; reason?: FixFailReason; message?: Msg; auto?: boolean }
+  /** The automatic mode sent an agent (Fase 22 §5). `repoPath` names the repo, which may not be the active one. */
+  | { t: 'automation.launched'; fix: FixRef; taskId: string; repoPath?: string }
+  /** The automatic mode hit its daily cap; sent once per local day and repo. */
+  | { t: 'automation.capReached'; cap: number; repoPath?: string }
+  /** The automatic mode saw an error but sent no agent, and why. No bubble: for history and tests. */
+  | { t: 'automation.skipped'; fix: FixRef; reason: AutomationSkipReason; repoPath?: string }
   | { t: 'error'; msg: Msg };
 
 /** Commands from UI to core. */

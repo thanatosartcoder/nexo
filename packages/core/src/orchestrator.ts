@@ -55,6 +55,7 @@ import { Arenas } from './arena';
 import { PullRequestWatcher, prTaskDescription } from './pull-requests';
 import { PrPanelService, hasRunningChecks, stripAnsi, type GhProbe } from './pr-panel';
 import { errorKey } from './fix-key';
+import { AutomationService } from './automation';
 import { TriggerWatcher } from './triggers';
 import { detectTestCommand, runProjectTests } from './tests-runner';
 import { CityService } from './city';
@@ -205,6 +206,8 @@ export class Orchestrator {
   readonly pullRequests: PullRequestWatcher;
   readonly triggers: TriggerWatcher;
   private readonly prPanel: PrPanelService;
+  /** The automatic mode (Fase 22 §5): sends errors to an agent on its own. */
+  readonly automation: AutomationService;
   private prWatch: {
     active: boolean;
     state: PrStateFilter;
@@ -375,6 +378,25 @@ export class Orchestrator {
       setSetting: (k, v) => this.repo.setSetting(k, v),
       locale: () => this.locale(),
     });
+    this.automation = new AutomationService({
+      now: () => new Date(),
+      settings: () => this.routing.settings().automation!,
+      store: {
+        setting: (k) => this.repo.setting(k),
+        setSetting: (k, v) => this.repo.setSetting(k, v),
+        automationJobsForTask: (taskId) => this.repo.automationJobsForTask(taskId),
+        taskStatus: (taskId) => this.repo.task(taskId)?.status,
+        prTask: (pr) => this.linkedPrTasks().get(pr),
+      },
+      isDuplicate: (fix) => this.isDuplicateFix(fix),
+      runFix: (fix, opts) => this.runFix(fix, opts),
+      hasQuota: (fix) => this.fixHasAutoQuota(fix),
+      listPrs: () => this.automationPrList(),
+      emit: (e) => this.emit(e),
+      // Same rule as the PR/CI watchers: only in a git repo with worktrees, where PR fixes can run.
+      pollMs: () => (this.useWorktrees ? (this.cfg.prPollMs ?? 120_000) : 0),
+      repoPath: cfg.repoPath,
+    });
   }
 
   private readonly installed = new Set<ProviderAdapter>();
@@ -454,6 +476,12 @@ export class Orchestrator {
       this.commitTimer.unref?.();
       this.track(this.triggers.pollCommits());
     }
+    this.automation.sync();
+  }
+
+  /** Starts or stops the automatic mode's open-PR poll after the global settings changed (Workspace, inactive repos). */
+  syncAutomation(): void {
+    this.automation.sync();
   }
 
   /** Stops timers (tests and shutdown). */
@@ -466,6 +494,7 @@ export class Orchestrator {
     if (this.resetTimer) clearInterval(this.resetTimer);
     if (this.prTimer) clearInterval(this.prTimer);
     if (this.commitTimer) clearInterval(this.commitTimer);
+    this.automation.close();
     this.stopPrWatch();
     for (const p of this.proposals.values()) clearTimeout(p.timer);
     this.proposals.clear();
@@ -666,6 +695,7 @@ export class Orchestrator {
           break;
         case 'settings.update':
           this.routing.updateSettings(cmd.patch);
+          if (cmd.patch.automation !== undefined) this.automation.sync();
           if (cmd.patch.local !== undefined) {
             // Probe errors must never reject the command; refreshCatalog emits the settings once.
             await this.refreshCatalog().catch((err) => console.warn(`[local] ${err instanceof Error ? err.message : String(err)}`));
@@ -1524,6 +1554,7 @@ export class Orchestrator {
     }
 
     const testCmd = this.routing.settings().testCommand?.trim();
+    let testsFailed = false;
     if (ok && !cancelled && !run.arenaId && testCmd) {
       const changed = !!entry.lastFile || (await this.hasWorktreeDiff(input.cwd));
       if (this.workflows.shouldRunTests(run.id, changed)) {
@@ -1533,6 +1564,7 @@ export class Orchestrator {
         if (!tr.ok) {
           ok = false;
           reportedFailure = true;
+          testsFailed = true;
           error = AGENT.projectTestsFailed;
           out(`\n\x1b[31m${RUN_LINES.testsFailed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
           this.emit({ ...noticeEvent('warn', msg('tests.failed', { seconds: Math.round(tr.durationMs / 100) / 10 })), taskId: run.taskId, runId: run.id });
@@ -1553,6 +1585,7 @@ export class Orchestrator {
     }
     this.active.delete(run.id);
     const conflict = this.conflictRuns.get(run.id);
+    let autoFailure = false;
     if (conflict) {
       this.conflictRuns.delete(run.id);
       if (ok && !cancelled) {
@@ -1583,6 +1616,9 @@ export class Orchestrator {
     } else {
       const continues = this.workflows.onRunFinished(run, { ok, cancelled, quotaExhausted, error, reportedFailure });
       if (!cancelled) this.repo.updateTask(run.taskId, { status: continues ? 'running' : ok ? 'review' : 'todo' });
+      // Fase 22: a failure the person would have to look at. Not a step a flow retries or a paused flow, and not a quota
+      // or local-server outage (those propose a switch instead).
+      autoFailure = !ok && !cancelled && !continues && !quotaExhausted && !localUnreachable && !this.repo.openWorkflowFor(run.taskId);
       if (run.handoffFrom) this.repo.markHandoffOk(run.handoffFrom, ok);
       if (ok) this.rewardRun(run, entry.module);
     }
@@ -1596,6 +1632,8 @@ export class Orchestrator {
     if (localUnreachable && !cancelled && !run.arenaId) {
       this.proposeSwitch(run.taskId, run.model, msg('local.unreachable', { url: this.routing.settings().local?.baseUrl ?? '' }));
     } else if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, msg('quota.switch.exhausted', { model: run.model.label }));
+    // The automatic mode sees it once the run is settled. A test failure is the `tests.failed` notice's error, not the run's.
+    if (autoFailure) this.track(testsFailed ? this.automation.onTestsFailed(run.taskId) : this.automation.onRunFailed(run.taskId));
   }
 
   private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void): void {
@@ -1815,6 +1853,7 @@ export class Orchestrator {
       if (err instanceof MergeConflictError) {
         const d = await this.diff(taskId);
         this.emit({ t: 'task.diff', diff: { ...d, conflicts: err.files } });
+        this.track(this.automation.onTaskConflict(taskId));
       }
       throw err;
     }
@@ -2809,15 +2848,13 @@ export class Orchestrator {
     let res: RunFixResult;
     try {
       key = await this.fixKey(fix);
-      const job = this.repo.automationJob(key);
-      const jobTask = job ? this.repo.task(job.taskId) : undefined;
+      const jobTask = this.blockingJobTask(key);
       if (this.fixPending.has(key)) {
         // Another call is launching this same fix right now.
         const taskId = this.fixTaskHint(fix);
         res = { ok: false, reason: 'duplicate', ...(taskId ? { taskId } : {}), message: msg('automation.fixPending') };
-      } else if (jobTask && (this.runningFor(jobTask.id) || jobTask.status === 'review')) {
-        // A job blocks only while its agent works or its fix waits for approval; a failed or cancelled one is retried.
-        res = { ok: false, reason: 'duplicate', taskId: jobTask.id, message: msg('automation.duplicate', { taskId: jobTask.id }) };
+      } else if (jobTask) {
+        res = { ok: false, reason: 'duplicate', taskId: jobTask, message: msg('automation.duplicate', { taskId: jobTask }) };
       } else {
         this.fixPending.add(key);
         claimed = true;
@@ -2845,6 +2882,57 @@ export class Orchestrator {
       ...(opts.auto ? { auto: true } : {}),
     });
     return res;
+  }
+
+  /** A job blocks only while its agent works or its fix waits for approval; a failed or cancelled one is retried. */
+  private blockingJobTask(key: string): string | undefined {
+    const job = this.repo.automationJob(key);
+    const task = job ? this.repo.task(job.taskId) : undefined;
+    return task && (this.runningFor(task.id) || task.status === 'review') ? task.id : undefined;
+  }
+
+  /** The automatic mode's duplicate check, before its loop, cap and quota checks: the same rule as `runFix`. */
+  private async isDuplicateFix(fix: FixRef): Promise<boolean> {
+    try {
+      const key = await this.fixKey(fix);
+      return this.fixPending.has(key) || !!this.blockingJobTask(key);
+    } catch {
+      // No key (nothing to fix, gh down): runFix answers with the error.
+      return false;
+    }
+  }
+
+  /**
+   * Quota for an automatic fix: the provider of the model the fix would run on, routed the way `startRun` routes
+   * (the task's own model when chosen by hand, else the router's pick for its level). A PR without a task yet is
+   * routed at level 3 with createTask's fallback to the default model. Checked with `auto: true`, so the weekly automatic budget also applies.
+   */
+  private fixHasAutoQuota(fix: FixRef): boolean {
+    const taskId = 'taskId' in fix ? fix.taskId : this.linkedPrTasks().get(fix.pr);
+    const row = taskId ? this.repo.taskRow(taskId) : undefined;
+    const model = row
+      ? row.manual_override
+        ? row.assigned_model
+        : (this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined }).chosen?.model ?? row.assigned_model)
+      : (this.routing.route(3).chosen?.model ?? this.defaultModel().model);
+    return this.routing.hasQuota(this.modelRef(model).provider, { auto: true });
+  }
+
+  /**
+   * Open PRs for the automatic mode's poll. Reuses the panel's list when the desktop is watching open PRs and it is
+   * recent, so gh is not asked twice. Otherwise asks gh directly and leaves the panel's cache and the desktop alone:
+   * a `pr.listed` (sent now or later from that cache) would switch the desktop's PR filter.
+   */
+  private async automationPrList(): Promise<{ prs: PrSummary[]; viewerLogin?: string; error?: unknown }> {
+    const cached = this.prCache.get('open');
+    const watching = this.prWatch.active && this.prWatch.state === 'open';
+    if (watching && cached && !cached.error && Date.now() - Date.parse(cached.updatedAt) < PR_POLL_IDLE_MS + PR_LIST_FRESH_MS) {
+      return cached;
+    }
+    const res = await this.prPanel.list('open');
+    const linked = this.linkedPrTasks();
+    const prs = res.prs.map((p) => this.enrichPrSummary(p, linked));
+    return { prs, ...(res.viewerLogin ? { viewerLogin: res.viewerLogin } : {}), ...(res.error ? { error: res.error } : {}) };
   }
 
   /** The error's key, from what the hub knows; throws when there is nothing to fix. */
