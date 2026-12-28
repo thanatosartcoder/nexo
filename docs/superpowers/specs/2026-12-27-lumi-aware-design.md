@@ -146,4 +146,58 @@ Lumi deja de ser decorativa:
   - que la sección de Ajustes envía el objeto completo.
 
 ## 11. Notas de implementación
-(Se completan al cerrar la fase.)
+
+### Decisiones (Ruling)
+- «Esperando aprobación» es el estado de tarea existente `review` (no hay estado nuevo): el mapa del código muestra que `review` ya es la parada de aprobación.
+- La detección de tareas atascadas queda fuera de alcance (`taskFailed` = ejecución fallida no cancelada). No se construye en el core (YAGNI). Coste: las tareas atascadas no se arreglan solas.
+- El `runId` de `FixRef` de tipo ci es una cadena (los ids de checks del protocolo son cadenas). Coste: el texto original del spec decía número.
+- La clave de error de CI prefiere el SHA del head (estable entre clics). Coste: un `gh pr view` con la caché en frío.
+- El error de un PR sigue como duplicado hasta que cambia el SHA del head (las tareas de PR nunca llegan a `done`): arreglo local aún sin push, sin redespacho. Coste: el usuario debe hacer push para rearmarlo.
+- Un trabajo solo bloquea un nuevo envío mientras su tarea está en ejecución o en `review`; una tarea en `todo` (arreglo fallido o cancelado) puede reenviarse. La regla «no `done`» del spec bloquearía los errores para siempre porque los PRs nunca llegan a `done`.
+- Los disparadores son ganchos del orquestador (fin de ejecución, captura de fusión), no listeners de eventos; `tests.failed` solo dispara `testsFailed` (el aviso sale con la ejecución aún activa). Coste: ninguno.
+- El sondeo automático no usa `refreshPrList` (cambiaría el filtro de PRs del escritorio): reutiliza la caché del panel o llama a `prPanel.list`. Coste: quizá una llamada extra a `gh` si el escritorio no mira.
+- Los tipos de PR NO llevan guarda de bucle (los arreglos automáticos nunca se suben, así que un head nuevo siempre lo trae una persona; el SHA del head ya deduplica). Coste: si una persona sube el arreglo roto del agente, el modo automático puede volver a arreglar (acotado por el tope diario). Sustituye la preferencia previa de una guarda permanente.
+- `automation.launched` reemplaza en su sitio el globo de error manual equivalente, para que no quede un botón «enviar» obsoleto. Coste: ninguno.
+- El globo de tarea fallida se basa en `task.updated` running a todo con la última ejecución fallida (el escritorio no ve de otro modo el «vuelve a todo»). Coste: puede ofrecer arreglo ante fallos de cuota o inalcanzable (el clic responde error).
+- La métrica eager sigue siendo index + Lumi como en fases anteriores; `store-*.js` (44 972 B, chunk compartido que carga al arrancar) se informa aparte con su crecimiento. Coste: el JS real de arranque es mayor que la cifra principal.
+- `screenSummary` se queda eager en el chunk del store (un import diferido hace el orden asíncrono y propenso a carreras). Coste: +4,9 kB en el chunk del store al arrancar (44 972 a unos 50 577 B).
+- Los trabajos de conflicto de tarea bloquean solo mientras hay una ejecución activa (en `review` no bloquean): la tarea que fusiona siempre está en `review`. Coste: el usuario puede reenviar mientras un arreglo espera en `review` (acotado, manual).
+- La guarda de bucle de las tareas coincide con cualquier trabajo automático de la tarea, sea de la clase que sea (intención del §5: una tarea relanzada por la automatización que vuelve a fallar no se relanza sola). Coste: una tarea de PR arreglada automáticamente por CI que luego falle de verdad por otro motivo no se arregla sola.
+- El comando `automation.fix` descarta `auto` (solo lo fija el servicio); si no, un cliente podría saltarse el tope y las etiquetas de tipo. Coste: ninguno.
+
+### Menores diferidos
+- Un worktree de PR sucio confirmado como `beforeConflicts` queda en `hub/<task>` aunque la fusión sea limpia.
+- `fixPrConflicts` no comprueba `openWorkflowFor`; un fallo en `startRun` deja la fusión a medias (un reintento lo recupera).
+- `mergeAutomation` solo valida `dailyCap` (alcance y booleanos se guardan tal como llegan).
+- El test de carrera solo cubre el mismo tick.
+- Una tarea en `running` sin ejecución activa (flujo entre pasos) no bloquea.
+- La ruta de CI no sincroniza el worktree del PR con el head; el respaldo de fetch puede avanzar a la rama local `headRef`.
+- Un arreglo de conflicto de PR cancelado deja la fusión abierta; volver a pulsar continúa sin la nota de cambios locales.
+- La guarda por tipo permitía hasta 3 agentes automáticos por tarea (taskFailed, testsFailed, conflicto), acotado por el tope; sustituida por la guarda de cualquier tipo.
+- `capReached` no se reenvía el mismo día tras subir el tope; la memoria de fallos vistos no persiste entre reinicios.
+- `autoPrHeads` nunca se poda y se marca al devolver.
+- Un PR sin tarea se comprueba contra la cuota en el nivel 3.
+- Un globo `tests.failed` con botón también sale cuando el flujo va a reintentar (el clic responde error).
+- `lumiMergeable` conserva números de PR cerrados hasta cambiar de repo; el globo de tarea fallida sale también en fallos de cuota, inalcanzable o flujo pausado; un globo por `pr.listed`; toast de conflicto más globo; se descartan los globos de automatización de otros repos.
+- Las claves de solo conteo (`tasks:review:n`, `prs:ci:<n>`) callan con el mismo conteo o un nuevo rojo; un globo de error expulsado pierde su frase de pantalla; «listo para fusionar» ignora `mergeStateStatus` CLEAN; las frases de PR cuentan todos los PRs, no solo los míos.
+- La supresión de la misma familia puede descartar la frase de pantalla de un PR rojo del arranque mientras sale un globo de error ajeno.
+- Un Toggle deshabilitado no tiene estado visual propio y la etiqueta conserva `cursor-pointer` (solo la atenúa la opacidad del contenedor).
+- Los mocks del test de `LumiSection` llaman a Pill/TextInput como funciones simples (se romperían si adoptan hooks).
+- El tope diario es por repo (N repos dan N veces el tope); «nunca hacer push» en la CLI del agente se apoya en el prompt y en los permisos de la propia CLI (declarado en el PR).
+- `IconRail.tsx` y `PrCiPipeline.tsx` siguen con el predicado de check fallido en línea.
+
+### Desviaciones del spec original
+- La parada de aprobación es el estado `review` existente.
+- Las tareas atascadas quedan fuera de alcance.
+- El `runId` de `FixRef` de tipo ci es una cadena, no un número.
+- Se quitó la guarda de bucle de los PR (solo las tareas la llevan).
+- La guarda de bucle de las tareas vale para cualquier tipo de trabajo automático, no solo el mismo tipo.
+- Los conflictos de tarea bloquean solo mientras corren.
+- `auto` es pegajoso: una vez marcado, un reenvío manual no lo borra (`MAX(old, new)` en la base).
+- `auto` se quita del comando `automation.fix`; solo lo fija el servicio.
+- La clave de CI prefiere el SHA del head.
+- `FixFailReason` queda en `duplicate | error`: el tope y la cuota solo existen como `automation.skipped`.
+
+### Tamaños y verificación
+- CSS 89 788 B (tope 90 000), sin cambios. JS eager (index + Lumi) 139 367 B (tope 168 500). `store-*.js` pasó de 44 972 B a unos 50 577 B.
+- Tests: core 313 (1 omitido), desktop 488; 24/24 tareas de turbo.

@@ -117,6 +117,18 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 - Los textos de la bienvenida y de la lista viven en **espacios de nombres i18n de carga diferida**, así que no cuestan nada hasta que se necesitan.
 - Para volver a ver la bienvenida, abre las devtools en un repo sin tareas y ejecuta `localStorage.removeItem('nexo:onboarding-seen')`.
 
+### Lumi consciente y modo automático
+
+- **Lumi dice lo que importa en cada pantalla**: PRs listos para fusionar o fallando, tareas esperando aprobación, cuotas, flujos y el impacto en la ciudad. Cuánto habla es configurable (Ajustes → Lumi y automatización).
+- **«Enviar a un agente» en los errores**: un check de CI fallido, una tarea fallida, tests fallidos o un conflicto de fusión muestran un botón en el globo de Lumi. El agente arregla el error en su propio worktree aislado y se detiene en **En revisión**. Nunca hace push, nunca fusiona y nunca comenta en GitHub.
+- **Modo automático opcional**, apagado por defecto, con estos controles:
+  - un interruptor por tipo de error;
+  - un tope diario por repo (3 por defecto);
+  - alcance: solo mis PRs, o todos;
+  - una guarda contra bucles: una tarea relanzada por la automatización no se vuelve a relanzar si falla;
+  - una comprobación de cuota antes de lanzar.
+- **Nueva sección de Ajustes, «Lumi y automatización»**: cuánto habla Lumi, los interruptores por tipo, el tope diario y el alcance.
+
 ### El nudo de la marca y un tema que llega a todo
 
 - **Una sola marca, el nudo**: el icono de la app es el nudo sobre bronce, y la bandeja y el logo dentro de la app usan la misma marca.
@@ -313,7 +325,7 @@ Conexiones a internet: la descarga del modelo de embeddings la primera vez (Hugg
 
 ## Estado
 
-Las fases 0 a 21 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, y el nudo de la marca con un tema que llega a todo.
+Las fases 0 a 22 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, el nudo de la marca con un tema que llega a todo, y Lumi consciente con un modo automático opcional.
 
 La lista completa, con lo que se verificó en cada fase, está en **[docs/ESTADO.md](docs/ESTADO.md)**.
 

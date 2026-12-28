@@ -117,6 +117,18 @@ The same index gives agents a building's **key files** when they start a task, p
 - The welcome and checklist texts live in **lazily loaded i18n namespaces**, so they cost nothing until needed.
 - To see the welcome again, open devtools on a repo with no tasks and run `localStorage.removeItem('nexo:onboarding-seen')`.
 
+### Lumi aware and auto mode
+
+- **Lumi says what matters on each screen**: PRs ready to merge or failing, tasks awaiting approval, quotas, flows and the impact on the city. How much she talks is configurable (Settings → Lumi & automation).
+- **"Send to an agent" on errors**: a failed CI check, a failed task, failed tests or a merge conflict show a button in Lumi's bubble. The agent fixes the error in its own isolated worktree and stops at **In review**. It never pushes, never merges and never comments on GitHub.
+- **Optional auto mode**, off by default, with these controls:
+  - a switch per error kind;
+  - a daily cap per repo (default 3);
+  - scope: only my PRs, or all;
+  - a loop guard: a task relaunched by automation is not relaunched again when it fails;
+  - a quota check before launching.
+- **New settings section, "Lumi & automation"**: how much Lumi talks, the per-kind switches, the daily cap and the scope.
+
 ### The brand knot and a theme that reaches everything
 
 - **One brand mark, the knot**: the app icon is the knot on bronze, and the tray and the in-app logo use the same mark.
@@ -313,7 +325,7 @@ Internet connections: the one-time download of the embeddings model (Hugging Fac
 
 ## Status
 
-Phases 0 through 21 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, and the brand knot with a theme that reaches everything.
+Phases 0 through 22 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, the brand knot with a theme that reaches everything, and Lumi aware with an optional auto mode.
 
 The full list, with what was verified in each phase, is in **[docs/STATUS.md](docs/STATUS.md)**.
 
