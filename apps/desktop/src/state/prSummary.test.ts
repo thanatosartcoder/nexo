@@ -39,8 +39,41 @@ describe('prOpenSummary', () => {
       level: 'error',
     });
   });
-  it('ready: open, not draft, approved, mergeable and all checks green; info with no action', () => {
-    expect(prOpenSummary(pr({ reviewDecision: 'APPROVED' }))).toEqual({ key: 'ready', text: { key: 'lumi.screen.ready', params: { n: 7 } }, mood: 'success', target: { type: 'pr', number: 7 }, level: 'info' });
+  it('ready: the repo rules say CLEAN and all checks are green; info with no action', () => {
+    expect(prOpenSummary(pr({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }))).toEqual({ key: 'ready', text: { key: 'lumi.screen.ready', params: { n: 7 } }, mood: 'success', target: { type: 'pr', number: 7 }, level: 'info' });
+    expect(prOpenSummary(pr({ mergeStateStatus: 'HAS_HOOKS' })).key).toBe('ready');
+  });
+  it('never says ready unless mergeReadiness is ready (Fase 24)', () => {
+    for (const mergeStateStatus of ['BEHIND', 'BLOCKED', 'DIRTY', 'DRAFT', 'UNKNOWN', 'UNSTABLE', '', undefined]) {
+      for (const isDraft of [false, true]) {
+        const s = prOpenSummary(pr({ reviewDecision: 'APPROVED', mergeStateStatus, isDraft }));
+        expect(s.key).not.toBe('ready');
+        expect((s.text as { key: string }).key).not.toBe('lumi.screen.ready');
+      }
+    }
+    expect(prOpenSummary(pr({ isDraft: true, mergeStateStatus: 'CLEAN' })).key).not.toBe('ready');
+  });
+  it('behind asks to update against the base branch', () => {
+    expect(prOpenSummary(pr({ mergeStateStatus: 'BEHIND', baseRefName: 'staging', reviewDecision: 'APPROVED' }))).toEqual({
+      key: 'behind',
+      text: { key: 'lumi.screen.behind', params: { n: 7, base: 'staging' } },
+      mood: 'idle',
+      target: { type: 'pr', number: 7 },
+      level: 'info',
+    });
+  });
+  it('a draft with green checks says it can be marked ready; without checks it is just a draft', () => {
+    expect(prOpenSummary(pr({ isDraft: true })).text).toEqual({ key: 'lumi.screen.draftGreen', params: { n: 7 } });
+    expect(prOpenSummary(pr({ mergeStateStatus: 'DRAFT' })).key).toBe('draftGreen');
+    expect(prOpenSummary(pr({ isDraft: true, checks: [] })).key).toBe('draft');
+  });
+  it('blocked gives the reason: approval or required checks', () => {
+    expect(prOpenSummary(pr({ mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' })).text).toEqual({ key: 'lumi.screen.blockedReview', params: { n: 7 } });
+    expect(prOpenSummary(pr({ mergeStateStatus: 'BLOCKED', reviewDecision: 'APPROVED' })).text).toEqual({ key: 'lumi.screen.blockedChecks', params: { n: 7 } });
+  });
+  it('a draft with conflicts still offers the conflict fix', () => {
+    expect(prOpenSummary(pr({ isDraft: true, mergeable: 'CONFLICTING' })).key).toBe('conflict');
+    expect(prOpenSummary(pr({ mergeStateStatus: 'DIRTY' })).key).toBe('conflict');
   });
   it('truth table: every state says one info sentence', () => {
     const run = [check('lint', 'success'), check('test', 'pending', { status: 'in_progress' })] as never;
@@ -50,8 +83,8 @@ describe('prOpenSummary', () => {
     };
     expect(t(pr({ reviewDecision: 'CHANGES_REQUESTED' }))).toEqual(['changes', 'lumi.screen.changes', 'info', 'idle']);
     expect(t(pr({ reviewDecision: 'APPROVED', checks: run }))).toEqual(['running', 'lumi.screen.running', 'info', 'working']);
-    expect(t(pr({ isDraft: true }))).toEqual(['draft', 'lumi.screen.draft', 'info', 'idle']);
-    expect(t(pr({ isDraft: true, reviewDecision: 'APPROVED' }))[0]).toBe('draft');
+    expect(t(pr({ isDraft: true, checks: [] }))).toEqual(['draft', 'lumi.screen.draft', 'info', 'idle']);
+    expect(t(pr({ isDraft: true, reviewDecision: 'APPROVED' }))[0]).toBe('draftGreen');
     expect(t(pr())).toEqual(['review', 'lumi.screen.awaitingGreen', 'info', 'idle']);
     expect(t(pr({ reviewDecision: 'REVIEW_REQUIRED' }))[1]).toBe('lumi.screen.awaitingGreen');
     expect(t(pr({ checks: [] }))).toEqual(['review', 'lumi.screen.awaitingReview', 'info', 'idle']);
@@ -72,6 +105,9 @@ describe('prOpenKey', () => {
     expect(k(pr({ checks: [check('lint', 'failure')] as never }))).not.toBe(k(red()));
     expect(k(pr({ mergeable: 'CONFLICTING' }))).toBe('/r|7|aaa|conflict');
     expect(k(pr())).toBe('/r|7|aaa|review');
+    // The readiness is in the key: behind then ready speaks again on the same head.
+    expect(k(pr({ mergeStateStatus: 'BEHIND' }))).toBe('/r|7|aaa|behind');
+    expect(k(pr({ mergeStateStatus: 'CLEAN' }))).toBe('/r|7|aaa|ready');
     expect(k(pr({ state: 'MERGED' }))).toBe('/r|7|aaa|merged');
   });
   it('falls back to updatedAt without a head SHA', () => {

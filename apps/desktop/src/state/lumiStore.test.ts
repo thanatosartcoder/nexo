@@ -332,7 +332,7 @@ describe('Lumi on the open PR (PRs screen)', () => {
   const check = (conclusion: string, runId?: string) => ({ id: conclusion, name: 'ci', status: 'completed', conclusion, ...(runId ? { runId } : {}) });
   const pr = (number: number, over: Record<string, unknown> = {}) => ({ number, title: 'p', state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: '', headRefOid: 'h1', updatedAt: 'u', checks: [check('success')], ...over });
   const red = (n: number, over: Record<string, unknown> = {}) => pr(n, { checks: [check('failure', '9')], ...over });
-  const ready = (n: number) => pr(n, { reviewDecision: 'APPROVED' });
+  const ready = (n: number) => pr(n, { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' });
   const all = () => [useHub.getState().lumiBubbles.current, ...useHub.getState().lumiBubbles.queue].filter(Boolean);
   const memory = () => {
     const m = new Map<string, string>();

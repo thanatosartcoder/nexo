@@ -30,6 +30,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  mergeReadiness,
   parseChecklist,
   type FileDiff,
   type PrCheckRun,
@@ -49,6 +50,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Avatar } from '../components/prs/Avatar';
 import { ProfileAnchor } from '../components/prs/ProfileAnchor';
 import { ViewerProfile } from '../components/prs/ViewerProfile';
+import { canBackToDraft, mergeTitleKey, readinessBadge, readinessCommand } from '../components/prs/mergeReadinessUi';
 import { useHub } from '../state/store';
 import { slotParts, uiText, type UiText } from '../state/uiText';
 import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
@@ -124,15 +126,27 @@ function prStateMeta(pr: PrSummary): { labelKey: MessageKey; cls: string; icon: 
   return { labelKey: 'prs.state.open', cls: 'border-gemini/30 bg-gemini/15 text-gemini', icon: GitPullRequest };
 }
 
-function mergeabilityMeta(pr: PrSummary): { labelKey: MessageKey; cls: string } | undefined {
-  if (pr.state !== 'OPEN') return undefined;
-  if (pr.mergeable === 'MERGEABLE') {
-    return { labelKey: 'prs.mergeability.ready', cls: 'border-gemini/30 bg-gemini/12 text-gemini' };
-  }
-  if (pr.mergeable === 'CONFLICTING') {
-    return { labelKey: 'prs.mergeability.conflicts', cls: 'border-danger/40 bg-danger/12 text-danger' };
-  }
-  return { labelKey: 'prs.mergeability.checking', cls: 'border-line bg-surface/70 text-text-muted' };
+/**
+ * Merge state from the repo's own rules (`mergeReadiness`, Fase 24). Nothing for a closed PR, nor for a draft whose
+ * state pill already says «Borrador».
+ */
+export function MergeReadinessBadge({ pr, size = 'md' }: { pr: PrSummary; size?: 'sm' | 'md' }) {
+  const t = useT();
+  const r = mergeReadiness(pr);
+  if (!r || (r.kind === 'draft' && pr.isDraft)) return null;
+  const meta = readinessBadge(r);
+  return (
+    <span
+      data-merge-readiness={r.kind}
+      className={cx(
+        'rounded-full border font-medium',
+        size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[11px]',
+        meta.cls,
+      )}
+    >
+      {t(meta.labelKey, { base: pr.baseRefName })}
+    </span>
+  );
 }
 
 function errorGuide(
@@ -243,13 +257,14 @@ export const PrListCard = memo(function PrListCard({
     >
       {/* Row 1: #number + state/draft pill + review badge */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span className="font-mono text-[11.5px] font-medium text-text-2">#{pr.number}</span>
           {(pr.isDraft || pr.state !== 'OPEN') && (
             <span className={cx('rounded-full border px-2 py-0.5 text-[10px] font-medium', state.cls)}>
               {t(state.labelKey)}
             </span>
           )}
+          <MergeReadinessBadge pr={pr} size="sm" />
         </div>
         {review && (
           <span className={cx('rounded-full border px-2 py-0.5 text-[10px] font-medium', review.cls)}>
@@ -321,21 +336,28 @@ export const PrListCard = memo(function PrListCard({
 type PrLastAction = { seq: number; action: string; number?: number; ok: boolean; message: UiText; url?: string };
 
 /** Solid Review popover isolated so toggling never re-renders the whole PR screen. */
-function ReviewPopover({
+export function ReviewPopover({
   prNumber,
   busy,
   submitting,
   lastAction,
   onSubmit,
+  onBackToDraft,
+  initialOpen = false,
 }: {
   prNumber: number;
   busy: boolean;
   submitting: boolean;
   lastAction?: PrLastAction;
   onSubmit: (event: ReviewChoice, body?: string) => void;
+  /** «Volver a borrador»: only passed for an open PR that is not a draft. */
+  onBackToDraft?: () => void;
+  /** Tests only: render the menu open. */
+  initialOpen?: boolean;
 }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
+  const [confirmDraft, setConfirmDraft] = useState(false);
   const [event, setEvent] = useState<ReviewChoice>('approve');
   const [body, setBody] = useState('');
   const [errorMsg, setErrorMsg] = useState<UiText | undefined>();
@@ -343,7 +365,11 @@ function ReviewPopover({
   const pendingSeqRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    setOpen(false);
+    if (!open) setConfirmDraft(false);
+  }, [open]);
+
+  useEffect(() => {
+    setOpen(initialOpen);
     setBody('');
     setEvent('approve');
     setErrorMsg(undefined);
@@ -492,14 +518,47 @@ function ReviewPopover({
               <span>{submitting ? t('prs.reviewMenu.sending') : t('prs.reviewMenu.send')}</span>
             </button>
           </div>
+
+          {onBackToDraft && (
+            <div className="mt-3 border-t border-line pt-3">
+              {confirmDraft ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="min-w-0 flex-1 text-[11px] text-text-muted">{t('prs.readyAction.backToDraftDesc')}</p>
+                  <button
+                    type="button"
+                    data-pr-back-to-draft-confirm
+                    disabled={busy}
+                    onClick={() => {
+                      onBackToDraft();
+                      setOpen(false);
+                    }}
+                    className="h-8 rounded-full border border-line bg-surface px-3 text-xs text-text-2 hover:text-text disabled:opacity-40"
+                  >
+                    {t('prs.readyAction.confirm')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-pr-back-to-draft
+                  disabled={busy}
+                  onClick={() => setConfirmDraft(true)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs text-text-2 hover:text-text disabled:opacity-40"
+                >
+                  <GitPullRequestDraft size={12} />
+                  <span>{t('prs.readyAction.backToDraft')}</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-/** Solid Merge popover isolated so toggling never re-renders the whole PR screen. */
-function MergePopover({
+/** Solid Merge popover isolated so toggling never re-renders the whole PR screen. Off unless the repo's rules allow the merge. */
+export function MergePopover({
   pr,
   hasFailedCi,
   busy,
@@ -536,13 +595,18 @@ function MergePopover({
     };
   }, [open]);
 
-  const hasConflicts = pr.mergeable === 'CONFLICTING';
+  const readiness = mergeReadiness(pr);
+  const canMerge = readiness?.canMerge ?? false;
+  const titleKey = readiness && mergeTitleKey(readiness);
+  const hasConflicts = readiness?.kind === 'conflicts';
 
   return (
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        disabled={busy}
+        data-pr-merge
+        disabled={busy || !canMerge}
+        title={titleKey ? t(titleKey, { base: pr.baseRefName }) : undefined}
         onClick={() => setOpen((v) => !v)}
         className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gemini px-3.5 text-xs font-medium text-cta-text transition-opacity hover:opacity-90 disabled:opacity-40"
       >
@@ -616,7 +680,7 @@ function MergePopover({
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !canMerge}
               onClick={() => {
                 onSubmit(method, deleteBranch);
                 setOpen(false);
@@ -625,6 +689,115 @@ function MergePopover({
             >
               <GitMerge size={13} />
               <span>{t('prs.mergeMenu.confirm')}</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The header's fix for what keeps the PR from merging (Fase 24): «Marcar como listo» on a draft, «Actualizar rama» when
+ * behind its base. Same one-click confirmation as Merge; nothing when the PR has no such action.
+ */
+export function ReadinessActionPopover({
+  pr,
+  busy,
+  busyAction,
+  onSubmit,
+}: {
+  pr: PrSummary;
+  busy: boolean;
+  /** The store's `prActionBusy`: spins while this action's command runs. */
+  busyAction?: string;
+  onSubmit: (action: 'markReady' | 'updateBranch', rebase: boolean) => void;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [rebase, setRebase] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const action = mergeReadiness(pr)?.action;
+
+  useEffect(() => {
+    setOpen(false);
+    setRebase(false);
+  }, [pr.number, action]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  if (!action) return null;
+  const label = t(action === 'markReady' ? 'prs.readyAction.markReady' : 'prs.readyAction.updateBranch');
+  const Icon = action === 'markReady' ? GitPullRequest : RefreshCw;
+  const running = busyAction === (action === 'markReady' ? 'ready' : 'updateBranch');
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        data-pr-ready-action={action}
+        disabled={busy}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface-raised px-3.5 text-xs font-medium text-text transition-colors hover:bg-glass-hover disabled:opacity-40"
+      >
+        {running ? <Loader2 size={13} className="animate-spin" /> : <Icon size={13} />}
+        <span>{label}</span>
+        <ChevronDown size={13} />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full z-40 mt-2 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-4 shadow-2xl animate-[menu-in_.11s_ease-out]">
+          <p className="label-mono">{label}</p>
+          <p className="mt-2.5 text-[11px] text-text-muted">
+            {t(action === 'markReady' ? 'prs.readyAction.markReadyDesc' : 'prs.readyAction.updateBranchDesc', { base: pr.baseRefName })}
+          </p>
+
+          {action === 'updateBranch' && (
+            <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-[var(--radius-chip)] border border-line bg-surface px-3 py-2 text-xs text-text-2">
+              <input
+                type="checkbox"
+                checked={rebase}
+                onChange={(e) => setRebase(e.target.checked)}
+                className="h-4 w-4 accent-[var(--color-cta)]"
+              />
+              <span>{t('prs.readyAction.rebase')}</span>
+            </label>
+          )}
+
+          <div className="mt-3 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="h-8 rounded-full border border-line bg-surface px-3 text-xs text-text-2 hover:text-text"
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              data-pr-ready-confirm
+              disabled={busy}
+              onClick={() => {
+                onSubmit(action, rebase);
+                setOpen(false);
+              }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-cta px-3.5 text-xs font-medium text-cta-text hover:bg-white disabled:opacity-40"
+            >
+              <Icon size={12} />
+              <span>{t('prs.readyAction.confirm')}</span>
             </button>
           </div>
         </div>
@@ -1110,6 +1283,12 @@ export function PrsScreen() {
     send({ c: 'pr.review', number: activePr.number, event, body });
   };
 
+  const handleReadyAction = (action: 'markReady' | 'updateBranch' | 'backToDraft', rebase?: boolean) => {
+    if (!activePr) return;
+    useHub.setState({ prActionBusy: action === 'updateBranch' ? 'updateBranch' : 'ready' });
+    send(readinessCommand(activePr.number, action, rebase));
+  };
+
   const handleMergeSubmit = (method: MergeChoice, deleteBranch: boolean) => {
     if (!activePr) return;
     useHub.setState({ prActionBusy: 'merge' });
@@ -1414,15 +1593,7 @@ export function PrsScreen() {
                       );
                     })()}
                     <span className="font-mono text-xs text-text-muted">#{activePr.number}</span>
-                    {(() => {
-                      const mergeMeta = mergeabilityMeta(activePr);
-                      if (!mergeMeta) return null;
-                      return (
-                        <span className={cx('rounded-full border px-2.5 py-0.5 text-[11px] font-medium', mergeMeta.cls)}>
-                          {t(mergeMeta.labelKey)}
-                        </span>
-                      );
-                    })()}
+                    <MergeReadinessBadge pr={activePr} />
                   </div>
 
                   <h2 className="mt-2 text-[17px] font-medium leading-snug text-text">{activePr.title}</h2>
@@ -1497,12 +1668,19 @@ export function PrsScreen() {
 
                   {activePr.state === 'OPEN' && (
                     <>
+                      <ReadinessActionPopover
+                        pr={activePr}
+                        busy={Boolean(prActionBusy)}
+                        busyAction={prActionBusy}
+                        onSubmit={handleReadyAction}
+                      />
                       <ReviewPopover
                         prNumber={activePr.number}
                         busy={Boolean(prActionBusy)}
                         submitting={prActionBusy === 'review'}
                         lastAction={prLastAction}
                         onSubmit={handleReviewSubmit}
+                        onBackToDraft={canBackToDraft(activePr) ? () => handleReadyAction('backToDraft') : undefined}
                       />
                       <MergePopover
                         pr={activePr}
