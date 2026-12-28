@@ -37,6 +37,7 @@ import type {
   DocCandidate,
   DoctorReport,
   FileDiff,
+  GhProfile,
   GameView,
   FlowEntry,
   TaskDiff,
@@ -217,6 +218,10 @@ interface HubState {
   selectPr: (number?: number) => void;
   loadPrDiff: (number: number) => void;
   loadPrCheckLog: (number: number, runId: string, checkName?: string) => void;
+  /** GitHub profile cards (Phase 23), keyed by login as sent; cleared on a repo switch. */
+  ghProfiles: Record<string, { profile?: GhProfile; error?: UiText; loading: boolean }>;
+  /** Requests a profile once per login; later `gh.profile` events (stale-while-revalidate) replace the entry. */
+  loadGhProfile: (login: string, isBot?: boolean) => void;
   /** Similar previous work per task (Fase 5.3). */
   similar: Record<string, SimilarWork[]>;
   report?: WeeklyReport;
@@ -511,6 +516,12 @@ export const useHub = create<HubState>((set, get) => ({
       },
     });
     get().send({ c: 'pr.checkLog', number, runId, checkName });
+  },
+  ghProfiles: {},
+  loadGhProfile: (login, isBot) => {
+    if (get().ghProfiles[login]) return;
+    set((s) => ({ ghProfiles: { ...s.ghProfiles, [login]: { loading: true } } }));
+    get().send({ c: 'gh.profile', login, isBot });
   },
   player: { xp: 0, level: 1, streakDays: 0 },
   section: 'map',
@@ -868,6 +879,7 @@ export const useHub = create<HubState>((set, get) => ({
                 prDetailErrors: {},
                 prCheckLogs: {},
                 prLastAction: undefined,
+                ghProfiles: {},
               }
             : {}),
         });
@@ -1125,6 +1137,11 @@ export const useHub = create<HubState>((set, get) => ({
             [`${e.number}:${e.runId}`]: { log: e.log, truncated: e.truncated, loading: false, error: e.error ? { msg: e.msg, fallback: e.error } : undefined },
           },
         });
+        break;
+      case 'gh.profile':
+        set((s) => ({
+          ghProfiles: { ...s.ghProfiles, [e.login]: { profile: e.profile, error: e.error ? { msg: e.msg, fallback: e.error } : undefined, loading: false } },
+        }));
         break;
       case 'pr.actionResult': {
         const text: UiText = { msg: e.msg, fallback: e.msg.message };
