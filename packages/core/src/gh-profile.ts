@@ -207,7 +207,9 @@ function levelFor(sortedNonZero: number[]): (count: number) => GhContributionLev
   const q = (p: number) => sortedNonZero[Math.min(sortedNonZero.length - 1, Math.floor(p * sortedNonZero.length))]!;
   if (sortedNonZero.length === 0) return () => 0;
   const [q1, q2, q3] = [q(0.25), q(0.5), q(0.75)];
-  return (c) => (c <= 0 ? 0 : c <= q1 ? 1 : c <= q2 ? 2 : c <= q3 ? 3 : 4);
+  const max = sortedNonZero[sortedNonZero.length - 1]!;
+  // The busiest day is always level 4, even with only 1–3 non-zero days (where the quartiles collapse onto it).
+  return (c) => (c <= 0 ? 0 : c >= max ? 4 : c <= q1 ? 1 : c <= q2 ? 2 : c <= q3 ? 3 : 4);
 }
 
 /**
@@ -303,6 +305,11 @@ export function buildVisibleActivity(pages: ActivityPage[], truncated: boolean, 
   const { total, weeks } = buildCalendar([...all((p) => p.prDates), ...all((p) => p.commitDates), ...all((p) => p.reviewDates)], today);
   return { total, weeks, sources: { prs, commits, reviews }, ...(truncated || pages.some((p) => p.cut) ? { truncated: true as const } : {}) };
 }
+
+/** A visible-activity result is reused this long (it is costly), across the 10-minute activity refreshes. */
+export const VISIBLE_ACTIVITY_TTL_MS = 60 * 60_000;
+/** Per-call timeout for pages 2–3 of a visible-activity search (the first page uses the profile timeout). */
+export const VISIBLE_ACTIVITY_PAGE_TIMEOUT_MS = 12_000;
 
 /** Base data and contributions stay valid this long; a not-found answer too. */
 export const PROFILE_BASE_TTL_MS = 60 * 60_000;

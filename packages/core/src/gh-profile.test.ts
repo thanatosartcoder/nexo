@@ -11,12 +11,14 @@ import {
   GhProfileCache,
   PROFILE_ACTIVITY_TTL_MS,
   PROFILE_BASE_TTL_MS,
+  VISIBLE_ACTIVITY_PAGE_TIMEOUT_MS,
   mapProfile,
   median,
   profileSearchVars,
   type ProfileResult,
 } from './gh-profile';
 import { PrPanelService, type GhProbe } from './pr-panel';
+import type { GhProfile } from '@hub/shared';
 
 const HOUR = 3_600_000;
 
@@ -339,6 +341,15 @@ describe('buildCalendar', () => {
     expect(days.get('2026-03-09')).toBe(0);
   });
 
+  it('always gives the busiest day level 4, even with 1–3 non-zero days', () => {
+    const levels = (dates: string[]) => new Map(buildCalendar(dates, TODAY).weeks.flatMap((w) => w.days).filter((d) => d.count > 0).map((d) => [d.date, d.level]));
+    expect([...levels(['2026-03-01T00:00:00Z']).values()]).toEqual([4]);
+    const two = levels(['2026-03-01T00:00:00Z', '2026-03-02T00:00:00Z', '2026-03-02T01:00:00Z', '2026-03-02T02:00:00Z']);
+    expect([two.get('2026-03-01'), two.get('2026-03-02')]).toEqual([1, 4]);
+    const three = levels(['2026-03-01T00:00:00Z', '2026-03-01T01:00:00Z', '2026-03-02T00:00:00Z', '2026-03-02T01:00:00Z', ...Array.from({ length: 5 }, () => '2026-03-03T00:00:00Z')]);
+    expect([three.get('2026-03-01'), three.get('2026-03-02'), three.get('2026-03-03')]).toEqual([1, 1, 4]);
+  });
+
   it('calendarStart and the search strings use the window start', () => {
     expect(calendarStart(TODAY).toISOString()).toBe('2025-12-28T00:00:00.000Z');
     expect(visibleActivitySearchVars('ana', TODAY)).toEqual({ authored: 'author:ana is:pr created:>=2025-12-28', reviewed: 'reviewed-by:ana is:pr updated:>=2025-12-28' });
@@ -397,21 +408,27 @@ describe('PrPanelService.profile visible activity', () => {
     return JSON.stringify(body);
   };
 
-  function probeFor(opts: { total: number; authored?: (after?: string) => unknown; reviewed?: (after?: string) => unknown; failSearch?: boolean }) {
+  function probeFor(opts: { total: number; authored?: (after?: string) => unknown; reviewed?: (after?: string) => unknown; failSearch?: boolean; viewer?: string }) {
     const calls: string[][] = [];
-    const probe: GhProbe = vi.fn(async (_bin, args) => {
+    const timeouts = new Map<string, number>();
+    const probe: GhProbe = vi.fn(async (_bin, args, timeoutMs) => {
       calls.push(args);
+      timeouts.set(args.find((a: string) => a.startsWith('after=')) ?? args[1]!, timeoutMs);
       if (args[0] === 'repo') return { ok: true, stdout: 'acme/nexo\n', stderr: '' };
+      if (args[0] === 'api' && args[1] === 'user') return opts.viewer ? { ok: true, stdout: `${opts.viewer}\n`, stderr: '' } : { ok: false, stdout: '', stderr: 'no' };
       const query = args.find((a: string) => a.startsWith('query='))!.slice(6);
       const after = args.find((a: string) => a.startsWith('after='))?.slice(6);
       if (query === GH_PROFILE_QUERY) return { ok: true, stdout: hiddenUser(opts.total), stderr: '' };
       if (opts.failSearch) return { ok: false, stdout: '', stderr: 'HTTP 502' };
-      if (query === GH_AUTHORED_PRS_QUERY) return { ok: true, stdout: JSON.stringify(opts.authored?.(after) ?? authoredPage([])), stderr: '' };
+      if (query === GH_AUTHORED_PRS_QUERY) {
+        const body = opts.authored?.(after) ?? authoredPage([]);
+        return body === 'FAIL' ? { ok: false, stdout: '', stderr: 'timed out' } : { ok: true, stdout: JSON.stringify(body), stderr: '' };
+      }
       if (query === GH_REVIEWED_PRS_QUERY) return { ok: true, stdout: JSON.stringify(opts.reviewed?.(after) ?? reviewedPage([])), stderr: '' };
       return { ok: false, stdout: '', stderr: 'unexpected' };
     });
     const searches = () => calls.filter((a) => a.some((x) => x === `query=${GH_AUTHORED_PRS_QUERY}` || x === `query=${GH_REVIEWED_PRS_QUERY}`));
-    return { probe, calls, searches };
+    return { probe, calls, searches, timeouts };
   }
 
   it('builds visible activity from authored PRs, own commits and own reviews when the official total is 0', async () => {
@@ -474,5 +491,63 @@ describe('PrPanelService.profile visible activity', () => {
     await svc.profile('dependabot[bot]');
     await svc.profile('copilot', { isBot: true });
     expect(searches()).toHaveLength(0);
+  });
+
+  const MIN = 60_000;
+  const recentPr = () => authoredPage([{ createdAt: '2026-12-20T10:00:00Z', commits: [] }]);
+
+  it('keeps the previous visible activity when a background refresh fails (event and cache)', async () => {
+    const opts: Parameters<typeof probeFor>[0] = { total: 0, authored: recentPr };
+    const { probe, searches } = probeFor(opts);
+    let t = TODAY.getTime();
+    const svc = new PrPanelService('/repo', 'gh', probe, () => t);
+    expect((await svc.profile('octocat')).visibleActivity?.total).toBe(1);
+    expect(searches()).toHaveLength(2);
+    // 11 min: stale profile, background refresh; the visible activity (< 1 h) is reused without searching.
+    t += 11 * MIN;
+    const refreshed: GhProfile[] = [];
+    await svc.profile('octocat', { onRefresh: (p) => refreshed.push(p) });
+    await vi.waitFor(() => expect(refreshed).toHaveLength(1));
+    expect(refreshed[0]!.visibleActivity?.total).toBe(1);
+    expect(searches()).toHaveLength(2);
+    // 65 min: the profile entry is 54 min old (background refresh), the visible activity 65 min (refetched, fails).
+    t += 54 * MIN;
+    opts.failSearch = true;
+    await svc.profile('octocat', { onRefresh: (p) => refreshed.push(p) });
+    await vi.waitFor(() => expect(refreshed).toHaveLength(2));
+    expect(searches().length).toBeGreaterThan(2);
+    expect(refreshed[1]!.visibleActivity?.total).toBe(1);
+    // The cache now holds the refreshed profile, still with the activity.
+    t += MIN;
+    expect((await svc.profile('octocat')).visibleActivity?.total).toBe(1);
+  });
+
+  it('skips the searches for the viewer (case-insensitive)', async () => {
+    const { probe, searches } = probeFor({ total: 0, viewer: 'OctoCat', authored: recentPr });
+    const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
+    expect((await svc.profile('octocat')).visibleActivity).toBeUndefined();
+    expect(searches()).toHaveLength(0);
+  });
+
+  it('marks truncation when a page has more but no cursor', async () => {
+    const { probe, searches } = probeFor({
+      total: 0,
+      authored: () => {
+        const page = recentPr();
+        page.data.search.pageInfo = { hasNextPage: true, endCursor: null };
+        return page;
+      },
+    });
+    const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
+    expect((await svc.profile('octocat')).visibleActivity).toMatchObject({ total: 1, truncated: true });
+    expect(searches().filter((a) => a.includes(`query=${GH_AUTHORED_PRS_QUERY}`))).toHaveLength(1);
+  });
+
+  it('keeps the pages read when a later page fails, and uses the shorter timeout there', async () => {
+    const { probe, timeouts } = probeFor({ total: 0, authored: (after) => (after === 'c1' ? 'FAIL' : authoredPage([{ createdAt: '2026-12-20T10:00:00Z', commits: [] }], 'c1')) });
+    const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
+    expect((await svc.profile('octocat')).visibleActivity).toMatchObject({ total: 1, sources: { prs: 1 }, truncated: true });
+    expect(timeouts.get('after=c1')).toBe(VISIBLE_ACTIVITY_PAGE_TIMEOUT_MS);
+    expect(timeouts.get('graphql')).toBe(20_000);
   });
 });

@@ -22,6 +22,8 @@ import {
   GH_REVIEWED_PRS_QUERY,
   GhProfileCache,
   VISIBLE_ACTIVITY_MAX_PAGES,
+  VISIBLE_ACTIVITY_PAGE_TIMEOUT_MS,
+  VISIBLE_ACTIVITY_TTL_MS,
   botProfile,
   buildVisibleActivity,
   mapActivityPage,
@@ -687,6 +689,8 @@ export class PrPanelService {
   private cachedViewerLogin?: string;
   private cachedNameWithOwner?: string;
   private readonly profiles: GhProfileCache;
+  /** Last good visible activity per lowercased login: reused for 1 h, and kept when a later fetch fails. */
+  private readonly visibleActivity = new Map<string, { value: NonNullable<GhProfile['visibleActivity']>; fetchedAt: number }>();
 
   constructor(
     private readonly repoPath: string,
@@ -745,13 +749,32 @@ export class PrPanelService {
     const profile = mapped.profile;
     // Other users' calendars only count public work; rebuild one from what the viewer can see (private repos too).
     if (profile.contributions?.total === 0 && !profile.isBot && !isBotLogin(login)) {
-      const visibleActivity = await this.fetchVisibleActivity(login).catch(() => undefined);
+      const visibleActivity = await this.visibleActivityFor(login);
       if (visibleActivity) return { profile: { ...profile, visibleActivity } };
     }
     return { profile };
   }
 
-  /** Authored and reviewed PR searches in parallel, each paginated sequentially (at most 3 pages). Throws on any failure. */
+  /**
+   * Visible activity for a login whose calendar is hidden: reused when younger than 1 h; otherwise fetched, and on a
+   * failed fetch the previous result is kept (so a failed background refresh never drops a good calendar). Skipped
+   * for the viewer, whose own card always shows the official calendar.
+   */
+  private async visibleActivityFor(login: string): Promise<GhProfile['visibleActivity']> {
+    const key = login.toLowerCase();
+    const viewer = await this.viewerLogin().catch(() => undefined);
+    if (viewer && viewer.toLowerCase() === key) return undefined;
+    const cached = this.visibleActivity.get(key);
+    if (cached && this.now() - cached.fetchedAt < VISIBLE_ACTIVITY_TTL_MS) return cached.value;
+    const fresh = await this.fetchVisibleActivity(login).catch(() => undefined);
+    if (!fresh) return cached?.value;
+    this.visibleActivity.delete(key);
+    this.visibleActivity.set(key, { value: fresh, fetchedAt: this.now() });
+    if (this.visibleActivity.size > 200) this.visibleActivity.delete(this.visibleActivity.keys().next().value!);
+    return fresh;
+  }
+
+  /** Authored and reviewed PR searches in parallel, each paginated sequentially (at most 3 pages). Throws if a first page fails. */
   private async fetchVisibleActivity(login: string): Promise<GhProfile['visibleActivity']> {
     const today = new Date(this.now());
     const q = visibleActivitySearchVars(login, today);
@@ -762,22 +785,34 @@ export class PrPanelService {
     return buildVisibleActivity([...authored.pages, ...reviewed.pages], authored.truncated || reviewed.truncated, today);
   }
 
+  /** One page; throws on a gh failure or an answer without `data.search`. */
+  private async searchPage(query: string, q: string, login: string, withLogin: boolean, after: string | undefined, timeoutMs: number): Promise<ActivityPage> {
+    const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `q=${q}`];
+    if (withLogin) args.push('-f', `login=${login}`);
+    if (after) args.push('-f', `after=${after}`);
+    const res = await this.runProbe(this.ghBin, args, timeoutMs, this.repoPath);
+    if (!res.ok) throw ghFailure(res.stderr, res.stdout);
+    const page = mapActivityPage(JSON.parse(res.stdout) as unknown, login);
+    if (!page) throw new HubError(msg('pr.badProfileResponse', { login }));
+    return page;
+  }
+
+  /**
+   * Up to 3 pages. A failing first page throws; a failing later page (12 s timeout) keeps what was read and marks the
+   * result truncated, as does a page that says there is more but gives no cursor.
+   */
   private async searchPages(query: string, q: string, login: string, withLogin: boolean): Promise<{ pages: ActivityPage[]; truncated: boolean }> {
-    const pages: ActivityPage[] = [];
-    let after: string | undefined;
-    for (let i = 0; i < VISIBLE_ACTIVITY_MAX_PAGES; i++) {
-      const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `q=${q}`];
-      if (withLogin) args.push('-f', `login=${login}`);
-      if (after) args.push('-f', `after=${after}`);
-      const res = await this.runProbe(this.ghBin, args, PROFILE_TIMEOUT_MS, this.repoPath);
-      if (!res.ok) throw ghFailure(res.stderr, res.stdout);
-      const page = mapActivityPage(JSON.parse(res.stdout) as unknown, login);
-      if (!page) throw new HubError(msg('pr.badProfileResponse', { login }));
-      pages.push(page);
-      if (!page.hasNextPage || !page.endCursor) return { pages, truncated: false };
-      after = page.endCursor;
+    const pages = [await this.searchPage(query, q, login, withLogin, undefined, PROFILE_TIMEOUT_MS)];
+    for (let i = 1; ; i++) {
+      const last = pages[pages.length - 1]!;
+      if (!last.hasNextPage) return { pages, truncated: false };
+      if (!last.endCursor || i >= VISIBLE_ACTIVITY_MAX_PAGES) return { pages, truncated: true };
+      try {
+        pages.push(await this.searchPage(query, q, login, withLogin, last.endCursor, VISIBLE_ACTIVITY_PAGE_TIMEOUT_MS));
+      } catch {
+        return { pages, truncated: true };
+      }
     }
-    return { pages, truncated: true };
   }
 
   async viewerLogin(): Promise<string | undefined> {
