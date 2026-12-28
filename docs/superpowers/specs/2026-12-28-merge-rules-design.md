@@ -40,3 +40,10 @@ Las de la fase 23 (CSS, JS de arranque, i18n, ZodError 0, selectores estables, s
 
 ## 6. Tests
 Tabla completa de `mergeReadiness`; core `pr.ready` (con y sin undo) y `pr.updateBranch` (con y sin rebase) con gh falso, número inválido rechazado; render de etiqueta y botones por estado; Merge desactivado en borrador/behind/blocked; mensajes de Lumi.
+
+## 7. Notas de implementación
+- Los conflictos tienen prioridad sobre BEHIND y BLOCKED; un `mergeStateStatus` DRAFT cuenta como borrador aunque `isDraft` sea falso.
+- Etiquetas en español con «fusionar», igual que el botón.
+- El core vuelve a pedir el detalle del PR vigilado hasta 3 veces cada 3 s mientras el estado es UNKNOWN (GitHub lo calcula en diferido).
+- Tras «Marcar como listo» o «Actualizar rama» el botón queda ocupado hasta que el PR cambia, la acción falla o pasan 10 s.
+- El globo de Lumi «¿lo actualizo?» no lleva botón propio: abre el PR, donde está «Actualizar rama».

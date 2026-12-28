@@ -145,6 +145,12 @@ The same index gives agents a building's **key files** when they start a task, p
 - **Your own profile next to the PRs title**: photo, name and your contributions in the last year.
 - Everything goes through your own `gh`; profiles are cached (1 h, repo activity 10 min) and only GitHub's avatar host is allowed in the app's security policy.
 
+### Merge state follows the repository's rules
+
+- **The merge label and the Merge button obey GitHub's branch protection** (`mergeStateStatus`): "Ready to merge" only when GitHub would allow it; otherwise "Behind {base}", "Blocked: approval required", "Blocked: required checks missing", "Draft", "Conflicts with base", "Non-required checks failing" or "Checking…". Merge is disabled when GitHub would refuse, and its tooltip says why.
+- **Mark ready, update branch, back to draft**: a header button marks a draft as ready (`gh pr ready`) or brings a behind branch up to date (`gh pr update-branch`, optionally by rebase); "Back to draft" lives in the Review menu. Each one asks for a confirmation click and never runs automatically.
+- **Lumi follows the same rules**: she says a PR is behind or blocked, suggests marking a green draft as ready, and only calls a PR ready when GitHub does.
+
 ### Quotas and usage
 
 Percentage used in each window, when it resets and whether you will make it at the current pace; a weekly report with what it would have cost through the API, first-attempt success and waste; and a quality and cost comparison by model and role. The **menu bar** icon shows your quotas without opening the window.
@@ -333,7 +339,7 @@ Internet connections: the one-time download of the embeddings model (Hugging Fac
 
 ## Status
 
-Phases 0 through 23 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, the brand knot with a theme that reaches everything, Lumi aware with an optional auto mode, and GitHub profiles on PRs and CI.
+Phases 0 through 24 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, the brand knot with a theme that reaches everything, Lumi aware with an optional auto mode, GitHub profiles on PRs and CI, and a merge state that follows the repository's rules.
 
 The full list, with what was verified in each phase, is in **[docs/STATUS.md](docs/STATUS.md)**.
 
