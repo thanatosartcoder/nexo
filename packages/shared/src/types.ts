@@ -266,6 +266,34 @@ export interface WorkflowStepView {
 
 export type WorkflowStatus = 'running' | 'paused' | 'waiting_approval' | 'done' | 'failed' | 'cancelled';
 
+export interface CheckpointFile {
+  path: string;
+  status: FileDiff['status'];
+  additions: number;
+  deletions: number;
+}
+
+/** The card shown when a supervised flow stops after a step (Fase 26). */
+export interface CheckpointView {
+  /** 0-based index of the step that just finished. */
+  step: number;
+  /** English step label (agentStepLabel). */
+  label: string;
+  /** Role id when the step has no name, for UI translation. */
+  role?: Role;
+  /** Model of the step's last run. */
+  model?: ModelRef;
+  tokens: number;
+  tests?: { ok: boolean; durationMs: number };
+  /** undefined = no snapshot / git failed. */
+  files?: CheckpointFile[];
+  /** Total changed files (`files` is capped at 50). */
+  filesTotal?: number;
+  handoff?: { done: string[]; pending: string[]; risks?: string };
+  next?: { step: number; label: string; role?: Role; model?: ModelRef; instructions?: string; editable: boolean };
+  at: string;
+}
+
 export interface WorkflowView {
   slug: string;
   name: string;
@@ -283,6 +311,8 @@ export interface WorkflowView {
   /** Coded note (Fase 18): the desktop renders it with describeMsg; absent on rows written before it. */
   noteMsg?: Msg;
   startedAt?: string;
+  supervised?: boolean;
+  checkpoint?: CheckpointView;
 }
 
 /** One flow validation issue (same shape as @hub/workflows FlowIssue): `msg` lets the UI translate it. */
@@ -339,6 +369,8 @@ export interface TaskDiff {
   /** Files with merge conflicts when a merge attempt clashed (Fase 7.4). */
   conflicts?: string[];
   files: FileDiff[];
+  /** Set when the diff is scoped to one supervised-flow step (Fase 26). */
+  scope?: { kind: 'step'; step: number; label: string; workflowRunId: string };
 }
 
 export type RankId = 'aldea' | 'pueblo' | 'ciudad' | 'metropolis';

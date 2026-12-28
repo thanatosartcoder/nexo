@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { HubError, msg, type FileDiff, type Msg, type TaskDiff } from '@hub/shared';
@@ -176,23 +177,7 @@ export async function resolveStartRef(repo: string, baseBranch?: string): Promis
   throw new HubError(msg('git.baseBranchMissing', { branch: clean }));
 }
 
-/** Working tree of the task (committed or not, new files included) against where it branched off. */
-export async function taskDiff(repo: string, taskId: string, baseCommit?: string, baseBranch?: string): Promise<TaskDiff> {
-  const path = taskWorktreePath(repo, taskId);
-  if (!existsSync(path)) return { taskId, available: false, ...diffReason(msg('diff.noWorktree')), files: [] };
-  const branch = `hub/${taskId}`;
-  const targetRef = baseBranch ? await resolveStartRef(repo, baseBranch) : await currentBranch(repo);
-  if (!targetRef) return { taskId, available: false, ...diffReason(msg('diff.detachedHead')), files: [] };
-  const target = stripRemotePrefix(targetRef);
-  // Arena contenders compare against where they started, not against the user's branch.
-  const base = baseCommit ?? (await git(repo, ['merge-base', targetRef, branch])).trim();
-  // Intent-to-add makes new files show up in the diff without staging their content.
-  await git(path, ['add', '--all', '--intent-to-add']);
-  const [names, nums, patch] = await Promise.all([
-    git(path, ['diff', '-M', '--name-status', base]),
-    git(path, ['diff', '-M', '--numstat', base]),
-    git(path, ['diff', '-M', base]),
-  ]);
+function parseDiffOutput(names: string, nums: string, patch: string): FileDiff[] {
   const stats = new Map<string, { a: number; d: number; binary: boolean }>();
   for (const line of nums.split('\n').filter(Boolean)) {
     const [a, d, ...rest] = line.split('\t');
@@ -204,7 +189,7 @@ export async function taskDiff(repo: string, taskId: string, baseCommit?: string
     const m = /^diff --git a\/(.+?) b\/(.+)$/m.exec(chunk);
     if (m) patches.set(m[2]!, chunk);
   }
-  const files: FileDiff[] = names
+  return names
     .split('\n')
     .filter(Boolean)
     .map((line) => {
@@ -222,6 +207,26 @@ export async function taskDiff(repo: string, taskId: string, baseCommit?: string
         ...(p.length > PATCH_LIMIT ? { truncated: true } : {}),
       };
     });
+}
+
+/** Working tree of the task (committed or not, new files included) against where it branched off. */
+export async function taskDiff(repo: string, taskId: string, baseCommit?: string, baseBranch?: string): Promise<TaskDiff> {
+  const path = taskWorktreePath(repo, taskId);
+  if (!existsSync(path)) return { taskId, available: false, ...diffReason(msg('diff.noWorktree')), files: [] };
+  const branch = `hub/${taskId}`;
+  const targetRef = baseBranch ? await resolveStartRef(repo, baseBranch) : await currentBranch(repo);
+  if (!targetRef) return { taskId, available: false, ...diffReason(msg('diff.detachedHead')), files: [] };
+  const target = stripRemotePrefix(targetRef);
+  // Arena contenders compare against where they started, not against the user's branch.
+  const base = baseCommit ?? (await git(repo, ['merge-base', targetRef, branch])).trim();
+  // Intent-to-add makes new files show up in the diff without staging their content.
+  await git(path, ['add', '--all', '--intent-to-add']);
+  const [names, nums, patch] = await Promise.all([
+    git(path, ['diff', '-M', '--name-status', base]),
+    git(path, ['diff', '-M', '--numstat', base]),
+    git(path, ['diff', '-M', base]),
+  ]);
+  const files = parseDiffOutput(names, nums, patch);
   return { taskId, available: true, branch, target, files };
 }
 
@@ -674,4 +679,32 @@ async function mainHead(repo: string): Promise<string> {
 /** A diff that is not available: English `reason` plus its code for the UI (Fase 18). */
 export function diffReason(m: Msg): { reason: string; reasonMsg: Msg } {
   return { reason: m.message, reasonMsg: m };
+}
+
+async function gitEnv(cwd: string, args: string[], env: Record<string, string>): Promise<string> {
+  const { stdout } = await exec('git', args, { cwd, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, ...env } });
+  return stdout;
+}
+
+/** Tree id of the worktree as it is now (tracked + untracked, respecting .gitignore), via a throwaway index. */
+export async function snapshotTree(path: string): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'nexo-snap-'));
+  const env = { GIT_INDEX_FILE: join(dir, 'index') };
+  try {
+    await gitEnv(path, ['read-tree', 'HEAD'], env);
+    await gitEnv(path, ['add', '-A'], env);
+    return (await gitEnv(path, ['write-tree'], env)).trim();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Files changed between two tree ids, parsed like taskDiff. */
+export async function treeDiff(path: string, from: string, to: string): Promise<FileDiff[]> {
+  const [names, nums, patch] = await Promise.all([
+    git(path, ['diff', '-M', '--name-status', from, to]),
+    git(path, ['diff', '-M', '--numstat', from, to]),
+    git(path, ['diff', '-M', from, to]),
+  ]);
+  return parseDiffOutput(names, nums, patch);
 }

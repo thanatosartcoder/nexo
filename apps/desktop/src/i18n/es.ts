@@ -2099,6 +2099,10 @@ export const es = {
       resumeFailed: 'No se pudo reanudar «{flow}»: {detail}',
       approvalPending: 'Flujo «{flow}» espera tu aprobación.',
       approvalPendingMessage: 'Flujo «{flow}» espera tu aprobación: {message}',
+      checkpointPending: 'Flujo «{flow}» espera tu revisión tras {step}.',
+      checkpointWaiting: 'Revisa lo que hizo {step} y aprueba, repítelo o cambia el siguiente paso.',
+      stepSkipped: 'Flujo «{flow}»: se omitió {step}.',
+      checkpointGone: 'La instantánea de este paso ya no está disponible.',
       approvalWaiting: 'Espera tu aprobación.',
       noModelQuota: '{step}: ni {model} ni su respaldo tienen cuota ahora.',
       usingFallback: '{step} usa su respaldo {fallback}: {model} no tiene cuota.',
@@ -2170,6 +2174,7 @@ export const es = {
       issue: {
         tokensNumber: 'debe ser un número de tokens',
         integer: 'debe ser un número entero',
+        pauseBoolean: 'pause debe ser verdadero o falso.',
         positive: 'debe ser mayor que 0',
         slug: 'usa minúsculas, números y guiones (ej. estilo-php)',
         stepNumber: 'debe ser un número de paso',

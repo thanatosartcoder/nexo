@@ -27,6 +27,10 @@ export const MSG_EN = {
   'flow.waitingQuota': 'Waiting for quota: {model} {reason}; resumes on its own {days, plural, =0 {at {time}} =1 {tomorrow at {time}} other {in # days at {time}}}.',
   'flow.resumeFailed': 'Could not resume “{flow}”: {detail}',
   'flow.approvalPending': 'Flow “{flow}” is waiting for your approval.',
+  'flow.checkpointPending': 'Flow “{flow}” is waiting for your review after {step}.',
+  'flow.checkpointWaiting': 'Review what {step} did and approve, redo it or change the next step.',
+  'flow.stepSkipped': 'Flow “{flow}”: skipped {step}.',
+  'flow.checkpointGone': 'This step’s snapshot is no longer available.',
   'flow.approvalPendingMessage': 'Flow “{flow}” is waiting for your approval: {message}',
   'flow.approvalWaiting': 'Waiting for your approval.',
   'flow.noModelQuota': '{step}: neither {model} nor its fallback has quota right now.',
@@ -98,6 +102,7 @@ export const MSG_EN = {
   // Flow validation (schema.ts / parse.ts): `min`/`max` come from the zod issue when it has them.
   'flow.issue.tokensNumber': 'must be a number of tokens',
   'flow.issue.integer': 'must be a whole number',
+  'flow.issue.pauseBoolean': 'pause must be true or false.',
   'flow.issue.positive': 'must be greater than 0',
   'flow.issue.slug': 'use lowercase letters, numbers and hyphens (e.g. php-style)',
   'flow.issue.stepNumber': 'must be a step number',
