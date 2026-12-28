@@ -1,4 +1,7 @@
 export * from './orchestrator';
+export { errorKey, type FixKeyContext } from './fix-key';
+export type { AutomationJob } from './repo';
+export { DEFAULT_AUTOMATION, mergeAutomation } from './routing';
 export * from './workspace';
 export * from './city';
 export * from './game';

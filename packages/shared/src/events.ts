@@ -24,6 +24,9 @@ import type {
   FlowEntry,
   TaskDiff,
   AssignmentTable,
+  AutomationPatch,
+  FixFailReason,
+  FixRef,
   HubSettings,
   RouteStep,
   ImportedTicket,
@@ -60,7 +63,7 @@ export interface RoutePreview {
 }
 
 /** `table: null` asks the core to restore the built-in table (the desktop does not import the router). */
-export type SettingsPatch = Omit<Partial<HubSettings>, 'table'> & { table?: AssignmentTable | null };
+export type SettingsPatch = Omit<Partial<HubSettings>, 'table' | 'automation'> & { table?: AssignmentTable | null; automation?: AutomationPatch };
 
 export type HubEvent =
   | { t: 'snapshot'; snapshot: Snapshot }
@@ -190,7 +193,12 @@ export type HubEvent =
       msg: Msg;
       /** Source repo name for notices forwarded from an inactive repo. */
       repo?: string;
+      /** Task and run the notice is about (`tests.failed`, Fase 22), so the desktop can offer a fix. */
+      taskId?: string;
+      runId?: string;
     }
+  /** Answer to `automation.fix`: an agent is on its way (`ok`), or why not. `message` says what happened. */
+  | { t: 'automation.result'; fix: FixRef; ok: boolean; taskId?: string; reason?: FixFailReason; message?: Msg; auto?: boolean }
   | { t: 'error'; msg: Msg };
 
 /** Commands from UI to core. */
@@ -273,7 +281,7 @@ export type HubCommand =
   | { c: 'arena.diff'; arenaId: string; runId: string }
   | { c: 'task.merge'; taskId: string }
   /** Reverse-merges target into the worktree and launches an implementer agent to resolve conflicts (Fase 7.4). */
-  | { c: 'task.resolveConflicts'; taskId: string; model?: string }
+  | { c: 'task.resolveConflicts'; taskId: string; model?: string; /** false = stop in review instead of merging when done (default true). */ autoMerge?: boolean }
   | { c: 'task.discard'; taskId: string }
   /** Multi-repo workspace commands (Plan 2, Fase 9.4, ADR-0022). */
   | { c: 'workspace.addRepo'; path: string }
@@ -306,6 +314,8 @@ export type HubCommand =
   | { c: 'pr.checkoutTask'; number: number }
   | { c: 'pr.fixCi'; number: number; runId?: string; checkName?: string; logExcerpt?: string }
   | { c: 'pr.addressReview'; number: number; commentIds?: number[] }
+  /** Send an error to an agent (Fase 22). It always stops in review: never push, merge or comment on GitHub. */
+  | { c: 'automation.fix'; fix: FixRef; auto?: boolean }
   /** Reusable prompts & rules library (Plan 5, Fase 16). */
   | { c: 'library.list' }
   | { c: 'library.seedDefaults' }

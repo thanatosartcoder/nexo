@@ -407,10 +407,16 @@ export async function mergeTask(repo: string, taskId: string, title: string, bas
  * Reverse-merges the target branch into the task's worktree leaving conflict markers
  * in place for an agent to resolve (Fase 7.4).
  */
-export async function prepareConflictWorktree(repo: string, taskId: string, baseBranch?: string): Promise<{ target: string; conflicts: string[]; path: string }> {
+export async function prepareConflictWorktree(
+  repo: string,
+  taskId: string,
+  baseBranch?: string,
+  /** `ref`: exact ref to merge (wins over baseBranch). `undoClean`: a clean merge is undone instead of committed (Fase 22, PR conflicts). */
+  opts: { ref?: string; undoClean?: boolean } = {},
+): Promise<{ target: string; conflicts: string[]; path: string }> {
   const path = taskWorktreePath(repo, taskId);
   if (!existsSync(path)) throw new HubError(msg('git.noWorktree'));
-  const targetRef = baseBranch ? await resolveStartRef(repo, baseBranch) : await currentBranch(repo);
+  const targetRef = opts.ref ?? (baseBranch ? await resolveStartRef(repo, baseBranch) : await currentBranch(repo));
   if (!targetRef) throw new HubError(msg('git.detachedMerge'));
   const target = stripRemotePrefix(targetRef);
   const id = await identityArgs(repo);
@@ -423,12 +429,29 @@ export async function prepareConflictWorktree(repo: string, taskId: string, base
     await git(path, [...id, 'commit', '-q', '-m', COMMIT.beforeConflicts(taskId)]);
   }
   try {
+    if (opts.undoClean) {
+      await git(path, [...id, 'merge', '--no-ff', '--no-commit', '-q', targetRef]);
+      // Nothing conflicts: leave the worktree as it was ("Already up to date" leaves no merge to abort).
+      await git(path, ['merge', '--abort']).catch(() => undefined);
+      return { target, conflicts: [], path };
+    }
     await git(path, [...id, 'merge', '--no-ff', '-q', '-m', COMMIT.bringTarget(target), targetRef]);
     return { target, conflicts: [], path };
-  } catch {
+  } catch (err) {
     const conflicts = (await git(path, ['diff', '--name-only', '--diff-filter=U']).catch(() => '')).split('\n').filter(Boolean);
+    // A failure that left no conflicts is not "clean" when the caller undoes clean merges.
+    if (!conflicts.length && opts.undoClean) throw err;
     return { target, conflicts, path };
   }
+}
+
+/** The ref a PR's base is compared against: `origin/<base>` when the remote branch is known, else the base as given. */
+export async function prBaseRef(repo: string, base: string): Promise<string> {
+  const short = stripRemotePrefix(base);
+  // Best effort: compare with the base GitHub sees (fetching never pushes anything).
+  await git(repo, ['fetch', '--quiet', 'origin', short]).catch(() => undefined);
+  if (await refExists(repo, `refs/remotes/origin/${short}`)) return `origin/${short}`;
+  return (await resolveStartRef(repo, short)) ?? short;
 }
 
 /** Lists files that still have conflict markers or unmerged markers in the worktree. */

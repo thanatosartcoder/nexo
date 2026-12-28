@@ -10,6 +10,8 @@ import type {
   CliToolStatus,
   CommandApprovalDecision,
   CommandApprovalRequest,
+  FixFailReason,
+  FixRef,
   HubCommand,
   HubEvent,
   LocalSettings,
@@ -51,7 +53,8 @@ import { FlowLibrary } from './flow-library';
 import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type LibraryCommand } from './prompt-library';
 import { Arenas } from './arena';
 import { PullRequestWatcher, prTaskDescription } from './pull-requests';
-import { PrPanelService, hasRunningChecks, type GhProbe } from './pr-panel';
+import { PrPanelService, hasRunningChecks, stripAnsi, type GhProbe } from './pr-panel';
+import { errorKey } from './fix-key';
 import { TriggerWatcher } from './triggers';
 import { detectTestCommand, runProjectTests } from './tests-runner';
 import { CityService } from './city';
@@ -83,6 +86,7 @@ import {
   isGitRepo,
   mergeParallelWorktrees,
   mergeTask,
+  prBaseRef,
   prepareConflictWorktree,
   remainingConflicts,
   removeTaskWorktree,
@@ -163,6 +167,19 @@ interface ActiveRun {
   finished: Promise<void>;
 }
 
+
+/** What `runFix` did (Fase 22): `runId` is set when an agent started; `ok` without it means nothing needed fixing. */
+export interface RunFixResult {
+  ok: boolean;
+  taskId?: string;
+  runId?: string;
+  reason?: FixFailReason;
+  message?: Msg;
+}
+
+/** Characters of previous output given to a fix agent. */
+const FIX_OUTPUT_TAIL = 8000;
+
 /**
  * Real orchestrator (Fase 1): tasks, runs through the official CLIs, usage and
  * quota tracking, the Context Hub and "Pasar la posta". Speaks the same HubEvent
@@ -218,7 +235,9 @@ export class Orchestrator {
   /** Run-budget alerts already shown. */
   private readonly runAlerts = new Set<string>();
   /** Active conflict-resolution agent runs (Fase 7.4), keyed by runId. */
-  private readonly conflictRuns = new Map<string, { taskId: string; target: string; files: string[] }>();
+  private readonly conflictRuns = new Map<string, { taskId: string; target: string; files: string[]; /** false = stop in review instead of merging (Fase 22). */ autoMerge: boolean }>();
+  /** Error keys whose fix is being launched right now, so two clicks never launch two agents (Fase 22). */
+  private readonly fixPending = new Set<string>();
   /** Pending live command permission approvals (Plan 4, Fase 11.1), keyed by requestId. */
   private readonly pendingPermissions = new Map<
     string,
@@ -752,7 +771,7 @@ export class Orchestrator {
           await this.merge(cmd.taskId);
           break;
         case 'task.resolveConflicts':
-          await this.resolveConflicts(cmd.taskId, cmd.model);
+          await this.resolveConflicts(cmd.taskId, cmd.model, { autoMerge: cmd.autoMerge });
           break;
         case 'task.discard':
           await this.discard(cmd.taskId);
@@ -927,6 +946,9 @@ export class Orchestrator {
           break;
         case 'pr.fixCi':
           await this.handlePrFixCi(cmd);
+          break;
+        case 'automation.fix':
+          await this.runFix(cmd.fix, { auto: !!cmd.auto });
           break;
         case 'pr.addressReview':
           await this.handlePrAddressReview(cmd);
@@ -1512,7 +1534,7 @@ export class Orchestrator {
           reportedFailure = true;
           error = AGENT.projectTestsFailed;
           out(`\n\x1b[31m${RUN_LINES.testsFailed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n${tr.tail ? `${tr.tail}\n` : ''}`);
-          this.emit(noticeEvent('warn', msg('tests.failed', { seconds: Math.round(tr.durationMs / 100) / 10 })));
+          this.emit({ ...noticeEvent('warn', msg('tests.failed', { seconds: Math.round(tr.durationMs / 100) / 10 })), taskId: run.taskId, runId: run.id });
         } else {
           out(`\n\x1b[32m${RUN_LINES.testsPassed((tr.durationMs / 1000).toFixed(1))}\x1b[0m\n`);
         }
@@ -1534,7 +1556,12 @@ export class Orchestrator {
       this.conflictRuns.delete(run.id);
       if (ok && !cancelled) {
         const leftover = await remainingConflicts(this.cfg.repoPath, conflict.taskId, conflict.files);
-        if (leftover.length === 0) {
+        if (leftover.length === 0 && !conflict.autoMerge) {
+          // Fase 22: the approval stop is review; only the person merges.
+          await finalizeConflictWorktree(this.cfg.repoPath, conflict.taskId, conflict.target);
+          this.repo.updateTask(conflict.taskId, { status: 'review' });
+          this.emit(noticeEvent('info', msg('merge.resolvedReview', { title: this.repo.taskRow(conflict.taskId)?.title ?? conflict.taskId })));
+        } else if (leftover.length === 0) {
           await finalizeConflictWorktree(this.cfg.repoPath, conflict.taskId, conflict.target);
           await this.merge(conflict.taskId).catch((err: unknown) => {
             this.repo.updateTask(conflict.taskId, { status: 'review' });
@@ -1802,8 +1829,16 @@ export class Orchestrator {
     this.emitCity();
   }
 
-  /** Reverse-merges target into the task worktree and launches an implementer agent to resolve conflicts (Fase 7.4). */
-  private async resolveConflicts(taskId: string, modelId?: string): Promise<void> {
+  /**
+   * Reverse-merges target into the task worktree and launches an implementer agent to resolve conflicts (Fase 7.4).
+   * `autoMerge: false` (Fase 22) stops in review instead of merging, also when nothing conflicts.
+   */
+  private async resolveConflicts(
+    taskId: string,
+    modelId?: string,
+    opts: { autoMerge?: boolean } = {},
+  ): Promise<{ target: string; conflicts: string[]; runId?: string }> {
+    const autoMerge = opts.autoMerge !== false;
     if (!this.useWorktrees) throw new HubError(msg('task.noWorktrees'));
     const row = this.repo.taskRow(taskId);
     if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
@@ -1812,8 +1847,13 @@ export class Orchestrator {
 
     const { target, conflicts } = await prepareConflictWorktree(this.cfg.repoPath, taskId, row.base_branch ?? undefined);
     if (conflicts.length === 0) {
-      await this.merge(taskId);
-      return;
+      if (autoMerge) {
+        await this.merge(taskId);
+      } else {
+        this.repo.updateTask(taskId, { status: 'review' });
+        this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+      }
+      return { target, conflicts };
     }
     const handoff = await this.handoffFor(taskId).catch(() => undefined);
     const intro = AGENT.mergeConflictTask({ target, title: row.title, files: conflicts });
@@ -1822,8 +1862,9 @@ export class Orchestrator {
       : intro;
     const chosenModel = modelId || row.assigned_model || this.defaultModel().model;
     const run = await this.startRun(taskId, { model: chosenModel, prompt, handoff, role: 'implementer' });
-    this.conflictRuns.set(run.id, { taskId, target, files: conflicts });
+    this.conflictRuns.set(run.id, { taskId, target, files: conflicts, autoMerge });
     this.emit(noticeEvent('info', msg('merge.resolving', { files: conflicts.join(', '), model: run.model.label })));
+    return { target, conflicts, runId: run.id };
   }
 
   private async discard(taskId: string): Promise<void> {
@@ -2705,34 +2746,7 @@ export class Orchestrator {
 
   private async handlePrFixCi(cmd: { number: number; runId?: string; checkName?: string; logExcerpt?: string }): Promise<void> {
     try {
-      const { taskId, detail } = await this.ensurePrTask(cmd.number);
-      const failingChecks = detail.checks.filter(
-        (c) => c.conclusion === 'failure' || c.conclusion === 'timed_out' || c.conclusion === 'action_required',
-      );
-      let logExcerpt = cmd.logExcerpt?.trim() ?? '';
-      const targetRunId = cmd.runId ?? failingChecks.find((c) => c.runId)?.runId;
-      if (!logExcerpt && targetRunId) {
-        const fetchedLog = await this.prPanel.checkLog(targetRunId).catch(() => undefined);
-        if (fetchedLog?.log) logExcerpt = fetchedLog.log.trim();
-      }
-
-      const checkNames = [
-        ...(cmd.checkName ? [cmd.checkName] : []),
-        ...failingChecks.map((c) => c.name),
-      ].filter((name, idx, arr) => Boolean(name) && arr.indexOf(name) === idx);
-
-      const snippet = logExcerpt && logExcerpt.length > 12_000 ? logExcerpt.slice(-12_000) : logExcerpt;
-      const fixPrompt = AGENT.fixCiTask({
-        number: detail.number,
-        title: detail.title,
-        head: detail.headRefName,
-        base: detail.baseRefName,
-        url: detail.url,
-        checkNames,
-        logExcerpt: snippet || undefined,
-      });
-
-      await this.startRun(taskId, { prompt: fixPrompt });
+      const { taskId } = await this.fixPrCi(cmd);
       const m = msg('pr.fixCiStarted', { number: cmd.number, taskId });
       this.emit({ t: 'pr.actionResult', action: 'fixCi', number: cmd.number, ok: true, msg: m });
       this.emitCachedPrLinkUpdate(cmd.number);
@@ -2746,6 +2760,218 @@ export class Orchestrator {
         msg: m,
       });
     }
+  }
+
+  /** Starts an agent in the PR's task worktree with the failing CI log (shared by `pr.fixCi` and `automation.fix`). Throws on failure. */
+  private async fixPrCi(cmd: { number: number; runId?: string; checkName?: string; logExcerpt?: string }): Promise<{ taskId: string; runId: string }> {
+    const { taskId, detail } = await this.ensurePrTask(cmd.number);
+    const failingChecks = detail.checks.filter(
+      (c) => c.conclusion === 'failure' || c.conclusion === 'timed_out' || c.conclusion === 'action_required',
+    );
+    let logExcerpt = cmd.logExcerpt?.trim() ?? '';
+    const targetRunId = cmd.runId ?? failingChecks.find((c) => c.runId)?.runId;
+    if (!logExcerpt && targetRunId) {
+      const fetchedLog = await this.prPanel.checkLog(targetRunId).catch(() => undefined);
+      if (fetchedLog?.log) logExcerpt = fetchedLog.log.trim();
+    }
+
+    const checkNames = [
+      ...(cmd.checkName ? [cmd.checkName] : []),
+      ...failingChecks.map((c) => c.name),
+    ].filter((name, idx, arr) => Boolean(name) && arr.indexOf(name) === idx);
+
+    const snippet = logExcerpt && logExcerpt.length > 12_000 ? logExcerpt.slice(-12_000) : logExcerpt;
+    const fixPrompt = AGENT.fixCiTask({
+      number: detail.number,
+      title: detail.title,
+      head: detail.headRefName,
+      base: detail.baseRefName,
+      url: detail.url,
+      checkNames,
+      logExcerpt: snippet || undefined,
+    });
+
+    const run = await this.startRun(taskId, { prompt: fixPrompt });
+    return { taskId, runId: run.id };
+  }
+
+  // ── Errors sent to an agent (Fase 22 §4) ──────────────────────────────────
+
+  /**
+   * Sends an error to an agent. Every kind stops in review: nothing is pushed, merged or commented on GitHub.
+   * Shared by `automation.fix` (manual) and the automatic mode, which both de-duplicate by `errorKey` here.
+   * Always emits `automation.result`.
+   */
+  async runFix(fix: FixRef, opts: { auto: boolean }): Promise<RunFixResult> {
+    let key: string | undefined;
+    let claimed = false;
+    let res: RunFixResult;
+    try {
+      key = await this.fixKey(fix);
+      const job = this.repo.automationJob(key);
+      const jobTask = job ? this.repo.task(job.taskId) : undefined;
+      if (this.fixPending.has(key) || (jobTask && jobTask.status !== 'done')) {
+        const taskId = jobTask?.id;
+        res = { ok: false, reason: 'duplicate', ...(taskId ? { taskId, message: msg('automation.duplicate', { taskId }) } : {}) };
+      } else {
+        this.fixPending.add(key);
+        claimed = true;
+        const launched = await this.launchFix(fix);
+        if (launched.runId) this.repo.insertAutomationJob({ errorKey: key, taskId: launched.taskId, kind: fix.kind, auto: opts.auto });
+        res = {
+          ok: true,
+          taskId: launched.taskId,
+          ...(launched.runId ? { runId: launched.runId } : {}),
+          message: launched.message ?? msg('automation.started', { taskId: launched.taskId }),
+        };
+      }
+    } catch (err) {
+      res = { ok: false, reason: 'error', message: toErrorMsg(err) };
+    } finally {
+      if (claimed && key) this.fixPending.delete(key);
+    }
+    this.emit({
+      t: 'automation.result',
+      fix,
+      ok: res.ok,
+      ...(res.taskId ? { taskId: res.taskId } : {}),
+      ...(res.reason ? { reason: res.reason } : {}),
+      ...(res.message ? { message: res.message } : {}),
+      ...(opts.auto ? { auto: true } : {}),
+    });
+    return res;
+  }
+
+  /** The error's key, from what the hub knows; throws when there is nothing to fix. */
+  private async fixKey(fix: FixRef): Promise<string> {
+    switch (fix.kind) {
+      case 'ci':
+        // Always by head commit when it can be read, so a click with and without runId gives the same key.
+        return errorKey(fix, { headSha: await this.prHead(fix.pr, !!fix.runId) });
+      case 'taskFailed':
+        return this.taskFixKey(fix, () => errorKey(fix, { runId: this.failedRunOf(fix.taskId).id }));
+      case 'testsFailed':
+        return this.taskFixKey(fix, () => errorKey(fix, { runId: this.failedTestRunOf(fix.taskId).runId }));
+      case 'conflict':
+        if ('pr' in fix) {
+          return errorKey(fix, { headSha: await this.prHead(fix.pr, false) });
+        }
+        if (!this.repo.taskRow(fix.taskId)) throw new HubError(msg('flow.taskNotFound', { taskId: fix.taskId }));
+        return errorKey(fix);
+    }
+  }
+
+  /**
+   * Key of a task failure. Once its fix has started, the task's last run is the fix's, not the failure: when the last
+   * run is no failure, the key of the task's latest job of this kind is reused, so de-duplication answers `duplicate`.
+   */
+  private taskFixKey(fix: Extract<FixRef, { taskId: string }>, fromLastRun: () => string): string {
+    try {
+      return fromLastRun();
+    } catch (err) {
+      const job = this.repo.automationJobsForTask(fix.taskId).filter((j) => j.kind === fix.kind).at(-1);
+      if (job) return job.errorKey;
+      throw err;
+    }
+  }
+
+  /**
+   * Head commit of a PR: from the panel caches, else from GitHub (the detail is cached for ensurePrTask).
+   * With `optional`, a failed read gives undefined (the caller has another key part) instead of throwing.
+   */
+  private async prHead(pr: number, optional: boolean): Promise<string | undefined> {
+    const known = this.prDetailCache.get(pr)?.detail.headRefOid || this.prCache.get('open')?.prs.find((p) => p.number === pr)?.headRefOid;
+    if (known) return known;
+    try {
+      const detail = await this.prPanel.detail(pr);
+      if (!this.prDetailCache.has(pr)) this.prDetailCache.set(pr, { detail, updatedAt: now() });
+      return detail.headRefOid || undefined;
+    } catch (err) {
+      if (optional) return undefined;
+      throw err;
+    }
+  }
+
+  /** The task's last run, which must have failed (a cancelled run is the person's choice, not a failure). */
+  private failedRunOf(taskId: string): Run {
+    if (!this.repo.taskRow(taskId)) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    const run = this.repo.lastRun(taskId);
+    if (!run || run.status !== 'failed') throw new HubError(msg('automation.noFailure', { taskId }));
+    return run;
+  }
+
+  /** The failed test run of the task's last run. */
+  private failedTestRunOf(taskId: string): { runId: string; tail?: string } {
+    if (!this.repo.taskRow(taskId)) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    const tr = this.repo.lastFailedTestRun(taskId);
+    if (!tr || this.repo.lastRun(taskId)?.id !== tr.runId) throw new HubError(msg('automation.noFailure', { taskId }));
+    return tr;
+  }
+
+  /** Launches the agent for one kind of error. No run (`runId` absent) means there was nothing to fix. */
+  private async launchFix(fix: FixRef): Promise<{ taskId: string; runId?: string; message?: Msg }> {
+    switch (fix.kind) {
+      case 'ci': {
+        const r = await this.fixPrCi({ number: fix.pr, runId: fix.runId });
+        this.emitCachedPrLinkUpdate(fix.pr);
+        return r;
+      }
+      case 'taskFailed': {
+        const row = this.repo.taskRow(fix.taskId)!;
+        const last = this.failedRunOf(fix.taskId);
+        const output = stripAnsi(this.repo.output(last.id).join('')).trim();
+        const prompt = AGENT.retryFailedTask({
+          title: row.title,
+          error: last.error,
+          outputTail: output ? output.slice(-FIX_OUTPUT_TAIL) : undefined,
+        });
+        const run = await this.startRun(fix.taskId, { prompt });
+        return { taskId: fix.taskId, runId: run.id };
+      }
+      case 'testsFailed': {
+        const row = this.repo.taskRow(fix.taskId)!;
+        const tr = this.failedTestRunOf(fix.taskId);
+        const prompt = AGENT.fixTests({
+          title: row.title,
+          testCommand: this.routing.settings().testCommand?.trim() || undefined,
+          tail: tr.tail ? stripAnsi(tr.tail).trim().slice(-FIX_OUTPUT_TAIL) : undefined,
+        });
+        const run = await this.startRun(fix.taskId, { prompt });
+        return { taskId: fix.taskId, runId: run.id };
+      }
+      case 'conflict': {
+        if ('pr' in fix) return this.fixPrConflicts(fix.pr);
+        const r = await this.resolveConflicts(fix.taskId, undefined, { autoMerge: false });
+        return r.runId
+          ? { taskId: fix.taskId, runId: r.runId }
+          : { taskId: fix.taskId, message: msg('automation.taskMergesClean', { target: r.target }) };
+      }
+    }
+  }
+
+  /**
+   * Merges the PR's base into its task worktree. Clean: nothing to fix, the worktree is left as it was.
+   * Conflicts: the markers stay and an implementer resolves them, then the task waits in review. Never pushes.
+   */
+  private async fixPrConflicts(pr: number): Promise<{ taskId: string; runId?: string; message?: Msg }> {
+    if (!this.useWorktrees) throw new HubError(msg('task.noWorktrees'));
+    const { taskId, detail } = await this.ensurePrTask(pr);
+    if (this.runningFor(taskId)) throw new HubError(msg('flow.taskBusy'));
+    const ref = await prBaseRef(this.cfg.repoPath, detail.baseRefName);
+    const { target, conflicts } = await prepareConflictWorktree(this.cfg.repoPath, taskId, undefined, { ref, undoClean: true });
+    if (conflicts.length === 0) return { taskId, message: msg('automation.prMergesClean', { number: pr, base: detail.baseRefName }) };
+    const prompt = AGENT.resolvePrConflicts({
+      number: detail.number,
+      title: detail.title,
+      head: detail.headRefName,
+      base: detail.baseRefName,
+      url: detail.url,
+      files: conflicts,
+    });
+    const run = await this.startRun(taskId, { prompt, role: 'implementer' });
+    this.conflictRuns.set(run.id, { taskId, target, files: conflicts, autoMerge: false });
+    this.emitCachedPrLinkUpdate(pr);
+    return { taskId, runId: run.id };
   }
 
   private async handlePrAddressReview(cmd: { number: number; commentIds?: number[] }): Promise<void> {

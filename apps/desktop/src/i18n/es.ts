@@ -2104,12 +2104,20 @@ export const es = {
       truncated: 'Las reglas activas superan {max} caracteres: se aplicaron solo las {count} primeras.',
     },
     tests: { failed: 'Tests del proyecto en rojo ({seconds} s).' },
+    automation: {
+      started: 'Agente iniciado en la tarea {taskId}. Se para en revisión: no sube ni mergea nada.',
+      duplicate: 'Ya hay un agente con este error (tarea {taskId}).',
+      noFailure: 'La tarea {taskId} no tiene ningún fallo que arreglar.',
+      prMergesClean: 'El PR #{number} se fusiona limpio con {base}: no hay nada que arreglar.',
+      taskMergesClean: 'La tarea se fusiona limpio con {target}: no hay nada que arreglar. Queda en revisión.',
+    },
     merge: {
       waitRun: 'Espera a que termine la ejecución antes de fusionar.',
       arenaOpen: 'La tarea tiene una Arena abierta: elige una propuesta antes de fusionar.',
       flowRunning: 'El flujo sigue en marcha: espera a que termine.',
       conflictsLeft: 'Aún quedan marcadores de conflicto en {files}. Revisa el diff antes de fusionar.',
       resolving: 'Resolviendo conflictos en {files} con {model}…',
+      resolvedReview: 'Conflictos resueltos en «{title}». Queda en revisión esperando tu aprobación.',
     },
     run: {
       budgetWarning: '{model} va por el {pct} % del presupuesto de la ejecución ({used} de {limit}).',
