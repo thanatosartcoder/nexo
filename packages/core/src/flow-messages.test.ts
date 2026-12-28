@@ -100,7 +100,7 @@ describe('flow engine messages are coded (Fase 18, tanda 4)', () => {
     const { orch, events } = await setup({ claude: fakeAdapter('claude', CLAUDE, HANG) });
     await orch.handle({ c: 'flow.save', yaml: TWO_STEPS.replace('    fallback: claude-sonnet-5-5\n', '') });
     const t = orch.createTask('Exportar reportes a CSV');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar', supervised: false });
     await until(() => wf(orch, t.id)?.step === 1);
     const id = wf(orch, t.id).id!;
     await orch.handle({ c: 'workflow.addStep', workflowRunId: id, step: { role: 'docs', model: 'gemini-4-neon' }, at: 2 });

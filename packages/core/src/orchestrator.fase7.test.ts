@@ -115,7 +115,7 @@ steps:
 `,
     });
     const t = orch.createTask('Verificar semáforo de tests');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'probar-con-semaforo' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'probar-con-semaforo', supervised: false });
     await until(() => orch.snapshot().workflows?.find((w) => w.taskId === t.id)?.status === 'done');
     await orch.idle();
 

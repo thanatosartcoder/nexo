@@ -125,6 +125,26 @@ describe('flowToYaml', () => {
     }
   });
 
+  it('accepts pause on a step and keeps it through YAML', () => {
+    const yaml = `name: Pausa\nversion: 1\ntrigger: { type: manual }\nsteps:\n  - role: planner\n    model: claude-opus-5-5\n    pause: true\n  - role: implementer\n    model: claude-sonnet-5-5\n`;
+    const r = parseFlowYaml(yaml, KNOWN);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect((r.flow.steps[0] as { pause?: boolean }).pause).toBe(true);
+    expect(flowToYaml(r.flow)).toContain('pause: true');
+  });
+
+  it('does not write pause: false', () => {
+    const r = parseFlowYaml(`name: Pausa\nversion: 1\ntrigger: { type: manual }\nsteps:\n  - role: planner\n    model: claude-opus-5-5\n    pause: false\n`, KNOWN);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(flowToYaml(r.flow)).not.toContain('pause');
+  });
+
+  it('rejects a non-boolean pause', () => {
+    const r = parseFlowYaml(`name: Pausa\nversion: 1\ntrigger: { type: manual }\nsteps:\n  - role: planner\n    model: claude-opus-5-5\n    pause: "yes"\n`, KNOWN);
+    expect(r.ok).toBe(false);
+  });
+
   it('keeps non-default options and fallback budgets', () => {
     const yaml = flowToYaml({ ...TEMPLATES['bugfix-rapido']!, budget: { tokens: 1000, onExceed: 'fallback' }, options: { worktree: false } });
     expect(yaml).toMatch(/onExceed: fallback/);

@@ -22,6 +22,7 @@ import { applyTheme, loadSavedTheme } from './theme';
 import { isThemeId } from '@hub/ui';
 import { machineFromEvent } from './machineVisual';
 import { readLumiDock, writeLumiDock, type LumiDock } from '../components/lumi/lumiDock';
+import { drawerAtRight, readDrawerLayout } from './drawerLayout';
 import { readSettingsSection, writeSettingsSection, type SettingsSection } from '../screens/settings/sections';
 import type {
   MachineInfo,
@@ -213,6 +214,10 @@ interface HubState {
   prDetailErrors: Record<number, UiText | undefined>;
   prCheckLogs: Record<string, { log: string; truncated: boolean; loading?: boolean; error?: UiText }>;
   prActionBusy?: string;
+  /** Whether an open task drawer covers the right edge (side panel at its spot); false when full screen, minimized or dragged away. */
+  drawerAtRight: boolean;
+  /** Counts `error` events, so held buttons (useSendHold) can release when a command fails. */
+  errorSeq: number;
   prLastAction?: { seq: number; action: string; number?: number; ok: boolean; message: UiText; url?: string };
   setPrStateFilter: (state: PrStateFilter) => void;
   selectPr: (number?: number) => void;
@@ -480,6 +485,8 @@ export const useHub = create<HubState>((set, get) => ({
   prDiffErrors: {},
   prDetailErrors: {},
   prCheckLogs: {},
+  errorSeq: 0,
+  drawerAtRight: drawerAtRight(readDrawerLayout()),
   setPrStateFilter: (state) => {
     set({ prStateFilter: state, prLoading: true });
     get().send({ c: 'pr.list', state, force: true });
@@ -946,7 +953,7 @@ export const useHub = create<HubState>((set, get) => ({
         pushToast({ kind: 'info', text: { key: 'toasts.handoffReady' } });
         break;
       case 'error':
-        set({ generating: false, organizingCity: false, prLoading: false, prActionBusy: undefined });
+        set({ generating: false, organizingCity: false, prLoading: false, prActionBusy: undefined, errorSeq: get().errorSeq + 1 });
         pushToast({ kind: 'error', text: { msg: e.msg, fallback: e.msg.message } });
         break;
       case 'notice': {

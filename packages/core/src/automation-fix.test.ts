@@ -259,7 +259,7 @@ steps:
 `,
     });
     const t = orch.createTask('Tarea con flujo');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'reintento-corto' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'reintento-corto', supervised: false });
     await until(() => orch.snapshot().workflows?.find((w) => w.taskId === t.id)?.status === 'paused');
     await orch.idle();
     expect(repoOf(orch).lastRun(t.id)!.status).toBe('failed');

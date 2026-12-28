@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Maximize2, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
-import { appendChecklistItem, parseChecklist, toggleChecklistItem, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
+import { appendChecklistItem, parseChecklist, toggleChecklistItem, type HubCommand, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
 import { useHub } from '../state/store';
+import { flowHoldKey, useSendHold } from '../state/sendHold';
+import { DRAWER_MIN_LEFT, clampDrawerX, drawerAtRight, escapeAction, modeOnOpen, readDrawerLayout, writeDrawerLayout, type DrawerLayout } from '../state/drawerLayout';
 import { MarkdownView } from './MarkdownView';
-import { Pill, ProviderBadge, cx } from './primitives';
+import { Pill, ProviderBadge, Toggle, cx } from './primitives';
+import { CheckpointCard } from './CheckpointCard';
 import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptContext } from './PromptPicker';
 import { RuleChipsPicker } from './RuleChipsPicker';
 import { StatusBadge } from './TaskCard';
@@ -78,7 +81,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 /** "Aplicar flujo" (SPEC §9.3), or the progress of the flow the task is in. */
-function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
+export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
   const t = useT();
   const flows = useHub((s) => s.flows);
   const wf = useHub((s) => s.workflows.find((w) => w.taskId === taskId && (w.status === 'running' || w.status === 'paused' || w.status === 'waiting_approval')));
@@ -88,6 +91,12 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
   const usable = flows.filter((f) => !f.error);
   const [slug, setSlug] = useState('');
   const [note, setNote] = useState('');
+  const [supervised, setSupervised] = useState(true);
+  const { held, hold } = useSendHold(flowHoldKey(wf));
+  const act = (cmd: HubCommand) => {
+    hold();
+    send(cmd);
+  };
   useEffect(() => {
     if (!slug && usable[0]) setSlug(usable[0].slug);
   }, [usable.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,7 +135,9 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
           ))}
         </ol>
         {wf.note && <p className="mt-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
-        {wf.status === 'waiting_approval' && wf.id ? (
+        {wf.status === 'waiting_approval' && wf.id && wf.checkpoint ? (
+          <CheckpointCard wf={wf as typeof wf & { checkpoint: NonNullable<typeof wf.checkpoint> }} live={live} />
+        ) : wf.status === 'waiting_approval' && wf.id ? (
           <div className="mt-2.5 flex flex-col gap-2">
             <input
               aria-label={t('common.approvalNoteAria')}
@@ -139,9 +150,9 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
               <Pill
                 variant="cta"
                 className="h-10 flex-1 text-[13px]"
-                disabled={!live}
+                disabled={!live || held}
                 onClick={() => {
-                  send({ c: 'workflow.approve', workflowRunId: wf.id!, ...(note.trim() ? { note: note.trim() } : {}) });
+                  act({ c: 'workflow.approve', workflowRunId: wf.id!, ...(note.trim() ? { note: note.trim() } : {}) });
                   setNote('');
                 }}
               >
@@ -150,15 +161,15 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
               <Pill
                 variant="warning"
                 className="h-10 flex-1 text-[13px]"
-                disabled={!live || !note.trim() || (wf.step ?? 0) === 0}
+                disabled={!live || held || !note.trim() || (wf.step ?? 0) === 0}
                 onClick={() => {
-                  send({ c: 'workflow.reject', workflowRunId: wf.id!, note: note.trim() });
+                  act({ c: 'workflow.reject', workflowRunId: wf.id!, note: note.trim() });
                   setNote('');
                 }}
               >
                 {t('common.requestChanges')}
               </Pill>
-              <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
+              <Pill className="h-10 text-[13px]" disabled={!live || held} onClick={() => act({ c: 'workflow.cancel', taskId })}>
                 {t('common.cancel')}
               </Pill>
             </div>
@@ -166,15 +177,15 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
         ) : (
           <div className="mt-2.5 flex gap-2">
             {wf.status === 'running' ? (
-              <Pill className="h-10 flex-1 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.pause', taskId })}>
+              <Pill className="h-10 flex-1 text-[13px]" disabled={!live || held} onClick={() => act({ c: 'workflow.pause', taskId })}>
                 <Pause size={13} /> {t('tasks.flow.pause')}
               </Pill>
             ) : (
-              <Pill variant="cta" className="h-10 flex-1 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.resume', taskId })}>
+              <Pill variant="cta" className="h-10 flex-1 text-[13px]" disabled={!live || held} onClick={() => act({ c: 'workflow.resume', taskId })}>
                 <Play size={13} /> {t('tasks.flow.resume')}
               </Pill>
             )}
-            <Pill className="h-10 text-[13px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId })}>
+            <Pill className="h-10 text-[13px]" disabled={!live || held} onClick={() => act({ c: 'workflow.cancel', taskId })}>
               {t('common.cancel')}
             </Pill>
           </div>
@@ -184,20 +195,25 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
   }
   if (busy) return null;
   return (
-    <div className="flex items-end gap-2">
-      <label className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="label-mono">{t('tasks.flow.apply')}</span>
-        <select value={slug} onChange={(e) => setSlug(e.target.value)} className="glass h-11 rounded-full px-4 text-sm text-text focus:outline-none">
-          {usable.map((f) => (
-            <option key={f.slug} value={f.slug} className="bg-panel-solid">
-              {t('tasks.flow.option', { name: f.name, steps: f.steps, tokens: fmtTokens(f.estimate) })}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Pill disabled={!live || !slug} onClick={() => send({ c: 'flow.apply', taskId, slug })}>
-        <Route size={14} /> {t('tasks.flow.applyButton')}
-      </Pill>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-end gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="label-mono">{t('tasks.flow.apply')}</span>
+          <select value={slug} onChange={(e) => setSlug(e.target.value)} className="glass h-11 rounded-full px-4 text-sm text-text focus:outline-none">
+            {usable.map((f) => (
+              <option key={f.slug} value={f.slug} className="bg-panel-solid">
+                {t('tasks.flow.option', { name: f.name, steps: f.steps, tokens: fmtTokens(f.estimate) })}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Pill disabled={!live || held || !slug} onClick={() => act({ c: 'flow.apply', taskId, slug, supervised })}>
+          {held ? <Loader2 size={14} className="animate-spin" /> : <Route size={14} />} {t('tasks.flow.applyButton')}
+        </Pill>
+      </div>
+      <div title={t('tasks.flow.supervisedHint')}>
+        <Toggle checked={supervised} label={t('tasks.flow.supervised')} onChange={setSupervised} disabled={!live} />
+      </div>
     </div>
   );
 }
@@ -343,6 +359,17 @@ export function TaskDrawer() {
   const [note, setNote] = useState('');
   const [now, setNow] = useState(Date.now());
   const [consoleTab, setConsoleTab] = useState<'agent' | 'shell'>('agent');
+  // Side panel, full screen or minimized; the side panel can be dragged sideways (remembered between sessions).
+  const [layout, setLayoutState] = useState<DrawerLayout>(readDrawerLayout);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const setLayout = (next: DrawerLayout) => {
+    setLayoutState(next);
+    writeDrawerLayout(next);
+  };
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
+  const drag = useRef<{ startX: number; base: number } | undefined>(undefined);
+  const needsYou = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && w.status === 'waiting_approval'));
   const [consoleExpanded, setConsoleExpanded] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -439,12 +466,31 @@ export function TaskDrawer() {
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (editingDetails) setEditingDetails(false);
+      const action = escapeAction(layoutRef.current.mode, editingDetails);
+      if (action === 'stopEditing') setEditingDetails(false);
+      else if (action === 'exitFull') setLayout({ ...layoutRef.current, mode: 'normal' });
       else openTask(undefined);
     };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
-  }, [openTask, editingDetails]);
+  }, [openTask, editingDetails]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Opening a task always shows it, even if the drawer was minimized.
+  useEffect(() => {
+    if (layoutRef.current.mode === 'min') setLayout({ ...layoutRef.current, mode: modeOnOpen('min') });
+  }, [openTaskId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Lumi and the toasts make room only while the side panel sits at the right edge.
+  const atRight = drawerAtRight({ mode: layout.mode, x: clampDrawerX(layout.x, viewportWidth) });
+  useEffect(() => {
+    if (useHub.getState().drawerAtRight !== atRight) useHub.setState({ drawerAtRight: atRight });
+  }, [atRight]);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   if (!openTaskId || !task) return null;
   const route = routeLine(task);
@@ -455,12 +501,66 @@ export function TaskDrawer() {
   const [simulatedBefore, simulatedAfter] = t('tasks.drawer.simulated', { command: '\u0001' }).split('\u0001');
   const worktreePath = live && repoPath && runs.length > 0 && task.status !== 'done' ? `${repoPath}/.hub/worktrees/${task.id}` : undefined;
 
+  const full = layout.mode === 'full';
+  const offsetX = clampDrawerX(layout.x, viewportWidth);
+
+  if (layout.mode === 'min') {
+    return (
+      <button
+        type="button"
+        onClick={() => setLayout({ ...layout, mode: 'normal' })}
+        aria-label={t('tasks.drawer.restore', { title: task.title })}
+        title={t('tasks.drawer.restore', { title: task.title })}
+        className={cx(
+          'glass fixed bottom-5 z-40 flex h-11 max-w-[340px] items-center gap-2 rounded-full px-4 text-[13px] text-text',
+          (needsYou || task.status === 'review') && 'border border-warning/45',
+        )}
+        style={{ left: '50%', transform: 'translateX(-50%)' }}
+      >
+        <ProviderBadge provider={task.model.provider} size={20} />
+        <span className="min-w-0 flex-1 truncate">{task.title}</span>
+        <StatusBadge status={task.status} />
+      </button>
+    );
+  }
+
+  const onHeaderPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if (full || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button,a,input,select,textarea,label')) return;
+    e.preventDefault();
+    drag.current = { startX: e.clientX, base: offsetX };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onHeaderPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    setLayoutState((l) => ({ ...l, x: clampDrawerX(d.base + e.clientX - d.startX, window.innerWidth) }));
+  };
+  const onHeaderPointerUp = () => {
+    if (!drag.current) return;
+    drag.current = undefined;
+    writeDrawerLayout(layoutRef.current);
+  };
+
   return (
     <aside
       aria-label={t('tasks.drawer.aria', { title: task.title })}
-      className="glass fixed bottom-5 right-5 top-[84px] z-40 flex w-[480px] flex-col rounded-[var(--radius-canvas)] !bg-panel-solid/95"
+      className={cx('glass fixed bottom-5 right-5 top-[84px] z-40 flex flex-col rounded-[var(--radius-canvas)] !bg-panel-solid/95', !full && 'w-[480px]')}
+      style={full ? { left: DRAWER_MIN_LEFT } : offsetX ? { transform: `translateX(${offsetX}px)` } : undefined}
     >
-      <header className="flex items-start gap-3 border-b border-line p-5">
+      <header
+        className="flex items-start gap-3 border-b border-line p-5"
+        title={full ? undefined : t('tasks.drawer.moveHint')}
+        style={full ? undefined : { cursor: drag.current ? 'grabbing' : 'grab' }}
+        onPointerDown={onHeaderPointerDown}
+        onPointerMove={onHeaderPointerMove}
+        onPointerUp={onHeaderPointerUp}
+        onPointerCancel={onHeaderPointerUp}
+        onDoubleClick={(e) => {
+          if (full || (e.target as HTMLElement).closest('button,a,input,select,textarea,label')) return;
+          setLayout({ ...layout, x: 0 });
+        }}
+      >
         <ProviderBadge provider={task.model.provider} size={32} />
         <div className="min-w-0 flex-1">
           <p className="label-mono flex items-center gap-2">
@@ -484,6 +584,25 @@ export function TaskDrawer() {
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <div className="flex items-center gap-1">
             <StatusBadge status={task.status} />
+            <button
+              type="button"
+              aria-label={t('tasks.drawer.minimize')}
+              title={t('tasks.drawer.minimize')}
+              onClick={() => setLayout({ ...layout, mode: 'min' })}
+              className="-mt-1 grid h-9 w-9 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text"
+            >
+              <Minus size={17} />
+            </button>
+            <button
+              type="button"
+              aria-label={t(full ? 'tasks.drawer.exitFullscreen' : 'tasks.drawer.fullscreen')}
+              title={t(full ? 'tasks.drawer.exitFullscreen' : 'tasks.drawer.fullscreen')}
+              aria-pressed={full}
+              onClick={() => setLayout({ ...layout, mode: full ? 'normal' : 'full' })}
+              className="-mt-1 grid h-9 w-9 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text"
+            >
+              {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
             <button type="button" aria-label={t('common.close')} onClick={() => openTask(undefined)} className="-mr-2 -mt-1 grid h-9 w-9 place-items-center rounded-full text-text-muted hover:bg-glass-hover hover:text-text">
               <X size={18} />
             </button>
@@ -512,7 +631,12 @@ export function TaskDrawer() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5 [&>*]:shrink-0">
+      {/* Full screen: two columns (details | console and flow), each scrolling on its own; the side panel keeps one column. */}
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5 [&>*]:shrink-0"
+        style={full ? { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: 20, overflow: 'hidden' } : undefined}
+      >
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto [&>*]:shrink-0" style={full ? undefined : { display: 'contents' }}>
         {!live && (
           <p className="rounded-[12px] border border-warning/40 px-3 py-2 text-[12px] text-warning">
             {simulatedBefore}
@@ -796,6 +920,8 @@ export function TaskDrawer() {
           </div>
         )}
 
+        </div>
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto [&>*]:shrink-0" style={full ? undefined : { display: 'contents' }}>
         {runs.length > 1 && (
           <div role="tablist" aria-label={t('tasks.drawer.runs')} className="flex gap-1.5 overflow-x-auto">
             {[...runs].reverse().map((r, i) => (
@@ -966,6 +1092,7 @@ export function TaskDrawer() {
           <Pill className="flex-1" onClick={() => openArena(task.id)} title={t('tasks.drawer.arenaTitle')}>
             <Swords size={14} /> {t('tasks.drawer.arena')}
           </Pill>
+        </div>
         </div>
       </div>
     </aside>

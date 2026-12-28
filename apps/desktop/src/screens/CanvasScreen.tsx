@@ -15,8 +15,8 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { BrainCircuit, Check, CircleAlert, Hand, Pause, Play, RotateCcw, Square, Trash2 } from 'lucide-react';
-import type { ModelRef, WorkflowStepView, WorkflowView } from '@hub/shared';
+import { BrainCircuit, Check, CircleAlert, Hand, Loader2, Pause, Play, RotateCcw, Square, Trash2 } from 'lucide-react';
+import type { HubCommand, ModelRef, WorkflowStepView, WorkflowView } from '@hub/shared';
 import { isParallelStep, resolveGoto, type FlowRole } from '@hub/workflows';
 import { color, providerColor } from '@hub/ui';
 import { StepFields } from '../components/StepFields';
@@ -25,6 +25,7 @@ import { Glass, Pill, ProviderIcon, cx } from '../components/primitives';
 import { EmptyState } from '../components/EmptyState';
 import { checkDraft, draftFromEntry, fmtTokens, roleGuide, roleName, stepLabel, stepPath, useDraftActions } from '../state/flowDraft';
 import { useHub } from '../state/store';
+import { flowHoldKey, useSendHold } from '../state/sendHold';
 import { describeMsg, useT } from '../i18n';
 
 const GAP_X = 290;
@@ -316,7 +317,12 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
   const [approvalNote, setApprovalNote] = useState('');
   useEffect(() => setApprovalNote(''), [wf.id, wf.step, wf.status]);
   const waitingApproval = wf.status === 'waiting_approval';
-  const canReject = (wf.step ?? 0) > 0 && approvalNote.trim().length > 0;
+  const { held, hold } = useSendHold(flowHoldKey(wf));
+  const act = (cmd: HubCommand) => {
+    hold();
+    send(cmd);
+  };
+  const canReject = ((wf.step ?? 0) > 0 || !!wf.checkpoint) && approvalNote.trim().length > 0;
   return (
     <Glass className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto p-5">
       <div>
@@ -359,27 +365,28 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
             <Pill
               variant="cta"
               className="w-full"
+              disabled={held}
               onClick={() => {
-                send({ c: 'workflow.approve', workflowRunId: wf.id!, ...(approvalNote.trim() ? { note: approvalNote.trim() } : {}) });
+                act({ c: 'workflow.approve', workflowRunId: wf.id!, ...(approvalNote.trim() ? { note: approvalNote.trim() } : {}) });
                 setApprovalNote('');
               }}
             >
-              <Check size={14} /> {t('common.approve')}
+              {held ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} {t('common.approve')}
             </Pill>
             <div className="flex gap-2">
               <Pill
                 variant="warning"
                 className="flex-1"
-                disabled={!canReject}
+                disabled={held || !canReject}
                 title={(wf.step ?? 0) === 0 ? t('canvas.live.noPreviousStep') : !approvalNote.trim() ? t('canvas.live.writeChanges') : undefined}
                 onClick={() => {
-                  send({ c: 'workflow.reject', workflowRunId: wf.id!, note: approvalNote.trim() });
+                  act({ c: 'workflow.reject', workflowRunId: wf.id!, note: approvalNote.trim() });
                   setApprovalNote('');
                 }}
               >
                 <RotateCcw size={14} /> {t('common.requestChanges')}
               </Pill>
-              <Pill onClick={() => send({ c: 'workflow.cancel', taskId: wf.taskId })} aria-label={t('canvas.live.cancelFlow')}>
+              <Pill disabled={held} onClick={() => act({ c: 'workflow.cancel', taskId: wf.taskId })} aria-label={t('canvas.live.cancelFlow')}>
                 <Square size={14} />
               </Pill>
             </div>
@@ -388,17 +395,17 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
       ) : (
         <div className="flex gap-2">
           {wf.status === 'running' && (
-            <Pill className="flex-1" onClick={() => send({ c: 'workflow.pause', taskId: wf.taskId })}>
+            <Pill className="flex-1" disabled={held} onClick={() => act({ c: 'workflow.pause', taskId: wf.taskId })}>
               <Pause size={14} /> {t('canvas.live.pause')}
             </Pill>
           )}
           {wf.status === 'paused' && (
-            <Pill variant="cta" className="flex-1" onClick={() => send({ c: 'workflow.resume', taskId: wf.taskId })}>
+            <Pill variant="cta" className="flex-1" disabled={held} onClick={() => act({ c: 'workflow.resume', taskId: wf.taskId })}>
               <Play size={14} /> {t('canvas.live.resume')}
             </Pill>
           )}
           {(wf.status === 'running' || wf.status === 'paused') && (
-            <Pill onClick={() => send({ c: 'workflow.cancel', taskId: wf.taskId })} aria-label={t('canvas.live.cancelFlow')}>
+            <Pill disabled={held} onClick={() => act({ c: 'workflow.cancel', taskId: wf.taskId })} aria-label={t('canvas.live.cancelFlow')}>
               <Square size={14} />
             </Pill>
           )}
@@ -810,7 +817,8 @@ export function CanvasScreen() {
 
   const value = target.kind === 'live' ? `live:${target.id}` : 'draft';
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    // min-w-0: without it the canvas grows to its content's width and pushes the live panel off-screen.
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <div className="flex items-center gap-3">
         <label className="flex items-center gap-2">
           <span className="label-mono">{t('canvas.view')}</span>

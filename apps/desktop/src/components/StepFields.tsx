@@ -3,7 +3,7 @@ import { useHub } from '../state/store';
 import { issueFor, roleGuide, roleName, stepLabel, stepPath, useDraftActions, type DraftCheck } from '../state/flowDraft';
 import { useT } from '../i18n';
 import { Field, ModelOptions, Select, TextArea, TextInput } from './fields';
-import { cx } from './primitives';
+import { Toggle, cx } from './primitives';
 import { PromptPickerButton, appendPromptText } from './PromptPicker';
 import { RuleChipsPicker } from './RuleChipsPicker';
 import { useApplicableLibrary } from '../state/library';
@@ -44,6 +44,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
                 mcp: undefined,
                 instructions: undefined,
                 models: undefined,
+                pause: undefined,
               });
               return;
             }
@@ -51,6 +52,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
               role: nextRole,
               model: step.model || defaultModel,
               message: undefined,
+              pause: nextRole === 'arena' ? undefined : step.pause,
               // Arena needs its contenders: start with the step model and its fallback.
               models: nextRole === 'arena' ? (step.models ?? [step.model || defaultModel, step.fallback].filter(Boolean)) : undefined,
             });
@@ -215,6 +217,12 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
             />
             {err('reglas') && <span className="text-[12px] text-danger">{err('reglas')}</span>}
           </div>
+          {step.role !== 'arena' && (
+            <div className={cx('flex flex-col', compact ? '' : 'col-span-2')} title={t('flows.fields.pauseHint')}>
+              <Toggle checked={!!step.pause} label={t('flows.fields.pause')} onChange={(v) => setStep(index, { pause: v || undefined })} />
+              <span className="text-[12px] text-text-muted">{t('flows.fields.pauseHint')}</span>
+            </div>
+          )}
           {index > 0 && (
             <>
               <Field label={t('flows.fields.onFail')} error={err('onFail.goto') ?? err('onFail')} hint={t('flows.fields.onFailHint')}>

@@ -62,7 +62,8 @@ export function Toasts() {
   const toasts = useHub((s) => s.toasts);
   const mascot = useMascotEnabled();
   const dock = useHub((s) => s.lumiDock);
-  const drawerOpen = useHub((s) => Boolean(s.openTaskId));
+  // Only a drawer at its spot on the right takes Lumi's corner (not full screen, minimized or dragged away).
+  const drawerOpen = useHub((s) => Boolean(s.openTaskId) && s.drawerAtRight);
   const cityVisible = useHub((s) => s.section === 'map' && s.mapView === 'city');
   const lifted = useHub((s) => s.section === 'prs');
   const bubble = useHub((s) => Boolean(s.lumiBubbles.current));

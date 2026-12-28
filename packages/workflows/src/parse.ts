@@ -190,7 +190,11 @@ export function flowToYaml(flow: Flow | FlowInput): string {
     ...(f.rules?.length ? { rules: f.rules } : {}),
     ...(f.budget ? { budget: f.budget.onExceed === 'pause' ? { tokens: f.budget.tokens } : f.budget } : {}),
     ...(options ? { options } : {}),
-    steps: f.steps,
+    steps: f.steps.map((s) => {
+      if (!('pause' in s) || s.pause) return s;
+      const { pause: _pause, ...rest } = s;
+      return rest;
+    }),
   };
   return stringify(out, { lineWidth: 100 });
 }

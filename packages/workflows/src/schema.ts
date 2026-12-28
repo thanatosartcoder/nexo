@@ -57,6 +57,8 @@ export const StepSchema = z
     models: z.array(z.string().min(1)).min(2, 'flow.issue.arenaModelsMin').max(3, 'flow.issue.arenaModelsMax').optional(),
     /** Retry loop on failure (Fase 6.3): jump back to an earlier step up to max times. */
     onFail: OnFailSchema.optional(),
+    /** Supervised flows (Fase 26): always stop after this step for review. */
+    pause: z.boolean({ error: 'flow.issue.pauseBoolean' }).optional(),
   })
   .strict()
   .superRefine((s, ctx) => {

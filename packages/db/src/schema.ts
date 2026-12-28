@@ -220,6 +220,11 @@ export const MIGRATIONS: string[] = [
     error_key TEXT PRIMARY KEY, task_id TEXT NOT NULL, kind TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
   );
   CREATE INDEX automation_jobs_task ON automation_jobs(task_id);
+  `,  // 20 · Fase 26: supervised flows. Per-step worktree snapshots (tree ids) and the stored checkpoint card.
+  `
+  ALTER TABLE workflow_runs ADD COLUMN supervised INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE workflow_runs ADD COLUMN step_bases TEXT;
+  ALTER TABLE workflow_runs ADD COLUMN checkpoint TEXT;
   `,
 ];
 

@@ -14,7 +14,8 @@ export default function StarterCard() {
   const dismiss = useHub((s) => s.dismissStarter);
   const dock = useHub((s) => s.lumiDock);
   const mascot = useHub((s) => s.settings?.mascot !== false);
-  const drawerOpen = useHub((s) => Boolean(s.openTaskId));
+  // Only a drawer at its spot on the right takes Lumi's corner (not full screen, minimized or dragged away).
+  const drawerOpen = useHub((s) => Boolean(s.openTaskId) && s.drawerAtRight);
   // "After the exploration": Lumi's bubbles come first, the card takes their place once they are gone.
   const exploring = useHub((s) => hasExploreBubble(s.lumiBubbles));
   const onPrs = useHub((s) => s.section === 'prs');

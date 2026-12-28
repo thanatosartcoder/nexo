@@ -256,13 +256,14 @@ export type HubCommand =
   | { c: 'shell.input'; taskId: string; data: string }
   | { c: 'shell.resize'; taskId: string; cols: number; rows: number }
   | { c: 'shell.close'; taskId: string }
-  | { c: 'flow.apply'; taskId: string; slug: string }
+  | { c: 'flow.apply'; taskId: string; slug: string; supervised?: boolean }
   | { c: 'workflow.pause'; taskId: string }
   /** Resume after a pause; after a budget stop the limit grows by 50 %. */
   | { c: 'workflow.resume'; taskId: string }
   | { c: 'workflow.cancel'; taskId: string }
   /** Human approval step (Fase 6.2): approve to continue, or reject with a note to repeat the previous step. */
-  | { c: 'workflow.approve'; workflowRunId: string; note?: string }
+  | { c: 'workflow.approve'; workflowRunId: string; note?: string; nextInstructions?: string; skipNext?: boolean }
+  | { c: 'workflow.checkpointDiff'; workflowRunId: string }
   | { c: 'workflow.reject'; workflowRunId: string; note: string }
   | { c: 'task.diff'; taskId: string }
   | { c: 'game.claim'; goalId: string; week: string }

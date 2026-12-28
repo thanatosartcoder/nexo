@@ -13,7 +13,7 @@ describe('openDb', () => {
     db.close();
     const again = openDb(file);
     expect(again.prepare('SELECT value FROM settings WHERE key = ?').get('k')).toEqual({ value: 'v' });
-    expect(again.prepare('SELECT COUNT(*) AS n FROM _migrations').get()).toEqual({ n: 19 });
+    expect(again.prepare('SELECT COUNT(*) AS n FROM _migrations').get()).toEqual({ n: 20 });
   });
 
   it('v17 adds workflow_runs.note_msg', () => {

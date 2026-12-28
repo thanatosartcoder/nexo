@@ -81,6 +81,7 @@ import {
   excludeHubDirs,
   fetchPullRequest,
   finalizeConflictWorktree,
+  git,
   listBranches,
   listHubWorktrees,
   listRepoFiles,
@@ -93,8 +94,10 @@ import {
   remainingConflicts,
   removeTaskWorktree,
   resolveStartRef,
+  snapshotTree,
   taskDiff,
   taskWorktreePath,
+  treeDiff,
 } from './git';
 import { WorkflowEngine, type StepContext } from './workflow-engine';
 import { CoreRepo, parseRuleSlugs } from './repo';
@@ -344,6 +347,16 @@ export class Orchestrator {
       startArena: (taskId, models, opts) => this.arenas.start(taskId, models, opts),
       resolveStepPrompt: (taskId, step) => this.resolveStepPrompt(taskId, step),
       locale: () => this.locale(),
+      snapshotWorktree: (taskId) => this.snapshotWorktree(taskId),
+      stepDiff: async (taskId, from) => {
+        const p = taskWorktreePath(cfg.repoPath, taskId);
+        if (!existsSync(p)) return undefined;
+        try {
+          return await treeDiff(p, from, await snapshotTree(p));
+        } catch {
+          return undefined;
+        }
+      },
     });
     this.arenas = new Arenas({
       db: cfg.db,
@@ -782,7 +795,7 @@ export class Orchestrator {
           this.shells.close(cmd.taskId);
           break;
         case 'flow.apply':
-          await this.workflows.apply(cmd.taskId, cmd.slug);
+          await this.workflows.apply(cmd.taskId, cmd.slug, { supervised: cmd.supervised });
           break;
         case 'workflow.pause':
           await this.workflows.pause(cmd.taskId);
@@ -797,7 +810,10 @@ export class Orchestrator {
           break;
         }
         case 'workflow.approve':
-          await this.workflows.approve(cmd.workflowRunId, cmd.note);
+          await this.workflows.approve(cmd.workflowRunId, cmd.note, { nextInstructions: cmd.nextInstructions, skipNext: cmd.skipNext });
+          break;
+        case 'workflow.checkpointDiff':
+          this.emit({ t: 'task.diff', diff: await this.workflows.checkpointDiff(cmd.workflowRunId) });
           break;
         case 'workflow.reject':
           await this.workflows.reject(cmd.workflowRunId, cmd.note);
@@ -1484,6 +1500,23 @@ export class Orchestrator {
         this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
       }
       throw err;
+    }
+  }
+
+  /**
+   * Tree of the task's worktree as it is now (Fase 26). Before the first run there is no worktree yet:
+   * the tree of the commit it will start from, so the first step's checkpoint still shows its files.
+   */
+  private async snapshotWorktree(taskId: string): Promise<string | undefined> {
+    if (!this.useWorktrees) return undefined;
+    const p = taskWorktreePath(this.cfg.repoPath, taskId);
+    try {
+      if (existsSync(p)) return await snapshotTree(p);
+      const base = this.repo.taskRow(taskId)?.base_branch;
+      const ref = (base ? await resolveStartRef(this.cfg.repoPath, base) : undefined) ?? 'HEAD';
+      return (await git(this.cfg.repoPath, ['rev-parse', `${ref}^{tree}`])).trim();
+    } catch {
+      return undefined;
     }
   }
 

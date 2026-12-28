@@ -219,7 +219,7 @@ steps:
 
     await orch.handle({ c: 'flow.save', yaml: RETRY_FLOW });
     const t = orch.createTask('Calcular impuestos');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-probar' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-probar', supervised: false });
     await until(() => wf(orch, t.id)?.status === 'done');
     await orch.idle();
 
@@ -238,7 +238,7 @@ steps:
     });
     await orch.handle({ c: 'flow.save', yaml: RETRY_FLOW });
     const t = orch.createTask('Tests rotos siempre');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-probar' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-probar', supervised: false });
     await until(() => wf(orch, t.id)?.status === 'paused');
     await orch.idle();
 
@@ -275,7 +275,7 @@ steps:
     });
     await orch.handle({ c: 'flow.save', yaml: PARALLEL_FLOW });
     const t = orch.createTask('Documentar y probar en paralelo');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-paralelo' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-paralelo', supervised: false });
     await until(() => wf(orch, t.id)?.status === 'done');
     await orch.idle();
 
@@ -296,7 +296,7 @@ steps:
     });
     await orch.handle({ c: 'flow.save', yaml: PARALLEL_FLOW });
     const t = orch.createTask('Choque paralelo');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-paralelo' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-paralelo', supervised: false });
     await until(() => wf(orch, t.id)?.status === 'paused');
     await orch.idle();
 
