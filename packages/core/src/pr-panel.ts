@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type {
   FileDiff,
+  GhProfile,
   PrCheckConclusion,
   PrCheckRun,
   PrCheckStatus,
@@ -13,7 +14,8 @@ import type {
   PrStateFilter,
   PrSummary,
 } from '@hub/shared';
-import { HubError, msg, type Msg } from '@hub/shared';
+import { HubError, isBotLogin, msg, type Msg } from '@hub/shared';
+import { GH_LOGIN_RE, GH_PROFILE_QUERY, GhProfileCache, botProfile, mapProfile, profileSearchVars, type ProfileResult } from './gh-profile';
 
 export type GhProbe = (
   bin: string,
@@ -27,6 +29,7 @@ const LIST_FIELDS =
 const DETAIL_FIELDS = `${LIST_FIELDS},body,reviews,comments,commits,files`;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const VIEWER_TIMEOUT_MS = 15_000;
+const PROFILE_TIMEOUT_MS = 20_000;
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 
 /** Runs `gh` directly with an argument array (no shell interpolation) and captures stdout + stderr. */
@@ -492,6 +495,8 @@ function mapPrSummary(raw: Record<string, unknown>): PrSummary {
   const mergeable = mapMergeable(raw.mergeable);
   const mergeStateStatus = typeof raw.mergeStateStatus === 'string' && raw.mergeStateStatus ? raw.mergeStateStatus : undefined;
 
+  const authorIsBot = typeof authorObj?.is_bot === 'boolean' ? authorObj.is_bot : isBotLogin(author);
+
   return {
     number: Number(raw.number),
     title: String(raw.title ?? ''),
@@ -499,6 +504,7 @@ function mapPrSummary(raw: Record<string, unknown>): PrSummary {
     state: mapPrState(raw.state),
     isDraft: Boolean(raw.isDraft),
     author,
+    ...(authorIsBot ? { authorIsBot } : {}),
     headRefName: String(raw.headRefName ?? ''),
     baseRefName: String(raw.baseRefName ?? ''),
     headRefOid: String(raw.headRefOid ?? ''),
@@ -656,12 +662,65 @@ function mapFiles(raw: unknown): PrFileEntry[] {
  */
 export class PrPanelService {
   private cachedViewerLogin?: string;
+  private cachedNameWithOwner?: string;
+  private readonly profiles: GhProfileCache;
 
   constructor(
     private readonly repoPath: string,
     private readonly ghBin = 'gh',
     private readonly runProbe: GhProbe = defaultGhProbe,
-  ) {}
+    now: () => number = Date.now,
+  ) {
+    this.profiles = new GhProfileCache(now);
+  }
+
+  /** `owner/repo` of the current repo's GitHub remote, cached for the service's lifetime. */
+  private async nameWithOwner(): Promise<string> {
+    if (this.cachedNameWithOwner) return this.cachedNameWithOwner;
+    const res = await this.runProbe(this.ghBin, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], VIEWER_TIMEOUT_MS, this.repoPath);
+    const name = res.stdout.trim();
+    if (!res.ok || !/^[\w.-]+\/[\w.-]+$/.test(name)) throw ghFailure(res.stderr, res.stdout);
+    this.cachedNameWithOwner = name;
+    return name;
+  }
+
+  /**
+   * A GitHub user's profile, contribution calendar and PR activity in this repo (one GraphQL query, cached). Bots
+   * (`[bot]`, `app/…` or `isBot`) get a minimal profile without calling gh. Throws a HubError on failure. When a
+   * stale cached profile is served, `onRefresh` later receives the refreshed one.
+   */
+  async profile(login: string, opts: { isBot?: boolean; onRefresh?: (profile: GhProfile) => void } = {}): Promise<GhProfile> {
+    if (opts.isBot || isBotLogin(login)) return botProfile(login);
+    if (!GH_LOGIN_RE.test(login)) throw new HubError(msg('pr.invalidLogin'));
+    const result = await this.profiles.get(
+      login,
+      () => this.fetchProfile(login),
+      (v) => {
+        if ('profile' in v) opts.onRefresh?.(v.profile);
+      },
+    );
+    if ('notFound' in result) throw new HubError(msg('pr.profileNotFound', { login }));
+    return result.profile;
+  }
+
+  private async fetchProfile(login: string): Promise<ProfileResult> {
+    const vars = profileSearchVars(await this.nameWithOwner(), login);
+    const args = ['api', 'graphql', '-f', `query=${GH_PROFILE_QUERY}`, '-f', `login=${login}`];
+    for (const [k, v] of Object.entries(vars)) args.push('-f', `${k}=${v}`);
+    const res = await this.runProbe(this.ghBin, args, PROFILE_TIMEOUT_MS, this.repoPath);
+    let json: unknown;
+    try {
+      json = JSON.parse(res.stdout);
+    } catch {
+      json = undefined;
+    }
+    // A missing user makes gh exit non-zero, but stdout still carries `{data: {user: null}, errors: [NOT_FOUND]}`.
+    const mapped = json === undefined ? undefined : mapProfile(json);
+    if (mapped?.ok === false && mapped.reason === 'not-found') return { notFound: true };
+    if (!res.ok) throw ghFailure(res.stderr, res.stdout);
+    if (!mapped?.ok) throw new HubError(msg('pr.badProfileResponse', { login }));
+    return { profile: mapped.profile };
+  }
 
   async viewerLogin(): Promise<string | undefined> {
     if (this.cachedViewerLogin !== undefined) return this.cachedViewerLogin;

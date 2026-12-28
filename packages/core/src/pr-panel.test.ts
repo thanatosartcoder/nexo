@@ -495,6 +495,21 @@ describe('PrPanelService', () => {
     expect(calls.filter((a) => a[0] === 'api' && a[1] === 'user')).toHaveLength(1);
   });
 
+  it('keeps author.is_bot as authorIsBot, falling back to a [bot] login', async () => {
+    const base = { number: 1, title: 't', state: 'OPEN', headRefName: 'h', baseRefName: 'main', headRefOid: 'x', updatedAt: '' };
+    const raw = [
+      { ...base, number: 1, author: { login: 'app/dependabot', is_bot: true } },
+      { ...base, number: 2, author: { login: 'ana', is_bot: false } },
+      { ...base, number: 3, author: { login: 'renovate[bot]' } },
+      { ...base, number: 4, author: { login: 'bob' } },
+    ];
+    const probe: GhProbe = vi.fn(async (_bin, args) =>
+      args[0] === 'pr' ? { ok: true, stdout: JSON.stringify(raw), stderr: '' } : { ok: true, stdout: 'ana\n', stderr: '' },
+    );
+    const { prs } = await new PrPanelService('/repo', 'gh', probe).list();
+    expect(prs.map((p) => p.authorIsBot)).toEqual([true, undefined, true, undefined]);
+  });
+
   it('returns classified error when gh pr list fails', async () => {
     const probe: GhProbe = vi.fn(async () => ({
       ok: false,
@@ -814,6 +829,37 @@ describe('Orchestrator PR panel integration', () => {
     });
     return { repo, db, orch, events, argsOut };
   }
+
+  it('handles gh.profile end to end: profile, bot, invalid login and not found', async () => {
+    const graphqlLogins: string[] = [];
+    const probe: GhProbe = vi.fn(async (_bin, args) => {
+      if (args[0] === 'repo' && args[1] === 'view') return { ok: true, stdout: 'acme/nexo\n', stderr: '' };
+      if (args[0] === 'api' && args[1] === 'graphql') {
+        const login = args.find((a: string) => a.startsWith('login='))!.slice('login='.length);
+        graphqlLogins.push(login);
+        if (login === 'ghost') return { ok: false, stdout: JSON.stringify({ data: { user: null } }), stderr: 'Could not resolve to a User' };
+        const user = { login, avatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4', url: `https://github.com/${login}`, followers: { totalCount: 2 }, repositories: { totalCount: 1 } };
+        return { ok: true, stdout: JSON.stringify({ data: { user, opened: { issueCount: 4 }, merged: { issueCount: 3 }, reviewed: { issueCount: 1 }, mergedSample: { nodes: [] } } }), stderr: '' };
+      }
+      return { ok: false, stdout: '', stderr: 'unexpected' };
+    });
+    const { orch, events } = await setupOrchestrator({ ghProbe: probe, worktrees: false });
+    const profileEvents = () => events.filter((e): e is Extract<HubEvent, { t: 'gh.profile' }> => e.t === 'gh.profile');
+
+    await orch.handle({ c: 'gh.profile', login: 'ana' });
+    await orch.handle({ c: 'gh.profile', login: 'ana' });
+    await orch.handle({ c: 'gh.profile', login: 'github-actions[bot]' });
+    await orch.handle({ c: 'gh.profile', login: 'bad login' });
+    await orch.handle({ c: 'gh.profile', login: 'ghost' });
+
+    const [first, second, bot, invalid, ghost] = profileEvents();
+    expect(first).toMatchObject({ login: 'ana', profile: { login: 'ana', followers: 2, activity: { opened: 4, merged: 3, reviewed: 1, sample: 0 } } });
+    expect(second!.profile).toEqual(first!.profile);
+    expect(bot).toMatchObject({ login: 'github-actions[bot]', profile: { isBot: true, url: 'https://github.com/apps/github-actions' } });
+    expect(invalid).toMatchObject({ login: 'bad login', error: 'Invalid GitHub login.', msg: { code: 'pr.invalidLogin' } });
+    expect(ghost).toMatchObject({ login: 'ghost', msg: { code: 'pr.profileNotFound', params: { login: 'ghost' } } });
+    expect(graphqlLogins).toEqual(['ana', 'ghost']);
+  });
 
   it('handles pr.list, pr.detail, pr.diff, pr.checkLog with caching and linkedTaskId enrichment', async () => {
     let listCalls = 0;

@@ -1011,6 +1011,8 @@ export interface PrSummary {
   state: 'OPEN' | 'CLOSED' | 'MERGED';
   isDraft: boolean;
   author: string;
+  /** From gh's `author.is_bot` (or a `[bot]` login when gh omits it). */
+  authorIsBot?: boolean;
   headRefName: string;
   baseRefName: string;
   headRefOid: string;
@@ -1025,6 +1027,30 @@ export interface PrSummary {
   updatedAt: string;
   checks: PrCheckRun[];
   linkedTaskId?: string;
+}
+
+/** Contribution intensity of one day: GitHub's NONE…FOURTH_QUARTILE as 0…4. */
+export type GhContributionLevel = 0 | 1 | 2 | 3 | 4;
+
+/** A GitHub user's public profile, contribution calendar and activity in the current repo (Fase 23). */
+export interface GhProfile {
+  login: string;
+  name?: string;
+  bio?: string;
+  company?: string;
+  location?: string;
+  avatarUrl: string;
+  followers: number;
+  publicRepos: number;
+  isBot: boolean;
+  url: string;
+  contributions?: { total: number; weeks: { days: { date: string; count: number; level: GhContributionLevel }[] }[] };
+  /**
+   * PR activity in the current repo. `medianMergeHours` is the median of mergedAt - createdAt over the merged sample;
+   * `ciGreenRate` is the 0–100 percentage of sampled PRs whose last commit rollup is SUCCESS (only PRs with a rollup
+   * count); `sample` is how many merged PRs were sampled (at most 30).
+   */
+  activity?: { opened: number; merged: number; reviewed: number; medianMergeHours?: number; ciGreenRate?: number; sample: number };
 }
 
 export interface PrReviewComment {

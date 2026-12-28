@@ -311,6 +311,9 @@ export const MSG_EN = {
   'pr.invalidMergeMethod': 'Invalid merge method.',
   'pr.titleRequired': 'The PR title is required.',
   'pr.headRequired': 'The source branch (head) is required.',
+  'pr.invalidLogin': 'Invalid GitHub login.',
+  'pr.profileNotFound': 'GitHub user {login} was not found.',
+  'pr.badProfileResponse': 'Invalid GitHub CLI response while loading the profile of {login}.',
   'pr.fetchFailed': 'Could not fetch PR #{number} (neither pull/{number}/head from origin nor branch {branch}).',
   // Arena.
   'arena.modelCount': 'Arena needs 2 or 3 different models.',
