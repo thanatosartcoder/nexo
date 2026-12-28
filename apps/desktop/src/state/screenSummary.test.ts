@@ -1,72 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { CityImpact, PrSummary, QuotaWindow, Run, Task, WorkflowView } from '@hub/shared';
+import type { CityImpact, QuotaWindow, Run, Task, WorkflowView } from '@hub/shared';
 import { chatterAllows, quotaBucket, screenSummary, summaryEventFor, summarySnapshot } from './screenSummary';
 
-const check = (conclusion: string, runId?: string) => ({ id: `c-${conclusion}`, name: 'ci', status: 'completed', conclusion, ...(runId ? { runId } : {}) });
-const pr = (number: number, over: Partial<PrSummary> = {}): PrSummary =>
-  ({ number, title: `PR ${number}`, state: 'OPEN', isDraft: false, author: 'me', mergeable: 'MERGEABLE', reviewDecision: '', checks: [check('success')], ...over }) as PrSummary;
-const red = (n: number, runId = '77') => pr(n, { checks: [check('success'), check('failure', runId)] as never });
-const ready = (n: number) => pr(n, { reviewDecision: 'APPROVED' });
 const task = (id: string, status: Task['status']) => ({ id, title: `Task ${id}`, status }) as Task;
 const run = (taskId: string, status: Run['status'], startedAt: string, over: Partial<Run> = {}) => ({ id: `r-${taskId}-${startedAt}`, taskId, status, startedAt, ...over }) as Run;
 const quota = (provider: QuotaWindow['provider'], usedPct: number, over: Partial<QuotaWindow> = {}) =>
   ({ provider, model: 'm', window: '7d', usedPct, resetsAt: '', source: 'cli', ...over }) as QuotaWindow;
 const flow = (id: string, status: WorkflowView['status'], step = 0) =>
   ({ id, slug: 's', name: `Flow ${id}`, module: 'm', taskId: `t-${id}`, status, step, steps: [{}, {}, {}, {}] }) as WorkflowView;
-
-describe('screenSummary: prs', () => {
-  it('nothing to say with no open PR in trouble or ready', () => {
-    expect(screenSummary('prs', { prs: [] })).toBeUndefined();
-    expect(screenSummary('prs', { prs: [pr(1)] })).toBeUndefined();
-  });
-  it('one red CI is an error with the ci fix and its run id', () => {
-    expect(screenSummary('prs', { prs: [pr(1), red(1327)] })).toEqual({
-      key: 'prs:ci:1327',
-      text: { key: 'lumi.screen.ciFailed', params: { n: 1327 } },
-      mood: 'error',
-      target: { type: 'pr', number: 1327 },
-      action: { kind: 'fix', fix: { kind: 'ci', pr: 1327, runId: '77' } },
-      level: 'error',
-    });
-  });
-  it('several red CIs give a plural with no action', () => {
-    const s = screenSummary('prs', { prs: [red(1), red(2), red(3)] });
-    expect(s).toMatchObject({ key: 'prs:ci:n3', text: { key: 'lumi.screen.ciFailedMany', params: { count: 3 } }, level: 'error' });
-    expect(s?.action).toBeUndefined();
-  });
-  it('CI beats a conflict, a conflict beats ready', () => {
-    expect(screenSummary('prs', { prs: [pr(5, { mergeable: 'CONFLICTING' }), red(6), ready(7)] })?.key).toBe('prs:ci:6');
-    expect(screenSummary('prs', { prs: [pr(5, { mergeable: 'CONFLICTING' }), ready(7)] })).toMatchObject({
-      key: 'prs:conflict:5',
-      text: { key: 'lumi.screen.conflict', params: { n: 5 } },
-      action: { kind: 'fix', fix: { kind: 'conflict', pr: 5 } },
-      level: 'error',
-    });
-  });
-  it('several conflicts give a plural with no action', () => {
-    const s = screenSummary('prs', { prs: [pr(5, { mergeable: 'CONFLICTING' }), pr(6, { mergeable: 'CONFLICTING' })] });
-    expect(s).toMatchObject({ key: 'prs:conflict:n2', level: 'error' });
-    expect(s?.action).toBeUndefined();
-  });
-  it('ready needs approved, green checks, MERGEABLE, open and not a draft', () => {
-    expect(screenSummary('prs', { prs: [ready(1330)] })).toEqual({
-      key: 'prs:ready:1330',
-      text: { key: 'lumi.screen.ready', params: { n: 1330 } },
-      mood: 'success',
-      target: { type: 'pr', number: 1330 },
-      level: 'info',
-    });
-    expect(screenSummary('prs', { prs: [pr(1, { reviewDecision: 'REVIEW_REQUIRED' })] })).toBeUndefined();
-    expect(screenSummary('prs', { prs: [ready(1), pr(2, { reviewDecision: 'APPROVED', mergeable: 'UNKNOWN' })] })?.key).toBe('prs:ready:1');
-    expect(screenSummary('prs', { prs: [pr(1, { reviewDecision: 'APPROVED', isDraft: true })] })).toBeUndefined();
-    expect(screenSummary('prs', { prs: [pr(1, { reviewDecision: 'APPROVED', state: 'MERGED' })] })).toBeUndefined();
-    expect(screenSummary('prs', { prs: [pr(1, { reviewDecision: 'APPROVED', checks: [{ ...check('pending'), status: 'in_progress' }] as never })] })).toBeUndefined();
-    expect(screenSummary('prs', { prs: [ready(1), ready(2)] })).toMatchObject({ key: 'prs:ready:n2', text: { key: 'lumi.screen.readyMany', params: { count: 2 } }, level: 'info' });
-  });
-  it('closed PRs with red CI or conflicts are ignored', () => {
-    expect(screenSummary('prs', { prs: [red(1), pr(2, { mergeable: 'CONFLICTING' })].map((p) => ({ ...p, state: 'CLOSED' as const })) })).toBeUndefined();
-  });
-});
 
 describe('screenSummary: tasks', () => {
   it('a task back in todo whose newest run failed is an error with the taskFailed fix', () => {
@@ -161,14 +102,16 @@ describe('screenSummary: map and others', () => {
     expect(screenSummary('map', { impact: { ...impact, modules: [] } })).toBeUndefined();
   });
   it('sections without sentences say nothing and get no snapshot', () => {
-    const state = { prs: [red(1)], tasks: [], runs: [], quotas: [], workflows: [] };
+    const state = { prs: [], tasks: [], runs: [], quotas: [], workflows: [] };
     expect(summarySnapshot('settings', state)).toBeUndefined();
-    expect(screenSummary('canvas', { prs: [red(1)] })).toBeUndefined();
-    expect(summarySnapshot('prs', state)).toEqual({ prs: state.prs });
+    expect(screenSummary('canvas', {})).toBeUndefined();
+    // The PRs screen speaks about the open PR instead (prSummary.ts): no section sentence.
+    expect(summarySnapshot('prs', state)).toBeUndefined();
+    expect(screenSummary('prs', {})).toBeUndefined();
   });
   it('only the current section events recompute', () => {
-    expect(summaryEventFor('prs', 'pr.listed')).toBe(true);
-    expect(summaryEventFor('prs', 'quota.updated')).toBe(false);
+    expect(summaryEventFor('prs', 'pr.listed')).toBe(false);
+    expect(summaryEventFor('tasks', 'quota.updated')).toBe(false);
     expect(summaryEventFor('quotas', 'quota.updated')).toBe(true);
     expect(summaryEventFor('settings', 'snapshot')).toBe(false);
     expect(summaryEventFor('tasks', 'run.output')).toBe(false);

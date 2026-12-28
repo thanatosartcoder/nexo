@@ -109,10 +109,9 @@ export function hasFixBubble(q: BubbleQueue, fix: FixRef, covered: readonly Cove
   });
 }
 
-/** Error families a screen summary can repeat: PRs (CI, conflict) and tasks (failed task, failed tests, task conflict). */
-export type ErrorFamily = 'prs' | 'tasks';
+/** Error families a screen summary can repeat: tasks (failed task, failed tests, task conflict). */
+export type ErrorFamily = 'tasks';
 const FAMILY_KINDS: Record<ErrorFamily, ReadonlySet<LumiBubbleKind>> = {
-  prs: new Set<LumiBubbleKind>(['prOrCi']),
   tasks: new Set<LumiBubbleKind>(['testsFailed', 'workflowFinished']),
 };
 

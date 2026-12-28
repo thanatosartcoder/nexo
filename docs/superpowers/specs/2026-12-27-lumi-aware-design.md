@@ -20,9 +20,10 @@ Lumi deja de ser decorativa:
 
 | Sección | Situación | Frase de Lumi | Nivel |
 |---|---|---|---|
-| `prs` | hay PRs con CI en rojo | «Falló CI en #N» o «N PRs con CI en rojo», con la acción «Mandar a un agente» si es uno solo | error |
-| `prs` | hay PRs con conflictos | «#N tiene conflictos con su rama base», con la acción | error |
-| `prs` | hay PRs listos para merge (aprobados, checks en verde, `mergeable` igual a `MERGEABLE`) | «#N está listo, puedes mergear» o «N PRs listos para merge» | info |
+| `prs` | el PR abierto (seleccionado) tiene CI en rojo | «Falló CI en #N», con la acción «Mandar a un agente» | error |
+| `prs` | el PR abierto tiene conflictos | «#N tiene conflictos con su rama base», con la acción | error |
+| `prs` | el PR abierto está listo para merge (aprobado, checks en verde, `mergeable` igual a `MERGEABLE`, no borrador) | «#N está listo, puedes mergear» | info |
+| `prs` | los checks del PR abierto siguen corriendo | «Los checks de #N siguen corriendo» | detail |
 | `tasks` | hay tareas en `review` | «N tareas esperan tu aprobación» | info |
 | `tasks` | la última ejecución de una tarea falló y la tarea volvió a `todo` | «La tarea X falló», con la acción | error |
 | `quotas` | un proveedor supera el 80 % semanal | «Claude va al 85 % esta semana» | info |
@@ -32,7 +33,9 @@ Lumi deja de ser decorativa:
 
 - **Cuándo habla:**
   - Al entrar en una sección.
-  - Cuando cambia la `key` del resumen mientras estás en ella. La `key` codifica el contenido, por ejemplo `prs:ci:1327`.
+  - Cuando cambia la `key` del resumen mientras estás en ella. La `key` codifica el contenido, por ejemplo `tasks:review:2`.
+  - **En `prs` no hay frase de sección:** Lumi habla solo del PR que abres (`prOpenSummary` en `state/prSummary.ts`), al seleccionarlo y cuando `pr.listed` o `pr.detailed` cambian su estado. Un mensaje por estado del PR: la clave es `repo|número|SHA del head|estado` (estado `ci:<checks fallidos>`, `conflict`, `ready` o `running`) y se guarda en localStorage (`nexo.lumi.prSaid`, 300 como máximo), así que sobrevive a reinicios y vuelve a hablar con un commit nuevo, otro estado de CI o un conflicto que aparece o desaparece.
+  - **En `prs` se callan los globos de eventos de PR** (CI recién en rojo, uno o varios, y PR recién en conflicto): se ve la lista. Fuera de `prs` salen como siempre; el seguimiento (`lumiMergeable`, PRs previos) se actualiza igual.
   - **Nunca repite** una `key` ya dicha en la sesión. Se guarda un `Set` en memoria; no hace falta persistirlo.
 - **Cuánto habla:** lo decide el ajuste `lumiChatter`:
   - `quiet`: solo errores.
@@ -185,6 +188,7 @@ Lumi deja de ser decorativa:
 - Los mocks del test de `LumiSection` llaman a Pill/TextInput como funciones simples (se romperían si adoptan hooks).
 - El tope diario es por repo (N repos dan N veces el tope); «nunca hacer push» en la CLI del agente se apoya en el prompt y en los permisos de la propia CLI (declarado en el PR).
 - `IconRail.tsx` y `PrCiPipeline.tsx` siguen con el predicado de check fallido en línea.
+- Petición del usuario tras probarlo: en `prs` Lumi hablaba de un PR que no tenía abierto. Ahora habla solo del PR abierto, una vez por estado (recordado entre reinicios), y los avisos de PRs ajenos solo salen fuera de `prs`. Se quitaron la frase agregada de `prs`, sus claves i18n (`ciFailedMany`, `conflictMany`, `readyMany`) y la familia `prs` de la supresión. Coste: el PR que la lista selecciona sola al entrar (el primero) también cuenta como abierto.
 
 ### Desviaciones del spec original
 - La parada de aprobación es el estado `review` existente.

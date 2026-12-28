@@ -18,6 +18,8 @@ export interface LumiEventContext {
   repoPath?: string;
   /** Last known (not UNKNOWN) mergeable state per PR number, before this event. */
   mergeable?: KnownMergeable;
+  /** The PRs screen is on show: Lumi speaks about the open PR there, so the CI and conflict bubbles of the list stay quiet. */
+  onPrs?: boolean;
 }
 
 export type KnownMergeable = Readonly<Record<number, 'MERGEABLE' | 'CONFLICTING'>>;
@@ -113,6 +115,7 @@ function build(e: HubEvent, ctx: LumiEventContext): BubbleDraft | undefined {
         ? { mood: 'success', text: { key: 'lumi.bubble.prMerged', params: { n: e.number } }, target: { type: 'pr', number: e.number }, kind: 'prOrCi' }
         : undefined;
     case 'pr.listed': {
+      if (ctx.onPrs) return undefined;
       // CI first: one pr.listed gives one bubble, and a red CI usually matters more than a conflict.
       const newly = e.prs.filter((pr) => pr.state === 'OPEN' && hasFailedCheck(pr) && ctx.prevPrs.some((p) => p.number === pr.number && !hasFailedCheck(p)));
       const first = newly[0];
@@ -130,7 +133,7 @@ function build(e: HubEvent, ctx: LumiEventContext): BubbleDraft | undefined {
     }
     case 'pr.detailed':
       // The detail also updates the known state, so a conflict it reveals first is offered here.
-      return newConflict(e.detail, ctx) ? conflictBubble(e.detail.number) : undefined;
+      return !ctx.onPrs && newConflict(e.detail, ctx) ? conflictBubble(e.detail.number) : undefined;
     case 'task.updated': {
       // A run that failed for good sends its task from running back to todo (after run.updated and run.finished).
       // A cancelled run, a flow step that continues (running), a conflict run (review) or an Arena contender does not.

@@ -1,16 +1,15 @@
-import type { CityImpact, FixRef, HubEvent, LumiChatter, PrSummary, QuotaWindow, Run, Task, WorkflowView } from '@hub/shared';
+import type { CityImpact, FixRef, HubEvent, LumiChatter, QuotaWindow, Run, Task, WorkflowView } from '@hub/shared';
 import type { LumiMood } from '../components/lumi/types';
 import { providerLabel } from '../components/providerMeta';
 import type { LumiFixAction, LumiTarget } from './lumiBubbles';
-import { isFailedCheck } from './prChecks';
 import type { Section } from './store';
 import type { UiText } from './uiText';
 
 export type SummaryLevel = 'error' | 'info' | 'detail';
 
-/** What Lumi says about the screen on show (Fase 22 §2): the one sentence that matters most there. */
+/** What Lumi says about the screen on show (Fase 22 §2): the one sentence that matters most there. The PRs screen speaks about the open PR instead (prSummary.ts). */
 export interface Summary {
-  /** Encodes the content (`prs:ci:1327`, `tasks:review:2`): a key is said once per session. */
+  /** Encodes the content (`tasks:review:2`): a key is said once per session. */
   key: string;
   text: UiText;
   mood: LumiMood;
@@ -21,7 +20,6 @@ export interface Summary {
 
 /** The store slices screenSummary reads; only the current section's are filled. */
 export interface SummarySnapshot {
-  prs?: readonly PrSummary[];
   tasks?: readonly Task[];
   /** Newest first, as the store keeps them. */
   runs?: readonly Run[];
@@ -31,7 +29,6 @@ export interface SummarySnapshot {
 }
 
 interface SummaryState {
-  prs: PrSummary[];
   tasks: Task[];
   runs: Run[];
   quotas: QuotaWindow[];
@@ -42,8 +39,6 @@ interface SummaryState {
 /** Picks the slices for one section (references only, nothing is computed). */
 export function summarySnapshot(section: Section, s: SummaryState): SummarySnapshot | undefined {
   switch (section) {
-    case 'prs':
-      return { prs: s.prs };
     case 'tasks':
       return { tasks: s.tasks, runs: s.runs };
     case 'quotas':
@@ -59,7 +54,6 @@ export function summarySnapshot(section: Section, s: SummaryState): SummarySnaps
 
 /** Events that can change a section's summary: the store only recomputes for these while on that section. */
 const SECTION_EVENTS: Partial<Record<Section, ReadonlySet<HubEvent['t']>>> = {
-  prs: new Set<HubEvent['t']>(['snapshot', 'pr.listed', 'pr.detailed']),
   tasks: new Set<HubEvent['t']>(['snapshot', 'task.created', 'task.updated', 'run.started', 'run.updated']),
   quotas: new Set<HubEvent['t']>(['snapshot', 'quota.updated']),
   workflows: new Set<HubEvent['t']>(['snapshot', 'workflow.updated', 'workflow.step', 'workflow.finished']),
@@ -77,46 +71,9 @@ const LEVELS: Record<LumiChatter, ReadonlySet<SummaryLevel>> = {
 /** quiet: errors only; normal (default): errors and info; chatty: everything. */
 export const chatterAllows = (chatter: LumiChatter | undefined, level: SummaryLevel): boolean => LEVELS[chatter ?? 'normal'].has(level);
 
-const GREEN = new Set(['success', 'neutral', 'skipped']);
-const isGreen = (pr: PrSummary): boolean => pr.checks.every((c) => c.status === 'completed' && GREEN.has(c.conclusion));
 const fixAction = (fix: FixRef): LumiFixAction => ({ kind: 'fix', fix });
 /** `n3` for a plural count, the item itself for one. */
 const many = (n: number): string => `n${n}`;
-
-function prsSummary(prs: readonly PrSummary[]): Summary | undefined {
-  const open = prs.filter((p) => p.state === 'OPEN');
-  const red = open.filter((p) => p.checks.some(isFailedCheck));
-  const first = red[0];
-  if (first) {
-    if (red.length > 1) {
-      return { key: `prs:ci:${many(red.length)}`, text: { key: 'lumi.screen.ciFailedMany', params: { count: red.length } }, mood: 'error', target: { type: 'pr', number: first.number }, level: 'error' };
-    }
-    const runId = first.checks.find((c) => isFailedCheck(c) && c.runId)?.runId;
-    return {
-      key: `prs:ci:${first.number}`,
-      text: { key: 'lumi.screen.ciFailed', params: { n: first.number } },
-      mood: 'error',
-      target: { type: 'pr', number: first.number },
-      action: fixAction({ kind: 'ci', pr: first.number, ...(runId ? { runId } : {}) }),
-      level: 'error',
-    };
-  }
-  const conflicting = open.filter((p) => p.mergeable === 'CONFLICTING');
-  const c = conflicting[0];
-  if (c) {
-    if (conflicting.length > 1) {
-      return { key: `prs:conflict:${many(conflicting.length)}`, text: { key: 'lumi.screen.conflictMany', params: { count: conflicting.length } }, mood: 'error', target: { type: 'pr', number: c.number }, level: 'error' };
-    }
-    return { key: `prs:conflict:${c.number}`, text: { key: 'lumi.screen.conflict', params: { n: c.number } }, mood: 'error', target: { type: 'pr', number: c.number }, action: fixAction({ kind: 'conflict', pr: c.number }), level: 'error' };
-  }
-  const ready = open.filter((p) => !p.isDraft && p.reviewDecision === 'APPROVED' && p.mergeable === 'MERGEABLE' && isGreen(p));
-  const r = ready[0];
-  if (!r) return undefined;
-  if (ready.length > 1) {
-    return { key: `prs:ready:${many(ready.length)}`, text: { key: 'lumi.screen.readyMany', params: { count: ready.length } }, mood: 'success', target: { type: 'pr', number: r.number }, level: 'info' };
-  }
-  return { key: `prs:ready:${r.number}`, text: { key: 'lumi.screen.ready', params: { n: r.number } }, mood: 'success', target: { type: 'pr', number: r.number }, level: 'info' };
-}
 
 function tasksSummary(tasks: readonly Task[], runs: readonly Run[]): Summary | undefined {
   // A task back in todo whose newest run failed (not cancelled, not an Arena contender), as Lumi's taskFailed bubble.
@@ -190,8 +147,6 @@ function mapSummary(impact: CityImpact | undefined): Summary | undefined {
 /** The single most important sentence for a section (error > info > detail), or nothing to say. */
 export function screenSummary(section: Section, snap: SummarySnapshot): Summary | undefined {
   switch (section) {
-    case 'prs':
-      return prsSummary(snap.prs ?? []);
     case 'tasks':
       return tasksSummary(snap.tasks ?? [], snap.runs ?? []);
     case 'quotas':

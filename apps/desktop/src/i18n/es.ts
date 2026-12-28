@@ -362,11 +362,9 @@ export const es = {
     },
     screen: {
       ciFailed: 'Falló CI en #{n}',
-      ciFailedMany: '{count, plural, one {# PR con CI en rojo} other {# PRs con CI en rojo}}',
       conflict: '#{n} tiene conflictos con su rama base',
-      conflictMany: '{count, plural, one {# PR tiene conflictos con su rama base} other {# PRs tienen conflictos con su rama base}}',
       ready: '#{n} está listo, puedes mergear',
-      readyMany: '{count, plural, one {# PR listo para merge} other {# PRs listos para merge}}',
+      running: 'Los checks de #{n} siguen corriendo',
       review: '{count, plural, one {# tarea espera tu aprobación} other {# tareas esperan tu aprobación}}',
       taskFailed: 'La tarea "{title}" falló',
       taskFailedMany: '{count, plural, one {# tarea falló} other {# tareas fallaron}}',

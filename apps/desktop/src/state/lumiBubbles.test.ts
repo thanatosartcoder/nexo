@@ -177,14 +177,14 @@ describe('fix bubbles (Fase 22)', () => {
 describe('hasErrorOfFamily', () => {
   const b = (kind: LumiBubble['kind'], mood: LumiBubble['mood'], id = 1): LumiBubble => ({ id, at: 0, kind, mood, text: 'x' });
   it('finds an error event bubble of the family, current or queued', () => {
-    expect(hasErrorOfFamily({ current: b('prOrCi', 'error'), shownAt: 0, queue: [] }, 'prs')).toBe(true);
+    expect(hasErrorOfFamily({ current: b('testsFailed', 'error'), shownAt: 0, queue: [] }, 'tasks')).toBe(true);
     expect(hasErrorOfFamily({ queue: [b('testsFailed', 'error')] }, 'tasks')).toBe(true);
     expect(hasErrorOfFamily({ queue: [b('workflowFinished', 'error')] }, 'tasks')).toBe(true);
   });
   it('ignores other families, non-error moods and screen bubbles', () => {
     expect(hasErrorOfFamily({ queue: [b('prOrCi', 'error')] }, 'tasks')).toBe(false);
-    expect(hasErrorOfFamily({ queue: [b('prOrCi', 'success'), b('workflowFinished', 'success')] }, 'prs')).toBe(false);
-    expect(hasErrorOfFamily({ queue: [b('screen', 'error')] }, 'prs')).toBe(false);
+    expect(hasErrorOfFamily({ queue: [b('prOrCi', 'success'), b('workflowFinished', 'success')] }, 'tasks')).toBe(false);
+    expect(hasErrorOfFamily({ queue: [b('screen', 'error')] }, 'tasks')).toBe(false);
     expect(hasErrorOfFamily({ queue: [] }, 'tasks')).toBe(false);
   });
 });

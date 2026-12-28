@@ -362,11 +362,9 @@ export const en: EnMessages = {
     },
     screen: {
       ciFailed: 'CI failed on #{n}',
-      ciFailedMany: '{count, plural, one {# PR with red CI} other {# PRs with red CI}}',
       conflict: '#{n} conflicts with its base branch',
-      conflictMany: '{count, plural, one {# PR conflicts with its base branch} other {# PRs conflict with their base branch}}',
       ready: '#{n} is ready, you can merge it',
-      readyMany: '{count, plural, one {# PR ready to merge} other {# PRs ready to merge}}',
+      running: 'The checks on #{n} are still running',
       review: '{count, plural, one {# task is waiting for your approval} other {# tasks are waiting for your approval}}',
       taskFailed: 'The task "{title}" failed',
       taskFailedMany: '{count, plural, one {# task failed} other {# tasks failed}}',

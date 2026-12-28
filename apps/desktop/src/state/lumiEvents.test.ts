@@ -59,6 +59,14 @@ describe('bubbleFor', () => {
     const b = bubbleFor(listed([pr(3, 'failure')]), { ...ctx, prevPrs: [pr(3, 'success')] });
     expect(b).toMatchObject({ mood: 'error', text: { key: 'lumi.bubble.ciFailed', params: { n: 3 } }, target: { type: 'pr', number: 3 }, kind: 'prOrCi' });
   });
+  it('on the PRs screen, pr.listed (CI, conflict) and pr.detailed (conflict) give no bubble', () => {
+    expect(bubbleFor(listed([pr(3, 'failure')]), { ...ctx, prevPrs: [pr(3, 'success')], onPrs: true })).toBeUndefined();
+    expect(bubbleFor(listed([pr(3, 'failure'), pr(5, 'timed_out')]), { ...ctx, prevPrs: [pr(3, 'success'), pr(5, 'success')], onPrs: true })).toBeUndefined();
+    const conflicting = { number: 4, state: 'OPEN', mergeable: 'CONFLICTING', checks: [] } as never;
+    expect(bubbleFor(listed([conflicting]), { ...ctx, mergeable: { 4: 'MERGEABLE' }, onPrs: true })).toBeUndefined();
+    expect(bubbleFor(ev({ t: 'pr.detailed', detail: conflicting, updatedAt: '' }), { ...ctx, mergeable: { 4: 'MERGEABLE' }, onPrs: true })).toBeUndefined();
+    expect(bubbleFor(ev({ t: 'pr.detailed', detail: conflicting, updatedAt: '' }), { ...ctx, mergeable: { 4: 'MERGEABLE' } })).toBeDefined();
+  });
   it('pr.listed ignores PRs new to prevPrs (app start, filter switch)', () => {
     expect(bubbleFor(listed([pr(3, 'failure')]), ctx)).toBeUndefined();
     expect(bubbleFor(listed([pr(3, 'failure')]), { ...ctx, prevPrs: [pr(9, 'success')] })).toBeUndefined();
