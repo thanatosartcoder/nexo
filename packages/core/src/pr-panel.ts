@@ -72,7 +72,7 @@ function defaultGhProbe(bin: string, args: string[], timeoutMs: number, cwd: str
   });
 }
 
-function stripAnsi(text: string): string {
+export function stripAnsi(text: string): string {
   return text.replace(ANSI_RE, '');
 }
 

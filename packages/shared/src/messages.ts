@@ -151,6 +151,18 @@ export const MSG_EN = {
   'tests.failed': 'Project tests are failing ({seconds} s).',
   'merge.conflictsLeft': 'Conflict markers are still left in {files}. Review the diff before merging.',
   'merge.resolving': 'Resolving conflicts in {files} with {model}…',
+  'merge.resolvedReview': 'Conflicts resolved in “{title}”. It waits in review for your approval.',
+  // Fase 22: errors sent to an agent (automation.fix).
+  'automation.started': 'Agent started on task {taskId}. It stops in review: nothing is pushed or merged.',
+  'automation.duplicate': 'An agent is already on this error (task {taskId}).',
+  'automation.fixPending': 'An agent is being sent to this error right now.',
+  'automation.startedLocalHead':
+    'Agent started on task {taskId}. The PR worktree has local changes, so it was not updated to the latest PR head first.',
+  'automation.prMergesCleanLocalHead':
+    'PR #{number} merges cleanly with {base} in its worktree, which has local changes and was not updated to the latest PR head.',
+  'automation.noFailure': 'Task {taskId} has no failure to fix.',
+  'automation.prMergesClean': 'PR #{number} merges cleanly with {base}: nothing to fix.',
+  'automation.taskMergesClean': 'The task merges cleanly with {target}: nothing to fix. It waits in review.',
   'run.budgetWarning': '{model} has used {pct}% of the run budget ({used} of {limit}).',
   'run.budgetStopped': 'Run stopped: it reached its budget of {limit} tokens. You can continue it with Hand off.',
   'quota.overage':

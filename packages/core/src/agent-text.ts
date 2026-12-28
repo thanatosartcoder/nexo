@@ -63,6 +63,53 @@ export const AGENT = {
     return parts.join('\n');
   },
 
+  /** Fase 22: retry a task whose last run failed. `outputTail` is already cut to 8000 characters. */
+  retryFailedTask: (a: { title: string; error?: string; outputTail?: string }): string => {
+    const parts = [`The previous run of the task "${a.title}" failed. Find out why and finish the task.`];
+    parts.push('', `Error: ${a.error?.trim() || 'no detail'}`);
+    if (a.outputTail) parts.push('', 'Last output of the previous run:', '```', a.outputTail, '```');
+    parts.push(
+      '',
+      'Instructions:',
+      '- Diagnose the failure from the error and the output before changing anything.',
+      '- Fix the cause, then complete what the task asks for and verify with the project tests/linters.',
+      '- Do not publish anything on GitHub or push automatically; leave the changes ready in the worktree.',
+    );
+    return parts.join('\n');
+  },
+
+  /** Fase 22: make the project tests pass again after a run left them failing. */
+  fixTests: (a: { title: string; testCommand?: string; tail?: string }): string => {
+    const parts = [`The project tests are failing after the last run of the task "${a.title}". Make them pass.`];
+    if (a.testCommand) parts.push('', `Test command: \`${a.testCommand}\``);
+    if (a.tail) parts.push('', 'End of the test output:', '```', a.tail, '```');
+    parts.push(
+      '',
+      'Instructions:',
+      '- Run the test command to reproduce the failure in this worktree.',
+      '- Fix the code (not the tests) unless a test is clearly wrong; keep the task\'s intent.',
+      '- Do not publish anything on GitHub or push automatically; leave the changes ready in the worktree.',
+    );
+    return parts.join('\n');
+  },
+
+  /** Fase 22: the PR's base branch was merged into its worktree and left conflict markers. */
+  resolvePrConflicts: (a: { number: number; title: string; head: string; base: string; url: string; files: string[] }): string =>
+    [
+      `Resolve the merge conflicts of Pull Request #${a.number}: "${a.title}".`,
+      `PR branch: ${a.head} (base: ${a.base}).`,
+      `URL: ${a.url}`,
+      '',
+      `Nexo merged \`${a.base}\` into this worktree and these files conflict:`,
+      ...a.files.map((f) => `- ${f}`),
+      '',
+      'Instructions:',
+      '- Edit each conflicting file to correctly combine the changes from both branches.',
+      '- Remove ALL conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`).',
+      '- Do not run `git merge --abort`; check that tests and types still pass.',
+      '- Do not publish anything on GitHub or push automatically; leave the changes ready in the worktree.',
+    ].join('\n'),
+
   generalComment: 'general comment',
   reviewItem: (state: string, author: string, body: string): string => `- [Review ${state}] @${author}: ${body || '(changes requested)'}`,
 

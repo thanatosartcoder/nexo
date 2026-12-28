@@ -1,8 +1,8 @@
-import { Bot, Code2, Cpu, FolderKanban, Plug, Route, SlidersHorizontal, type LucideIcon } from 'lucide-react';
+import { Bot, Code2, Cpu, FolderKanban, Plug, Route, SlidersHorizontal, Sparkles, type LucideIcon } from 'lucide-react';
 import type { MessageKey } from '../../i18n';
 import { readKey, writeKey } from '../../state/safeStorage';
 
-export type SettingsSection = 'general' | 'routing' | 'local' | 'providers' | 'code' | 'workspaces' | 'integrations';
+export type SettingsSection = 'general' | 'routing' | 'local' | 'providers' | 'code' | 'workspaces' | 'integrations' | 'lumi';
 export const SETTINGS_SECTION_KEY = 'nexo.settings.section';
 
 export const SETTINGS_SECTIONS: readonly { id: SettingsSection; label: MessageKey; icon: LucideIcon }[] = [
@@ -13,6 +13,7 @@ export const SETTINGS_SECTIONS: readonly { id: SettingsSection; label: MessageKe
   { id: 'code', label: 'settings.sections.code', icon: Code2 },
   { id: 'workspaces', label: 'settings.sections.workspaces', icon: FolderKanban },
   { id: 'integrations', label: 'settings.sections.integrations', icon: Plug },
+  { id: 'lumi', label: 'settings.sections.lumi', icon: Sparkles },
 ];
 
 const IDS = new Set<string>(SETTINGS_SECTIONS.map((s) => s.id));

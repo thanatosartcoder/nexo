@@ -1,7 +1,20 @@
 import { now, type GlobalDb, type HubDb } from '@hub/db';
-import type { ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import type { FixRef, ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
 
 type Row = Record<string, any>;
+
+/** An error sent to an agent (Fase 22 §4). `auto` = launched by the automatic mode. */
+export interface AutomationJob {
+  errorKey: string;
+  taskId: string;
+  kind: FixRef['kind'];
+  auto: boolean;
+  createdAt: string;
+}
+
+function toAutomationJob(r: Row): AutomationJob {
+  return { errorKey: r.error_key, taskId: r.task_id, kind: r.kind, auto: r.auto === 1, createdAt: r.created_at };
+}
 
 /** Settings keys shared across all open repos in a Workspace (ADR-0022). */
 const GLOBAL_SETTING_KEYS = new Set(['router', 'default_model']);
@@ -257,6 +270,42 @@ export class CoreRepo {
       .run(t.runId, t.ok ? 1 : 0, t.durationMs, t.tail ?? null, now());
   }
 
+  /** The task's most recent failed project test run (Fase 22: `testsFailed` fixes). */
+  lastFailedTestRun(taskId: string): { runId: string; durationMs: number; tail?: string } | undefined {
+    const r = this.db
+      .prepare(
+        `SELECT t.run_id, t.duration_ms, t.tail FROM test_runs t JOIN runs r ON r.id = t.run_id
+         WHERE r.task_id = ? AND t.ok = 0 ORDER BY t.at DESC, r.started_at DESC LIMIT 1`,
+      )
+      .get(taskId) as { run_id: string; duration_ms: number; tail: string | null } | undefined;
+    return r ? { runId: r.run_id, durationMs: r.duration_ms, ...(r.tail ? { tail: r.tail } : {}) } : undefined;
+  }
+
+  // ── Automation jobs (Fase 22): one row per error sent to an agent ─────────
+
+  automationJob(errorKey: string): AutomationJob | undefined {
+    const r = this.db.prepare('SELECT * FROM automation_jobs WHERE error_key = ?').get(errorKey) as Row | undefined;
+    return r ? toAutomationJob(r) : undefined;
+  }
+
+  automationJobsForTask(taskId: string): AutomationJob[] {
+    return (this.db.prepare('SELECT * FROM automation_jobs WHERE task_id = ? ORDER BY created_at, rowid').all(taskId) as Row[]).map(toAutomationJob);
+  }
+
+  /**
+   * Records the job for an error key, replacing any earlier one's task, kind and time. `auto` is sticky: a manual
+   * re-send never erases an automatic launch, which the loop guard relies on.
+   */
+  insertAutomationJob(j: { errorKey: string; taskId: string; kind: FixRef['kind']; auto: boolean }): void {
+    this.db
+      .prepare(
+        `INSERT INTO automation_jobs (error_key, task_id, kind, auto, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(error_key) DO UPDATE SET task_id = excluded.task_id, kind = excluded.kind,
+           auto = MAX(automation_jobs.auto, excluded.auto), created_at = excluded.created_at`,
+      )
+      .run(j.errorKey, j.taskId, j.kind, j.auto ? 1 : 0, now());
+  }
+
   workflowTestRuns(workflowRunId: string): Map<string, { ok: boolean; durationMs: number; tail?: string }> {
     const rows = this.db
       .prepare(
@@ -380,8 +429,10 @@ export class CoreRepo {
     return (this.db.prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT ?').all(limit) as Row[]).map((r) => this.toRun(r));
   }
 
-  lastRun(taskId: string): Run | undefined {
-    const r = this.db.prepare('SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(taskId) as Row | undefined;
+  /** `skipCancelled`: the latest run that was not cancelled (a cancel is the person's choice, not an outcome). */
+  lastRun(taskId: string, opts: { skipCancelled?: boolean } = {}): Run | undefined {
+    const where = opts.skipCancelled ? "task_id = ? AND status != 'cancelled'" : 'task_id = ?';
+    const r = this.db.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY started_at DESC, rowid DESC LIMIT 1`).get(taskId) as Row | undefined;
     return r ? this.toRun(r) : undefined;
   }
 

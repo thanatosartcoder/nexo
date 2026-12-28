@@ -214,6 +214,13 @@ export const MIGRATIONS: string[] = [
   `ALTER TABLE workflow_runs ADD COLUMN note_msg TEXT;`,
   // 18 · Fase 19: why the router chose a model (JSON RouteStep[]).
   `ALTER TABLE tasks ADD COLUMN route_steps TEXT;`,
+  // 19 · Fase 22: one row per error sent to an agent (automation.fix), so the same error is not fixed twice.
+  `
+  CREATE TABLE automation_jobs (
+    error_key TEXT PRIMARY KEY, task_id TEXT NOT NULL, kind TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+  );
+  CREATE INDEX automation_jobs_task ON automation_jobs(task_id);
+  `,
 ];
 
 /** Created separately: vec0 needs the sqlite-vec extension loaded. */

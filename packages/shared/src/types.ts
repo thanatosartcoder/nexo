@@ -580,7 +580,47 @@ export interface HubSettings {
   local?: LocalSettings;
   /** Model for the app's own work (classifier, flow generation, city organizing); cloud fallback when it fails. */
   internalModel?: string;
+  /** Automatic mode: Lumi sends failures to an agent by herself (Fase 22). The core always fills it with defaults. */
+  automation?: AutomationSettings;
+  /** How much Lumi talks about the current screen (Fase 22). Undefined = 'normal'. */
+  lumiChatter?: LumiChatter;
 }
+
+export type LumiChatter = 'quiet' | 'normal' | 'chatty';
+
+/** Which kinds of error the automatic mode may send to an agent (Fase 22). */
+export interface AutomationKinds {
+  ci: boolean;
+  taskFailed: boolean;
+  testsFailed: boolean;
+  conflicts: boolean;
+}
+
+/** Automatic mode settings (Fase 22 §5). The agent always stops in review: never push, merge or comment. */
+export interface AutomationSettings {
+  enabled: boolean;
+  kinds: AutomationKinds;
+  /** Automatic launches per local day. */
+  dailyCap: number;
+  /** 'mine' = only PRs authored by the signed-in gh user; tasks always count. */
+  scope: 'mine' | 'all';
+}
+
+/** A partial automation patch: `settings.update` deep-merges it with the stored value. */
+export type AutomationPatch = Partial<Omit<AutomationSettings, 'kinds'>> & { kinds?: Partial<AutomationKinds> };
+
+/** An error that can be sent to an agent with `automation.fix` (Fase 22 §4). */
+export type FixRef =
+  | { kind: 'ci'; pr: number; runId?: string }
+  | { kind: 'taskFailed'; taskId: string }
+  | { kind: 'testsFailed'; taskId: string }
+  | { kind: 'conflict'; pr: number }
+  | { kind: 'conflict'; taskId: string };
+
+/** Why `automation.fix` did not launch an agent (the cap and quota are the automatic mode's, in `AutomationSkipReason`). */
+export type FixFailReason = 'duplicate' | 'error';
+/** Why the automatic mode did not send an agent for an error (Fase 22 §5). */
+export type AutomationSkipReason = 'kind' | 'scope' | 'loop' | 'cap' | 'quota' | 'duplicate' | 'error';
 
 /** Diagnostic check status for Nexo Doctor (Plan 4, Fase 14.3). */
 export type DoctorStatus = 'ok' | 'warn' | 'error';

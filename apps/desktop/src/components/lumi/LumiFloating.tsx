@@ -5,12 +5,18 @@ import { BUBBLE_GAP, dockBox, isDrag, nearestCorner, sectionLift, type LumiCorne
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
+import { bubbleClickIgnored, type LumiBubble } from '../../state/lumiBubbles';
 
 // Only opens on click, so it stays out of the main chunk.
 const LumiPanel = lazy(() => import('./LumiPanel').then((m) => ({ default: m.LumiPanel })));
 // The checklist arc and the celebration confetti live in their own small chunk.
 const LumiFx = lazy(() => import('./Confetti'));
 
+/** The bubble's "Send to an agent" button: sends the fix without the bubble's own click (open the target, dismiss). */
+export function sendFixClick(e: { stopPropagation: () => void }, b: LumiBubble, sendFix: (b: LumiBubble) => void): void {
+  e.stopPropagation();
+  sendFix(b);
+}
 
 export function LumiFloating() {
   const enabled = useMascotEnabled();
@@ -35,6 +41,7 @@ function Floating() {
   const lumiHover = useHub((s) => s.lumiHover);
   const lumiOpenTarget = useHub((s) => s.lumiOpenTarget);
   const lumiDismiss = useHub((s) => s.lumiDismiss);
+  const lumiSendFix = useHub((s) => s.lumiSendFix);
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   const [overBubble, setOverBubble] = useState(false);
@@ -216,7 +223,9 @@ function Floating() {
           aria-live="polite"
           onMouseEnter={() => setOverBubble(true)}
           onMouseLeave={() => setOverBubble(false)}
-          onClick={() => {
+          onClick={(e) => {
+            // A click on the disabled "sending" button reaches the bubble: it must not open or dismiss it.
+            if (bubbleClickIgnored(e.target, current)) return;
             lumiOpenTarget(current);
             // The bubble unmounts under the pointer, so no mouseleave will clear the hover pause.
             setOverBubble(false);
@@ -234,6 +243,18 @@ function Floating() {
         >
           <Lumi size="md" mood={current.mood} label={label} />
           <span className="pr-2 text-[13px] text-text-2">{uiText(current.text)}</span>
+          {current.action && (
+            <button
+              type="button"
+              data-lumi-action
+              disabled={current.action.state === 'sending'}
+              onClick={(e) => sendFixClick(e, current, lumiSendFix)}
+              className="rounded-full px-3 text-[12.5px] text-cta hover:bg-glass-hover"
+              style={{ minHeight: 32, flexShrink: 0, whiteSpace: 'nowrap', opacity: current.action.state === 'sending' ? 0.6 : undefined }}
+            >
+              {t(current.action.state === 'sending' ? 'lumi.fix.sending' : 'lumi.fix.send')}
+            </button>
+          )}
         </div>
       )}
     </>

@@ -1,4 +1,4 @@
-import { HubError, LOCAL_API_KEY_MASK, msg, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RoutePreview, type RouteStep, type SettingsPatch, type UsageEvent } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, msg, type AutomationPatch, type AutomationSettings, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RoutePreview, type RouteStep, type SettingsPatch, type UsageEvent } from '@hub/shared';
 import {
   CLASSIFY_SCHEMA,
   DEFAULT_CRITICAL_MODULES,
@@ -29,6 +29,25 @@ export const DEFAULT_SETTINGS: HubSettings = {
   effort: 'medium',
   allowedCommands: DEFAULT_ALLOWED_COMMANDS,
 };
+
+/** Automatic mode defaults (Fase 22 §5): off, every kind on, 3 a day, only my PRs. */
+export const DEFAULT_AUTOMATION: AutomationSettings = {
+  enabled: false,
+  kinds: { ci: true, taskFailed: true, testsFailed: true, conflicts: true },
+  dailyCap: 3,
+  scope: 'mine',
+};
+
+/** Deep-merges an automation patch over a base value (and `kinds` over its kinds); absent values keep the base. */
+export function mergeAutomation(base: AutomationSettings, patch?: AutomationPatch | null): AutomationSettings {
+  if (!patch) return base;
+  const { kinds, ...top } = patch;
+  const defined = <T extends object>(o: T): Partial<T> =>
+    Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+  const next = { ...base, ...defined(top), kinds: { ...base.kinds, ...(kinds ? defined(kinds) : {}) } };
+  const cap = Number(next.dailyCap);
+  return { ...next, dailyCap: Number.isFinite(cap) ? Math.min(20, Math.max(1, Math.round(cap))) : DEFAULT_AUTOMATION.dailyCap };
+}
 
 const HOUR = 3_600_000;
 /** Cheap classifier models, in order of preference (NOTES: Haiku answers clean JSON). */
@@ -71,7 +90,12 @@ export class Routing {
         base = DEFAULT_SETTINGS;
       }
     }
-    base = { ...base, table: normalizeTable(base.table) };
+    base = {
+      ...base,
+      table: normalizeTable(base.table),
+      automation: mergeAutomation(DEFAULT_AUTOMATION, base.automation),
+      lumiChatter: base.lumiChatter ?? 'normal',
+    };
     // An empty internal model means "use the cloud order"; it is never kept as a value.
     if (base.internalModel === '') {
       const { internalModel: _unset, ...rest } = base;
@@ -85,7 +109,7 @@ export class Routing {
   }
 
   updateSettings(patch: SettingsPatch): HubSettings {
-    const { testCommand, table: sentTable, ...rest } = patch;
+    const { testCommand, table: sentTable, automation: sentAutomation, ...rest } = patch;
     // `table: null` restores the built-in table.
     const globalPatch: Partial<HubSettings> = { ...rest, ...(sentTable === null ? { table: DEFAULT_TABLE } : sentTable ? { table: sentTable } : {}) };
     // Validate before touching anything, so a bad table saves nothing.
@@ -111,6 +135,8 @@ export class Routing {
       const { apiKey: _clear, ...noKey } = globalPatch.local;
       globalPatch.local = noKey;
     }
+    // `automation` and `automation.kinds` merge with the current value, like `local`'s key above.
+    if (sentAutomation) globalPatch.automation = mergeAutomation(globalCurrent.automation ?? DEFAULT_AUTOMATION, sentAutomation);
     const nextGlobal: Partial<HubSettings> = { ...globalCurrent, ...globalPatch };
     // `internalModel: ''` unsets it (JSON drops `undefined`, so the UI cannot send that).
     if (globalPatch.internalModel === '') delete nextGlobal.internalModel;

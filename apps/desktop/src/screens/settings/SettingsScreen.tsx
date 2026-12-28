@@ -10,6 +10,7 @@ import { ProvidersSection } from './ProvidersSection';
 import { CodeSection } from './CodeSection';
 import { WorkspacesSection } from './WorkspacesSection';
 import { IntegrationsSection } from './IntegrationsSection';
+import { LumiSection } from './LumiSection';
 
 const BODY: Record<SettingsSection, ComponentType> = {
   general: GeneralSection,
@@ -19,6 +20,7 @@ const BODY: Record<SettingsSection, ComponentType> = {
   code: CodeSection,
   workspaces: WorkspacesSection,
   integrations: IntegrationsSection,
+  lumi: LumiSection,
 };
 
 /** Below this width the section menu becomes a horizontal strip above the panel. */

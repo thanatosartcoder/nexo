@@ -6,9 +6,11 @@ import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
 import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
-import { dismiss, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
-import { LUMI_EVENT_TYPES, bubbleFor } from './lumiEvents';
+import { coverFix, dismiss, enqueue, hasErrorOfFamily, hasExploreBubble, hasFixBubble, pause, placeBubble, resume, setFixState, tick, type BubbleQueue, type CoveredFix, type LumiBubble } from './lumiBubbles';
+import { chatterAllows, screenSummary, summaryEventFor, summarySnapshot } from './screenSummary';
+import { LUMI_EVENT_TYPES, applyFixResult, bubbleFor, knownMergeable, type KnownMergeable } from './lumiEvents';
 import { readKey, writeKey } from './safeStorage';
+import { prOpenKey, prOpenSummary, prSaidCache, type PrSaid } from './prSummary';
 import { CHECKLIST, checklistFrom, readChecklist, writeChecklist, type ChecklistState } from './checklist';
 import { REVEAL_MS, exploreBubbles, markRepoSeen, readSeenRepos, seedSeenRepos } from './lumiExplore';
 import { emitShellEvent } from './shellBus';
@@ -295,7 +297,23 @@ interface HubState {
   lumiTick: (now: number) => void;
   lumiHover: (on: boolean, now: number) => void;
   lumiOpenTarget: (b: LumiBubble) => void;
+  /** "Send to an agent" on the current bubble: sends `automation.fix` and holds the bubble until the result. */
+  lumiSendFix: (b: LumiBubble) => void;
+  /** Fixes the automatic mode sent an agent to lately: their error bubbles are not offered again. */
+  lumiLaunched: CoveredFix[];
+  /** Last known mergeable state per PR (UNKNOWN skipped), for the "newly conflicting" bubble. */
+  lumiMergeable: KnownMergeable;
   lumiDismiss: () => void;
+  /**
+   * Lumi says the current section's most important sentence (Fase 22 §2), once per key and session, filtered by
+   * `lumiChatter`. Called on entering a section and after the events that can change its summary; never on a timer.
+   */
+  maybeSayScreen: () => void;
+  /**
+   * On the PRs screen, Lumi says what matters about the open PR (CI failed, conflict, ready; running when chatty), once
+   * per PR state, remembered across restarts. Called on selecting a PR and after pr.listed / pr.detailed.
+   */
+  maybeSayPr: () => void;
   /** Task ids whose model switch was undone (newest first, max 5): the panel hides their Undo. */
   lumiUndone: string[];
   /** Corner Lumi floats in and whether it is collapsed to a small bubble; remembered in localStorage. */
@@ -340,6 +358,16 @@ const OPEN_FLOW = new Set(['running', 'paused']);
 
 let toastSeq = 0;
 let lumiSeq = 0;
+/** Screen-summary keys Lumi already said this session (Fase 22 §2); cleared on a repo switch. */
+const screenSaid = new Set<string>();
+/** Tests only: forget what was said. */
+export const resetScreenSaid = (): void => screenSaid.clear();
+/** PR states Lumi already spoke about (localStorage, read on first use). */
+let prSaid: PrSaid | undefined;
+/** Tests only: a fresh cache over this storage (a "restart"). */
+export const resetPrSaid = (storage?: Pick<Storage, 'getItem' | 'setItem'>): void => {
+  prSaid = prSaidCache(storage);
+};
 let exploreTimer: ReturnType<typeof setTimeout> | undefined;
 function startExploring(repo: string): void {
   clearTimeout(exploreTimer);
@@ -406,6 +434,8 @@ export const useHub = create<HubState>((set, get) => ({
   },
   lumiBubbles: { queue: [] },
   lumiHistory: [],
+  lumiLaunched: [],
+  lumiMergeable: {},
   lumiUndone: [],
   lumiDock: readLumiDock(),
   welcomeOpen: false,
@@ -458,7 +488,10 @@ export const useHub = create<HubState>((set, get) => ({
     } else {
       set({ prSelectedNumber: number });
     }
-    if (number !== undefined) get().send({ c: 'pr.detail', number });
+    if (number !== undefined) {
+      get().send({ c: 'pr.detail', number });
+      get().maybeSayPr();
+    }
   },
   loadPrDiff: (number) => {
     if (get().prDiffErrors[number]) {
@@ -524,7 +557,10 @@ export const useHub = create<HubState>((set, get) => ({
   toasts: [],
   send: () => {},
 
-  setSection: (section) => set(get().exploring && section !== 'map' ? { section, exploring: undefined } : { section }),
+  setSection: (section) => {
+    set(get().exploring && section !== 'map' ? { section, exploring: undefined } : { section });
+    get().maybeSayScreen();
+  },
   dismissStarter: () => set({ starterFor: undefined }),
   openSettings: (section) => {
     const next = section ?? get().settingsSection;
@@ -612,10 +648,58 @@ export const useHub = create<HubState>((set, get) => ({
     } else if (b.target?.type === 'quotas') get().setSection('quotas');
   },
 
+  lumiSendFix: (b) => {
+    if (!b.action || b.action.state === 'sending') return;
+    const fix = b.action.fix;
+    set({ lumiBubbles: setFixState(get().lumiBubbles, b.id, 'sending', Date.now()) });
+    try {
+      get().send({ c: 'automation.fix', fix });
+    } catch {
+      set({ lumiBubbles: setFixState(get().lumiBubbles, b.id, 'failed', Date.now(), { key: 'lumi.fix.sendFailed' }) });
+    }
+  },
+
   lumiDismiss: () => {
     const before = get().lumiBubbles;
     const next = dismiss(before);
     if (next !== before) set({ lumiBubbles: next });
+  },
+
+  maybeSayScreen: () => {
+    const s = get();
+    // Lumi is off or hidden behind the welcome, or still narrating the first visit: nothing is said (nor marked).
+    if (s.settings?.mascot === false || s.welcomeOpen || hasExploreBubble(s.lumiBubbles)) return;
+    const snap = summarySnapshot(s.section, s);
+    const sum = snap && screenSummary(s.section, snap);
+    if (!sum || screenSaid.has(sum.key) || !chatterAllows(s.settings?.lumiChatter, sum.level)) return;
+    // Marked even when an error bubble for the same fix, or an error event bubble of the same family, is already
+    // there: that bubble said it (a plural CI or failed-task event bubble has no fix to compare).
+    screenSaid.add(sum.key);
+    if (sum.level === 'error' && s.section === 'tasks' && hasErrorOfFamily(s.lumiBubbles, 'tasks')) return;
+    const now = Date.now();
+    const b: LumiBubble = { id: ++lumiSeq, at: now, kind: 'screen', mood: sum.mood, text: sum.text, ...(sum.target ? { target: sum.target } : {}), ...(sum.action ? { action: sum.action } : {}) };
+    const next = placeBubble(s.lumiBubbles, b, now, undefined, s.lumiLaunched);
+    if (next !== s.lumiBubbles) set({ lumiBubbles: next });
+  },
+
+  maybeSayPr: () => {
+    const s = get();
+    const n = s.prSelectedNumber;
+    if (s.section !== 'prs' || n === undefined) return;
+    // Same skips as the screen summary: none of them marks the state as said.
+    if (s.settings?.mascot === false || s.welcomeOpen || hasExploreBubble(s.lumiBubbles)) return;
+    const pr = s.prs.find((p) => p.number === n) ?? s.prDetails[n];
+    const sum = pr && prOpenSummary(pr);
+    if (!pr || !sum || !chatterAllows(s.settings?.lumiChatter, sum.level)) return;
+    const key = prOpenKey(s.repoPath ?? '', pr, sum);
+    const said = (prSaid ??= prSaidCache());
+    if (said.has(key)) return;
+    said.add(key);
+    const now = Date.now();
+    // An error bubble for the same fix (or a recent automatic launch) already told the user: marked, not repeated.
+    if (sum.action && hasFixBubble(s.lumiBubbles, sum.action.fix, s.lumiLaunched, now)) return;
+    const b: LumiBubble = { id: ++lumiSeq, at: now, kind: 'screen', mood: sum.mood, text: sum.text, ...(sum.target ? { target: sum.target } : {}), ...(sum.action ? { action: sum.action } : {}) };
+    set({ lumiBubbles: enqueue(s.lumiBubbles, b) });
   },
 
   apply: (e) => {
@@ -652,9 +736,38 @@ export const useHub = create<HubState>((set, get) => ({
           prevExhausted: allChainsExhausted(get().routePreview),
           proposal: get().proposal,
           prefs: get().settings?.notifications,
+          runs: get().runs,
+          repoPath: get().repoPath,
+          mergeable: get().lumiMergeable,
+          onPrs: get().section === 'prs',
         })
       : undefined;
-    if (bubble) set({ lumiBubbles: enqueue(get().lumiBubbles, { ...bubble, id: ++lumiSeq, at: Date.now() }) });
+    // A bubble that replaced the current one in place is shown now: record it and flash like lumiTick does.
+    const shownNow = (b: LumiBubble | undefined, now: number) =>
+      b
+        ? {
+            lumiHistory: [b, ...get().lumiHistory].slice(0, 5),
+            ...(b.mood === 'success' || b.mood === 'error' ? { lumiFlash: { mood: b.mood, until: now + LUMI_FLASH_MS } } : {}),
+          }
+        : {};
+    if (bubble) {
+      const now = Date.now();
+      const before = get().lumiBubbles;
+      const full: LumiBubble = { ...bubble, id: ++lumiSeq, at: now };
+      // An automatic launch takes the place of the error bubble it answers, so the error is not offered twice.
+      const replaces = e.t === 'automation.launched' ? e.fix : undefined;
+      const next = placeBubble(before, full, now, replaces, get().lumiLaunched);
+      set({ lumiBubbles: next, ...shownNow(next.current === full && before.current !== full ? full : undefined, now) });
+    }
+    // Remembered even without a bubble (preference off): its error, if it shows up later, is not offered.
+    if (mascotOn && e.t === 'automation.launched' && !(e.repoPath && get().repoPath && e.repoPath !== get().repoPath)) {
+      set({ lumiLaunched: coverFix(get().lumiLaunched, e.fix, Date.now()) });
+    }
+    if (mascotOn && e.t === 'automation.result' && !e.auto) {
+      const now = Date.now();
+      const { queue, shown } = applyFixResult(get().lumiBubbles, e, now, ++lumiSeq, get().settings?.notifications);
+      if (queue !== get().lumiBubbles) set({ lumiBubbles: queue, ...shownNow(shown, now) });
+    }
 
     // Read before the switch mutates state; the checklist itself runs after it, so a cheer queues behind the narration.
     const prevRules = get().rules.length;
@@ -665,6 +778,7 @@ export const useHub = create<HubState>((set, get) => ({
         flushScheduled = false;
         const s = e.snapshot;
         const switchedRepo = Boolean(get().repoPath && s.repoPath && get().repoPath !== s.repoPath);
+        if (switchedRepo) screenSaid.clear();
         if (isThemeId(s.settings?.theme) && s.settings.theme !== get().theme) {
           applyTheme(s.settings.theme);
         }
@@ -713,6 +827,8 @@ export const useHub = create<HubState>((set, get) => ({
           prLoading: false,
           ...(switchedRepo
             ? {
+                lumiLaunched: [],
+                lumiMergeable: {},
                 output: {},
                 diffs: {},
                 arenaDiffs: {},
@@ -957,6 +1073,7 @@ export const useHub = create<HubState>((set, get) => ({
           prError: e.error,
           prLoading: false,
           prSelectedNumber: nextSelected,
+          lumiMergeable: knownMergeable(get().lumiMergeable, e.prs),
         });
         break;
       }
@@ -980,6 +1097,7 @@ export const useHub = create<HubState>((set, get) => ({
             ? { ...s.prDetailErrors, [e.detail.number]: undefined }
             : s.prDetailErrors,
           prUpdatedAt: e.updatedAt,
+          lumiMergeable: knownMergeable(s.lumiMergeable, [e.detail]),
         }));
         break;
       }
@@ -1207,6 +1325,10 @@ export const useHub = create<HubState>((set, get) => ({
       default:
         break;
     }
+
+    // Only the events that can change what the current section's summary says.
+    if (summaryEventFor(get().section, e.t)) get().maybeSayScreen();
+    if (e.t === 'pr.listed' || e.t === 'pr.detailed') get().maybeSayPr();
 
     // Getting-started checklist: an event that really does the thing checks it off (never unchecks).
     const cl = get().checklist;

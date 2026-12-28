@@ -201,6 +201,9 @@ export class Workspace implements CoreTarget {
       this.emit(e);
     } else if (e.t === 'notice') {
       this.emit({ ...e, repo: name });
+    } else if (e.t === 'automation.result' || e.t === 'automation.launched' || e.t === 'automation.capReached' || e.t === 'automation.skipped') {
+      // The automatic mode runs in every open repo; the desktop must hear its launches wherever they happen.
+      this.emit({ ...e, repoPath: e.repoPath ?? repoPath });
     } else if (e.t === 'workflow.finished') {
       this.emit(noticeEvent('info', msg('workspace.flowFinished', { repo: name, flow: e.slug })));
     }
@@ -450,6 +453,10 @@ export class Workspace implements CoreTarget {
           await this.active().orchestrator.handle(cmd);
           // The adapters are shared: when the active repo reloads its catalog, the others must follow.
           if (cmd.c === 'models.refresh' || cmd.patch.local !== undefined) await this.reloadInactiveCatalogs();
+          // The automation settings are global: every repo's open-PR poll starts or stops with them.
+          if (cmd.c === 'settings.update' && cmd.patch.automation !== undefined) {
+            for (const [p, entry] of this.entries) if (p !== this.activePath) entry.orchestrator.syncAutomation();
+          }
           return;
         case 'report.get': {
           const active = this.active();
