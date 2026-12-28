@@ -14,8 +14,8 @@ export function initialsOf(login: string, name?: string): string {
   return letters.toUpperCase();
 }
 
-/** True when `value` is shaped like a GitHub login (commit authors can be plain names). */
-export function isLoginLike(value: string): boolean {
+/** Defensive guard: never request an avatar for something that is not shaped like a GitHub login. */
+function isLoginLike(value: string): boolean {
   return /^(app\/)?[A-Za-z0-9-]+(\[bot\])?$/.test(value);
 }
 

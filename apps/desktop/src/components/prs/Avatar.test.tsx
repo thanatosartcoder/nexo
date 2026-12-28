@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { avatarUrl, type PrSummary } from '@hub/shared';
-import { Avatar, initialsOf, isLoginLike } from './Avatar';
+import { Avatar, initialsOf } from './Avatar';
 import { ProfileAnchor } from './ProfileAnchor';
-import { PrListCard } from '../../screens/PrsScreen';
+import { CommitAuthor, PrListCard } from '../../screens/PrsScreen';
 
 describe('initialsOf', () => {
   it('takes up to two uppercase letters from the login', () => {
@@ -24,10 +24,19 @@ describe('initialsOf', () => {
   });
 });
 
-describe('isLoginLike', () => {
-  it('accepts logins and rejects plain names', () => {
-    expect(isLoginLike('octo-cat')).toBe(true);
-    expect(isLoginLike('Jane Doe')).toBe(false);
+describe('<CommitAuthor>', () => {
+  it('shows a plain git name with no avatar or anchor when there is no GitHub login', () => {
+    for (const author of ['Alice', 'root', 'Jane Doe']) {
+      const out = renderToString(<CommitAuthor commit={{ author }} />);
+      expect(out).not.toContain('<img');
+      expect(out).not.toContain('data-login');
+      expect(out).toContain(author);
+    }
+  });
+  it('shows the avatar and anchor for a real GitHub login', () => {
+    const out = renderToString(<CommitAuthor commit={{ author: 'ana', authorLogin: 'ana' }} />);
+    expect(out).toContain('data-login="ana"');
+    expect(out).toContain(`src="${avatarUrl('ana', 32).replace(/&/g, '&amp;')}"`);
   });
 });
 

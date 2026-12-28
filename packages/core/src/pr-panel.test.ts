@@ -549,6 +549,7 @@ describe('PrPanelService', () => {
       ],
       commits: [
         { oid: 'abc123', messageHeadline: 'fix: handle empty diff', authors: [{ login: 'ana' }], committedDate: '2026-12-01T12:30:00Z' },
+        { oid: 'def456', messageHeadline: 'chore: local fix', authors: [{ login: '', name: 'Alice', email: 'a@x.dev' }], committedDate: '2026-12-01T12:40:00Z' },
       ],
       files: [{ path: 'src/parser.ts', additions: 10, deletions: 2 }],
     };
@@ -581,7 +582,9 @@ describe('PrPanelService', () => {
     expect(detail.reviewThreads).toHaveLength(1);
     expect(detail.reviewThreads[0]!.map((c) => c.id)).toEqual([100, 101]);
     expect(detail.commits).toEqual([
-      { oid: 'abc123', messageHeadline: 'fix: handle empty diff', author: 'ana', committedDate: '2026-12-01T12:30:00Z' },
+      { oid: 'abc123', messageHeadline: 'fix: handle empty diff', author: 'ana', authorLogin: 'ana', committedDate: '2026-12-01T12:30:00Z' },
+      // A git name with no GitHub login keeps the name but gets no authorLogin.
+      { oid: 'def456', messageHeadline: 'chore: local fix', author: 'Alice', committedDate: '2026-12-01T12:40:00Z' },
     ]);
     expect(detail.files).toEqual([{ path: 'src/parser.ts', additions: 10, deletions: 2 }]);
 

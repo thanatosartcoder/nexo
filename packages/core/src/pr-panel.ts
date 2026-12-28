@@ -627,10 +627,18 @@ function mapCommits(raw: unknown): PrCommitEntry[] {
               : typeof singleAuthor?.name === 'string' && singleAuthor.name
                 ? singleAuthor.name
                 : 'unknown';
+      // Only a real GitHub login (never a git name) may drive an avatar or profile lookup.
+      const authorLogin =
+        typeof firstAuthor?.login === 'string' && firstAuthor.login
+          ? firstAuthor.login
+          : typeof singleAuthor?.login === 'string' && singleAuthor.login
+            ? singleAuthor.login
+            : undefined;
       return {
         oid: String(c.oid ?? ''),
         messageHeadline: String(c.messageHeadline ?? ''),
         author,
+        ...(authorLogin ? { authorLogin } : {}),
         committedDate: String(c.committedDate ?? ''),
       };
     });

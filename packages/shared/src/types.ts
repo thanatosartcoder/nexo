@@ -1076,7 +1076,10 @@ export interface PrReviewEntry {
 export interface PrCommitEntry {
   oid: string;
   messageHeadline: string;
+  /** GitHub login when known, else the git author name. */
   author: string;
+  /** Set only when gh gives a real GitHub login for the commit author. */
+  authorLogin?: string;
   committedDate: string;
 }
 

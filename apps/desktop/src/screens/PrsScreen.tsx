@@ -45,7 +45,7 @@ import { PrCreateModal } from '../components/PrCreateModal';
 import { MarkdownView } from '../components/MarkdownView';
 import { Glass, Pill, cx } from '../components/primitives';
 import { EmptyState } from '../components/EmptyState';
-import { Avatar, isLoginLike } from '../components/prs/Avatar';
+import { Avatar } from '../components/prs/Avatar';
 import { ProfileAnchor } from '../components/prs/ProfileAnchor';
 import { useHub } from '../state/store';
 import { slotParts, uiText, type UiText } from '../state/uiText';
@@ -183,6 +183,17 @@ const HighlightedCode = memo(function HighlightedCode({ text, filePath }: { text
     </>
   );
 });
+
+/** Commit author: avatar + anchor only for a real GitHub login, plain git name otherwise. */
+export function CommitAuthor({ commit }: { commit: Pick<PrCommitEntry, 'author' | 'authorLogin'> }) {
+  if (!commit.authorLogin) return <span className="truncate">{commit.author}</span>;
+  return (
+    <ProfileAnchor login={commit.authorLogin}>
+      <Avatar login={commit.authorLogin} size={16} />
+      <span className="truncate">{commit.authorLogin}</span>
+    </ProfileAnchor>
+  );
+}
 
 export const PrListCard = memo(function PrListCard({
   pr,
@@ -682,7 +693,7 @@ const ReviewThreadCard = memo(function ReviewThreadCard({
                 <Avatar login={comment.author} size={16} />
                 <span className="truncate font-medium text-text">@{comment.author}</span>
               </ProfileAnchor>
-              <span className="text-text-muted">{ago(comment.createdAt)}</span>
+              <span className="text-text-muted" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{ago(comment.createdAt)}</span>
             </div>
             <MarkdownView content={comment.body} compact className="mt-1.5" />
           </div>
@@ -1596,13 +1607,14 @@ export function PrsScreen() {
                               key={rev.id}
                               title={rev.body || `${rev.author}: ${metaLabel}`}
                               className={cx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px]', meta.cls)}
+                              style={{ minWidth: 0, maxWidth: '100%' }}
                             >
-                              <Icon size={12} />
+                              <Icon size={12} style={{ flexShrink: 0 }} />
                               <ProfileAnchor login={rev.author}>
                                 <Avatar login={rev.author} size={16} />
-                                <span className="font-medium">@{rev.author}</span>
+                                <span className="truncate font-medium">@{rev.author}</span>
                               </ProfileAnchor>
-                              <span>· {metaLabel}</span>
+                              <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>· {metaLabel}</span>
                             </span>
                           );
                         })}
@@ -1610,12 +1622,13 @@ export function PrsScreen() {
                           <span
                             key={req}
                             className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-text-muted"
+                            style={{ minWidth: 0, maxWidth: '100%' }}
                           >
                             <ProfileAnchor login={req}>
                               <Avatar login={req} size={16} />
-                              <span>@{req}</span>
+                              <span className="truncate">@{req}</span>
                             </ProfileAnchor>
-                            <span>· {t('prs.reviewBadge.pending')}</span>
+                            <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>· {t('prs.reviewBadge.pending')}</span>
                           </span>
                         ))}
                       </div>
@@ -1662,7 +1675,7 @@ export function PrsScreen() {
                                 <Avatar login={rev.author} size={16} />
                                 <span className="truncate font-medium text-text">@{rev.author}</span>
                               </ProfileAnchor>
-                              <span className="text-text-muted">{ago(rev.submittedAt)}</span>
+                              <span className="text-text-muted" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{ago(rev.submittedAt)}</span>
                             </div>
                             <MarkdownView content={rev.body} compact className="mt-1.5" />
                           </div>
@@ -1681,7 +1694,7 @@ export function PrsScreen() {
                               <Avatar login={c.author} size={16} />
                               <span className="truncate font-medium text-text">@{c.author}</span>
                             </ProfileAnchor>
-                            <span className="text-text-muted">{ago(c.createdAt)}</span>
+                            <span className="text-text-muted" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{ago(c.createdAt)}</span>
                           </div>
                           <MarkdownView content={c.body} compact className="mt-1.5" />
                         </div>
@@ -1857,14 +1870,7 @@ export function PrsScreen() {
                                   {commit.messageHeadline}
                                 </p>
                                 <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-text-muted">
-                                  {isLoginLike(commit.author) ? (
-                                    <ProfileAnchor login={commit.author}>
-                                      <Avatar login={commit.author} size={16} />
-                                      <span className="truncate">{commit.author}</span>
-                                    </ProfileAnchor>
-                                  ) : (
-                                    <span className="truncate">{commit.author}</span>
-                                  )}
+                                  <CommitAuthor commit={commit} />
                                   <span style={{ flexShrink: 0 }}>· {ago(commit.committedDate)}</span>
                                 </p>
                               </div>
