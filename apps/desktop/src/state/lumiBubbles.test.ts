@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LUMI_BUBBLE_MS, LUMI_QUEUE_MAX, LUMI_SEND_HOLD_MS, dismiss, enqueue, hasExploreBubble, hasFixBubble, pause, placeBubble, replaceFixBubble, resume, sameFix, setFixState, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
+import { LUMI_BUBBLE_MS, LUMI_QUEUE_MAX, LUMI_COVER_MAX, LUMI_COVER_MS, LUMI_SEND_HOLD_MS, bubbleClickIgnored, coverFix, dismiss, enqueue, hasExploreBubble, hasFixBubble, pause, placeBubble, replaceFixBubble, resume, sameFix, setFixState, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
 import type { FixRef } from '@hub/shared';
 
 const b = (id: number): LumiBubble => ({ id, mood: 'success', text: `b${id}`, kind: 'workflowFinished', at: 0 });
@@ -138,5 +138,38 @@ describe('fix bubbles (Fase 22)', () => {
     let q: BubbleQueue = enqueue(empty, { ...b(0), kind: 'screen' });
     for (let i = 1; i <= LUMI_QUEUE_MAX; i++) q = enqueue(q, b(i));
     expect(q.queue.some((x) => x.kind === 'screen')).toBe(false);
+  });
+  it('an error already covered by a recent automatic launch is not queued (launch before the PR list)', () => {
+    const covered = coverFix([], { kind: 'ci', pr: 5, runId: '7' }, 1000);
+    const err = withFix(1, { kind: 'ci', pr: 5, runId: '7' });
+    expect(placeBubble(empty, err, 2000, undefined, covered)).toBe(empty);
+    expect(hasFixBubble(empty, { kind: 'ci', pr: 5 }, covered, 2000)).toBe(true);
+    // Another error, or the same one once the cover expired, is offered.
+    expect(placeBubble(empty, withFix(2, { kind: 'ci', pr: 6 }), 2000, undefined, covered).queue).toHaveLength(1);
+    expect(placeBubble(empty, err, 1000 + LUMI_COVER_MS, undefined, covered).queue).toHaveLength(1);
+  });
+  it('coverFix keeps the newest LUMI_COVER_MAX and drops expired ones', () => {
+    let list = coverFix([], { kind: 'conflict', pr: 0 }, 0);
+    for (let i = 1; i <= LUMI_COVER_MAX + 5; i++) list = coverFix(list, { kind: 'conflict', pr: i }, i);
+    expect(list).toHaveLength(LUMI_COVER_MAX);
+    expect(list[0]!.fix).toEqual({ kind: 'conflict', pr: LUMI_COVER_MAX + 5 });
+    expect(coverFix(list, { kind: 'conflict', pr: 99 }, LUMI_COVER_MS + 1000)).toHaveLength(1);
+  });
+  it("'failed' sets the text and restarts the clock, so the bubble stays its full lifetime", () => {
+    let q = tick(enqueue(empty, withFix(1, { kind: 'ci', pr: 3 })), 0);
+    q = setFixState(q, 1, 'failed', 4000, { key: 'lumi.fix.sendFailed' });
+    expect(q.current).toMatchObject({ text: { key: 'lumi.fix.sendFailed' }, action: { state: 'failed' } });
+    expect(q.shownAt).toBe(4000);
+    expect(tick(q, 4000 + LUMI_BUBBLE_MS - 1).current?.id).toBe(1);
+    expect(tick(q, 4000 + LUMI_BUBBLE_MS).current).toBeUndefined();
+  });
+  it('the bubble click is ignored on its action button and while sending', () => {
+    const fix: FixRef = { kind: 'ci', pr: 3 };
+    const onButton = { closest: (sel: string) => (sel === '[data-lumi-action]' ? {} : null) };
+    const onText = { closest: () => null };
+    expect(bubbleClickIgnored(onButton, withFix(1, fix))).toBe(true);
+    expect(bubbleClickIgnored(onText, withFix(1, fix))).toBe(false);
+    expect(bubbleClickIgnored(onText, { ...withFix(1, fix), action: { kind: 'fix', fix, state: 'sending' } })).toBe(true);
+    expect(bubbleClickIgnored(null, b(2))).toBe(false);
   });
 });

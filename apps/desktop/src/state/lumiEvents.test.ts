@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LUMI_EVENT_TYPES, applyFixResult, bubbleFor, fixResultBubble } from './lumiEvents';
+import { LUMI_EVENT_TYPES, applyFixResult, bubbleFor, fixResultBubble, knownMergeable } from './lumiEvents';
 import type { BubbleQueue, LumiBubble } from './lumiBubbles';
 
 const task = { id: 't1', title: 'Login' } as never;
@@ -42,7 +42,7 @@ describe('bubbleFor', () => {
     expect(b?.text).toEqual({ key: 'lumi.bubble.switchedPlain' });
   });
   it('LUMI_EVENT_TYPES lists exactly the event types that can bubble', () => {
-    expect([...LUMI_EVENT_TYPES].sort()).toEqual(['automation.capReached', 'automation.launched', 'notice', 'pr.actionResult', 'pr.listed', 'routing.preview', 'switch.confirmed', 'task.diff', 'task.updated', 'workflow.finished']);
+    expect([...LUMI_EVENT_TYPES].sort()).toEqual(['automation.capReached', 'automation.launched', 'notice', 'pr.actionResult', 'pr.detailed', 'pr.listed', 'routing.preview', 'switch.confirmed', 'task.diff', 'task.updated', 'workflow.finished']);
   });
   it('routing.preview turning exhausted -> sleeping, pointing at quotas', () => {
     expect(bubbleFor(ev({ t: 'routing.preview', preview: exhausted }), ctx)).toMatchObject({ mood: 'sleeping', target: { type: 'quotas' }, kind: 'quotaExhausted' });
@@ -122,16 +122,43 @@ describe('error bubbles with "send to an agent" (Fase 22)', () => {
     expect(bubbleFor(ev({ t: 'task.updated', task: { id: 't1', status: 'review' } }), { ...ctx, tasks: [running], runs: [run('failed')] })).toBeUndefined();
     expect(bubbleFor(toTodo, { ...ctx, tasks: [running], runs: [] })).toBeUndefined();
   });
-  it('a newly CONFLICTING PR -> conflict fix with the PR; not on the first list, nor from UNKNOWN', () => {
-    const b = bubbleFor(listed([mergeable(4, 'CONFLICTING')]), { ...ctx, prevPrs: [mergeable(4, 'MERGEABLE')] });
+  it('a PR conflicting now whose last known state was MERGEABLE -> conflict fix with the PR', () => {
+    const b = bubbleFor(listed([mergeable(4, 'CONFLICTING')]), { ...ctx, mergeable: { 4: 'MERGEABLE' } });
     expect(b).toEqual({ mood: 'error', text: { key: 'lumi.bubble.prConflict', params: { n: 4 } }, target: { type: 'pr', number: 4 }, kind: 'prOrCi', action: { kind: 'fix', fix: { kind: 'conflict', pr: 4 } } });
+    expect(bubbleFor(listed([mergeable(4, 'CONFLICTING', 'CLOSED')]), { ...ctx, mergeable: { 4: 'MERGEABLE' } })).toBeUndefined();
+    expect(bubbleFor(listed([mergeable(4, 'CONFLICTING')]), { ...ctx, mergeable: { 4: 'CONFLICTING' } })).toBeUndefined();
+  });
+  it('MERGEABLE -> UNKNOWN -> CONFLICTING bubbles: UNKNOWN does not overwrite the known state', () => {
+    let known = knownMergeable({}, [mergeable(4, 'MERGEABLE')]);
+    expect(bubbleFor(listed([mergeable(4, 'UNKNOWN')]), { ...ctx, mergeable: known })).toBeUndefined();
+    known = knownMergeable(known, [mergeable(4, 'UNKNOWN')]);
+    expect(known).toEqual({ 4: 'MERGEABLE' });
+    expect(bubbleFor(listed([mergeable(4, 'CONFLICTING')]), { ...ctx, mergeable: known })?.action).toEqual({ kind: 'fix', fix: { kind: 'conflict', pr: 4 } });
+  });
+  it('baseline: no conflict bubble on the first list, for a new PR, or for a PR already conflicting at start', () => {
     expect(bubbleFor(listed([mergeable(4, 'CONFLICTING')]), ctx)).toBeUndefined();
-    expect(bubbleFor(listed([mergeable(4, 'CONFLICTING')]), { ...ctx, prevPrs: [mergeable(4, 'UNKNOWN')] })).toBeUndefined();
-    expect(bubbleFor(listed([mergeable(4, 'CONFLICTING')]), { ...ctx, prevPrs: [mergeable(4, 'CONFLICTING')] })).toBeUndefined();
-    expect(bubbleFor(listed([mergeable(4, 'CONFLICTING', 'CLOSED')]), { ...ctx, prevPrs: [mergeable(4, 'MERGEABLE')] })).toBeUndefined();
+    expect(bubbleFor(listed([mergeable(4, 'CONFLICTING')]), { ...ctx, mergeable: {} })).toBeUndefined();
+    expect(bubbleFor(listed([mergeable(9, 'CONFLICTING')]), { ...ctx, mergeable: { 4: 'MERGEABLE' } })).toBeUndefined();
+    // Already conflicting at start: first seen CONFLICTING, then UNKNOWN, then CONFLICTING again.
+    let known = knownMergeable({}, [mergeable(4, 'CONFLICTING')]);
+    known = knownMergeable(known, [mergeable(4, 'UNKNOWN')]);
+    expect(bubbleFor(listed([mergeable(4, 'CONFLICTING')]), { ...ctx, mergeable: known })).toBeUndefined();
+    // First seen UNKNOWN: still no known state, so no bubble.
+    expect(bubbleFor(listed([mergeable(5, 'CONFLICTING')]), { ...ctx, mergeable: knownMergeable({}, [mergeable(5, 'UNKNOWN')]) })).toBeUndefined();
+  });
+  it('knownMergeable keeps the same reference when nothing changes', () => {
+    const known = { 4: 'MERGEABLE' } as const;
+    expect(knownMergeable(known, [mergeable(4, 'MERGEABLE'), mergeable(5, 'UNKNOWN'), { number: 6 } as never])).toBe(known);
+    expect(knownMergeable(known, [mergeable(4, 'CONFLICTING')])).toEqual({ 4: 'CONFLICTING' });
+  });
+  it('pr.detailed revealing a conflict first also bubbles', () => {
+    const detailed = (m: string) => ev({ t: 'pr.detailed', detail: mergeable(4, m), updatedAt: '' });
+    expect(bubbleFor(detailed('CONFLICTING'), { ...ctx, mergeable: { 4: 'MERGEABLE' } })?.action).toEqual({ kind: 'fix', fix: { kind: 'conflict', pr: 4 } });
+    expect(bubbleFor(detailed('CONFLICTING'), ctx)).toBeUndefined();
+    expect(bubbleFor(detailed('MERGEABLE'), { ...ctx, mergeable: { 4: 'MERGEABLE' } })).toBeUndefined();
   });
   it('several newly conflicting PRs -> one summary without action', () => {
-    const b = bubbleFor(listed([mergeable(4, 'CONFLICTING'), mergeable(6, 'CONFLICTING')]), { ...ctx, prevPrs: [mergeable(4, 'MERGEABLE'), mergeable(6, 'MERGEABLE')] });
+    const b = bubbleFor(listed([mergeable(4, 'CONFLICTING'), mergeable(6, 'CONFLICTING')]), { ...ctx, mergeable: { 4: 'MERGEABLE', 6: 'MERGEABLE' } });
     expect(b).toEqual({ mood: 'error', text: { key: 'lumi.bubble.prConflictMany', params: { count: 2 } }, target: { type: 'pr', number: 4 }, kind: 'prOrCi' });
   });
   it('a task merge that clashed (task.diff with conflicts) -> conflict fix with the task', () => {

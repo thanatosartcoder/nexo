@@ -330,6 +330,7 @@ export const en: EnMessages = {
       cap: "I hit today's limit of automatic fixes",
       quota: 'No quota left to send an agent',
       error: "I couldn't send an agent",
+      sendFailed: "I couldn't send it, try again",
     },
     explore: {
       modules: 'Walking through {name}… I found {n, plural, one {1 module} other {# modules}}.',

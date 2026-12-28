@@ -15,7 +15,35 @@ export interface LumiEventContext {
   runs?: Run[];
   /** The repo on screen: automation events from another repo get no bubble (their task ids are not here). */
   repoPath?: string;
+  /** Last known (not UNKNOWN) mergeable state per PR number, before this event. */
+  mergeable?: KnownMergeable;
 }
+
+export type KnownMergeable = Readonly<Record<number, 'MERGEABLE' | 'CONFLICTING'>>;
+
+/** Records each PR's mergeable state, skipping UNKNOWN (GitHub still computing). Same reference when nothing changed. */
+export function knownMergeable(known: KnownMergeable, prs: readonly Pick<PrSummary, 'number' | 'mergeable'>[]): KnownMergeable {
+  let next: Record<number, 'MERGEABLE' | 'CONFLICTING'> | undefined;
+  for (const pr of prs) {
+    const m = pr.mergeable;
+    if ((m === 'MERGEABLE' || m === 'CONFLICTING') && known[pr.number] !== m) (next ??= { ...known })[pr.number] = m;
+  }
+  return next ?? known;
+}
+
+/**
+ * An open PR conflicting now whose last known state was MERGEABLE. A PR never seen with a known state (first list,
+ * new PR, already conflicting at start) is the baseline and does not count; UNKNOWN in between is skipped.
+ */
+const newConflict = (pr: PrSummary, ctx: LumiEventContext): boolean =>
+  pr.state === 'OPEN' && pr.mergeable === 'CONFLICTING' && ctx.mergeable?.[pr.number] === 'MERGEABLE';
+const conflictBubble = (n: number): BubbleDraft => ({
+  mood: 'error',
+  text: { key: 'lumi.bubble.prConflict', params: { n } },
+  target: { type: 'pr', number: n },
+  kind: 'prOrCi',
+  action: { kind: 'fix', fix: { kind: 'conflict', pr: n } },
+});
 
 export type BubbleDraft = Omit<LumiBubble, 'id' | 'at'>;
 type FixResultEvent = Extract<HubEvent, { t: 'automation.result' }>;
@@ -42,6 +70,7 @@ export const LUMI_EVENT_TYPES: ReadonlySet<HubEvent['t']> = new Set<HubEvent['t'
   'routing.preview',
   'pr.actionResult',
   'pr.listed',
+  'pr.detailed',
   'task.updated',
   'task.diff',
   'automation.launched',
@@ -95,13 +124,15 @@ function build(e: HubEvent, ctx: LumiEventContext): BubbleDraft | undefined {
         const fix: FixRef = { kind: 'ci', pr: first.number, ...(runId ? { runId } : {}) };
         return { mood: 'error', text: { key: 'lumi.bubble.ciFailed', params: { n: first.number } }, target: { type: 'pr', number: first.number }, kind: 'prOrCi', action: fixAction(fix) };
       }
-      // Only a PR seen MERGEABLE before: not the first list, and not UNKNOWN (GitHub still computing) turning out to conflict as before.
-      const conflicting = e.prs.filter((pr) => pr.state === 'OPEN' && pr.mergeable === 'CONFLICTING' && ctx.prevPrs.some((p) => p.number === pr.number && p.mergeable === 'MERGEABLE'));
+      const conflicting = e.prs.filter((pr) => newConflict(pr, ctx));
       const c = conflicting[0];
       if (!c) return undefined;
       if (conflicting.length > 1) return { mood: 'error', text: { key: 'lumi.bubble.prConflictMany', params: { count: conflicting.length } }, target: { type: 'pr', number: c.number }, kind: 'prOrCi' };
-      return { mood: 'error', text: { key: 'lumi.bubble.prConflict', params: { n: c.number } }, target: { type: 'pr', number: c.number }, kind: 'prOrCi', action: fixAction({ kind: 'conflict', pr: c.number }) };
+      return conflictBubble(c.number);
     }
+    case 'pr.detailed':
+      // The detail also updates the known state, so a conflict it reveals first is offered here.
+      return newConflict(e.detail, ctx) ? conflictBubble(e.detail.number) : undefined;
     case 'task.updated': {
       // A run that failed for good sends its task from running back to todo (after run.updated and run.finished).
       // A cancelled run, a flow step that continues (running), a conflict run (review) or an Arena contender does not.

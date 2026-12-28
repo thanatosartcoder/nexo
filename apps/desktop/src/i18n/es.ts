@@ -330,6 +330,7 @@ export const es = {
       cap: 'Llegué al límite de arreglos automáticos de hoy',
       quota: 'No queda cuota para mandar un agente',
       error: 'No pude mandar un agente',
+      sendFailed: 'No pude enviarlo, prueba otra vez',
     },
     explore: {
       modules: 'Estoy recorriendo {name}… encontré {n, plural, one {1 módulo} other {# módulos}}.',

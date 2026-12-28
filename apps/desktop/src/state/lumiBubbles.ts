@@ -7,6 +7,14 @@ export const LUMI_BUBBLE_MS = 5000;
 export const LUMI_QUEUE_MAX = 5;
 /** How long a bubble whose fix is being sent waits for its `automation.result` before it leaves anyway. */
 export const LUMI_SEND_HOLD_MS = 60_000;
+/** An automatic launch covers its error for this long: a later error bubble for the same fix is not offered. */
+export const LUMI_COVER_MS = 10 * 60_000;
+export const LUMI_COVER_MAX = 20;
+/** A fix the automatic mode already sent an agent to, and when. */
+export interface CoveredFix {
+  fix: FixRef;
+  at: number;
+}
 export type LumiTarget = { type: 'task'; taskId: string } | { type: 'pr'; number: number } | { type: 'quotas' };
 /**
  * 'explore' is Lumi's first-visit narration, 'cheer' a checklist step, 'screen' a per-screen summary (Fase 22):
@@ -87,16 +95,23 @@ export function sameFix(a: FixRef, b: FixRef): boolean {
 const all = (q: BubbleQueue): LumiBubble[] => (q.current ? [q.current, ...q.queue] : q.queue);
 
 /**
- * An error bubble for this fix is already showing or waiting. A failed task whose tests failed already has its
- * `testsFailed` bubble (the notice comes first), so it counts as the same error.
+ * An error bubble for this fix is already showing or waiting, or the automatic mode sent an agent to it lately
+ * (`covered`: its launch can arrive before the PR list that shows the error). A failed task whose tests failed already
+ * has its `testsFailed` bubble (the notice comes first), so it counts as the same error.
  */
-export function hasFixBubble(q: BubbleQueue, fix: FixRef): boolean {
+export function hasFixBubble(q: BubbleQueue, fix: FixRef, covered: readonly CoveredFix[] = [], now = 0): boolean {
+  if (covered.some((c) => now - c.at < LUMI_COVER_MS && sameFix(c.fix, fix))) return true;
   return all(q).some((b) => {
     const f = b.action?.fix;
     if (!f) return false;
     if (sameFix(f, fix)) return true;
     return fix.kind === 'taskFailed' && f.kind === 'testsFailed' && f.taskId === fix.taskId;
   });
+}
+
+/** Records an automatic launch: newest first, expired ones dropped, at most LUMI_COVER_MAX. */
+export function coverFix(list: readonly CoveredFix[], fix: FixRef, now: number): CoveredFix[] {
+  return [{ fix, at: now }, ...list.filter((c) => now - c.at < LUMI_COVER_MS)].slice(0, LUMI_COVER_MAX);
 }
 
 /**
@@ -113,20 +128,33 @@ export function replaceFixBubble(q: BubbleQueue, fix: FixRef, next: LumiBubble, 
   return { ...q, queue };
 }
 
-/** Enqueues a bubble, unless it repeats an error bubble already there; `replaces` swaps that fix's bubble in place. */
-export function placeBubble(q: BubbleQueue, b: LumiBubble, now: number, replaces?: FixRef): BubbleQueue {
+/**
+ * Enqueues a bubble, unless it repeats an error bubble already there or an error already `covered` by an automatic
+ * launch; `replaces` swaps that fix's bubble in place.
+ */
+export function placeBubble(q: BubbleQueue, b: LumiBubble, now: number, replaces?: FixRef, covered?: readonly CoveredFix[]): BubbleQueue {
   if (replaces) {
     const r = replaceFixBubble(q, replaces, b, now);
     if (r) return r;
   }
-  if (b.action && hasFixBubble(q, b.action.fix)) return q;
+  if (b.action && hasFixBubble(q, b.action.fix, covered, now)) return q;
   return enqueue(q, b);
 }
 
-/** Sets the current bubble's fix state; 'sending' restarts its clock so the hold counts from the click. */
-export function setFixState(q: BubbleQueue, id: number, state: LumiFixAction['state'], now: number): BubbleQueue {
+/**
+ * Sets the current bubble's fix state and restarts its clock: the 'sending' hold counts from the click, and a 'failed'
+ * bubble (with `text` saying so) stays its full lifetime so the button can be tried again.
+ */
+export function setFixState(q: BubbleQueue, id: number, state: LumiFixAction['state'], now: number, text?: UiText): BubbleQueue {
   const c = q.current;
   if (!c?.action || c.id !== id) return q;
-  const current = { ...c, action: { ...c.action, state } };
-  return state === 'sending' ? { ...q, current, shownAt: now, ...(q.pausedAt !== undefined ? { pausedAt: now } : {}) } : { ...q, current };
+  const current = { ...c, ...(text !== undefined ? { text } : {}), action: { ...c.action, state } };
+  return { ...q, current, shownAt: now, ...(q.pausedAt !== undefined ? { pausedAt: now } : {}) };
+}
+
+/** The bubble's own click (open the target, dismiss) does nothing on its action button, or while its fix is sending. */
+export function bubbleClickIgnored(target: unknown, b: LumiBubble): boolean {
+  if (b.action?.state === 'sending') return true;
+  const el = target as { closest?: (sel: string) => unknown } | null;
+  return !!el?.closest?.('[data-lumi-action]');
 }

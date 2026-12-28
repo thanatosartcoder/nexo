@@ -6,7 +6,7 @@ const task = { id: 't1', title: 'Add login', status: 'review', model: { provider
 
 describe('Lumi store wiring', () => {
   beforeEach(() =>
-    useHub.setState({ checklist: { done: ['ai', 'repo', 'task', 'merge', 'flow', 'rule'], dismissed: true }, toasts: [], lumiBubbles: { queue: [] }, lumiHistory: [], lumiUndone: [], lumiFlash: undefined, settings: {} as never, prs: [], routePreview: [], tasks: [task] as never }),
+    useHub.setState({ checklist: { done: ['ai', 'repo', 'task', 'merge', 'flow', 'rule'], dismissed: true }, toasts: [], lumiBubbles: { queue: [] }, lumiHistory: [], lumiLaunched: [], lumiMergeable: {}, lumiUndone: [], lumiFlash: undefined, settings: {} as never, prs: [], routePreview: [], tasks: [task] as never }),
   );
 
   it('turns an important event into a bubble instead of a toast when the mascot is on', () => {
@@ -106,7 +106,7 @@ describe('Lumi store wiring', () => {
     const conflicting = (m: string) => ({ number: 4, state: 'OPEN', mergeable: m, checks: [] });
     const listed = (m: string) => ({ t: 'pr.listed', state: 'open', prs: [conflicting(m)], updatedAt: '' }) as never;
     const showConflict = () => {
-      useHub.setState({ prs: [conflicting('MERGEABLE')] as never });
+      useHub.getState().apply(listed('MERGEABLE'));
       useHub.getState().apply(listed('CONFLICTING'));
       useHub.getState().lumiTick(1000);
       return useHub.getState().lumiBubbles.current!;
@@ -129,21 +129,72 @@ describe('Lumi store wiring', () => {
       expect(cur.action).toBeUndefined();
       expect(useHub.getState().lumiHistory[0]).toBe(cur);
     });
-    it('a send that throws marks the bubble failed so it can be retried', () => {
+    it('a send that throws marks the bubble failed, says so and restarts its clock', () => {
       useHub.setState({ send: () => { throw new Error('closed'); } });
       const b = showConflict();
       useHub.getState().lumiSendFix(b);
-      expect(useHub.getState().lumiBubbles.current?.action?.state).toBe('failed');
+      const q = useHub.getState().lumiBubbles;
+      expect(q.current?.action?.state).toBe('failed');
+      expect(q.current?.text).toEqual({ key: 'lumi.fix.sendFailed' });
+      expect(q.shownAt).toBeGreaterThan(1000);
+    });
+    it('launch first, PR list second: the CI error is not offered again', () => {
+      const pr5 = (conclusion: string) => ({ number: 5, state: 'OPEN', checks: [{ id: '1', name: 'ci', status: 'completed', conclusion, runId: '77' }] });
+      useHub.setState({ prs: [pr5('success')] as never });
+      useHub.getState().apply({ t: 'automation.launched', fix: { kind: 'ci', pr: 5, runId: '77' }, taskId: 't1' } as never);
+      expect(useHub.getState().lumiBubbles.queue).toHaveLength(1);
+      useHub.getState().apply({ t: 'pr.listed', state: 'open', prs: [pr5('failure')], updatedAt: '' } as never);
+      expect(useHub.getState().lumiBubbles.queue).toHaveLength(1);
+      expect(useHub.getState().lumiBubbles.queue[0]?.text).toEqual({ key: 'lumi.bubble.autoCi', params: { n: 5 } });
+      expect(useHub.getState().lumiLaunched).toHaveLength(1);
+    });
+    it('a launch that replaces the current bubble goes to history', () => {
+      showConflict();
+      useHub.getState().apply({ t: 'automation.launched', fix: { kind: 'conflict', pr: 4 }, taskId: 't1' } as never);
+      const cur = useHub.getState().lumiBubbles.current!;
+      expect(cur.text).toEqual({ key: 'lumi.bubble.autoPrConflict', params: { n: 4 } });
+      expect(useHub.getState().lumiHistory[0]).toBe(cur);
+    });
+    it('the result that replaces the current bubble flashes like a shown bubble', () => {
+      useHub.setState({ send: () => undefined, lumiFlash: undefined });
+      const b = showConflict();
+      useHub.setState({ lumiFlash: undefined });
+      useHub.getState().lumiSendFix(b);
+      useHub.getState().apply({ t: 'automation.result', fix: { kind: 'conflict', pr: 4 }, ok: true, taskId: 't1' } as never);
+      expect(useHub.getState().lumiFlash?.mood).toBe('success');
+    });
+    it('pr.listed and pr.detailed record the known mergeable state; a repo switch clears it and the launches', () => {
+      useHub.getState().apply(listed('MERGEABLE'));
+      expect(useHub.getState().lumiMergeable).toEqual({ 4: 'MERGEABLE' });
+      useHub.getState().apply(listed('UNKNOWN'));
+      expect(useHub.getState().lumiMergeable).toEqual({ 4: 'MERGEABLE' });
+      useHub.getState().apply({ t: 'pr.detailed', detail: conflicting('CONFLICTING'), updatedAt: '' } as never);
+      expect(useHub.getState().lumiMergeable).toEqual({ 4: 'CONFLICTING' });
+      // The detail revealed the conflict first, so it got the bubble.
+      expect(useHub.getState().lumiBubbles.queue[0]?.action?.fix).toEqual({ kind: 'conflict', pr: 4 });
+      useHub.setState({ lumiLaunched: [{ fix: { kind: 'conflict', pr: 4 }, at: 0 }], repoPath: '/a' });
+      useHub.getState().apply({ t: 'snapshot', snapshot: { mode: 'live', repoPath: '/b', models: [], runs: [], tasks: [], buildings: [], settings: {}, quotas: [], player: { xp: 0, streakDays: 0 } } } as never);
+      expect(useHub.getState().lumiMergeable).toEqual({});
+      expect(useHub.getState().lumiLaunched).toEqual([]);
+    });
+    it('with the mascot off, automation events give no bubbles', () => {
+      useHub.setState({ settings: { mascot: false } as never });
+      useHub.getState().apply({ t: 'automation.launched', fix: { kind: 'ci', pr: 5 }, taskId: 't1' } as never);
+      useHub.getState().apply({ t: 'automation.capReached', cap: 3 } as never);
+      useHub.getState().apply({ t: 'automation.result', fix: { kind: 'ci', pr: 5 }, ok: true, taskId: 't1' } as never);
+      useHub.getState().apply({ t: 'automation.skipped', fix: { kind: 'ci', pr: 5 }, reason: 'cap' } as never);
+      expect(useHub.getState().lumiBubbles).toEqual({ queue: [] });
+      expect(useHub.getState().lumiLaunched).toEqual([]);
     });
     it('the same conflict seen twice gives one bubble', () => {
-      useHub.setState({ prs: [conflicting('MERGEABLE')] as never });
+      useHub.getState().apply(listed('MERGEABLE'));
       useHub.getState().apply(listed('CONFLICTING'));
-      useHub.setState({ prs: [conflicting('MERGEABLE')] as never });
+      useHub.setState({ lumiMergeable: { 4: 'MERGEABLE' } });
       useHub.getState().apply(listed('CONFLICTING'));
       expect(useHub.getState().lumiBubbles.queue).toHaveLength(1);
     });
     it('an automatic launch takes the error bubble\'s place; its result gives no bubble', () => {
-      useHub.setState({ prs: [conflicting('MERGEABLE')] as never });
+      useHub.getState().apply(listed('MERGEABLE'));
       useHub.getState().apply(listed('CONFLICTING'));
       useHub.getState().apply({ t: 'automation.result', fix: { kind: 'conflict', pr: 4 }, ok: true, taskId: 't1', auto: true } as never);
       expect(useHub.getState().lumiBubbles.queue[0]?.action).toBeDefined();

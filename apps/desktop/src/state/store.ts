@@ -6,8 +6,8 @@ import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
 import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
-import { dismiss, enqueue, pause, placeBubble, resume, setFixState, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
-import { LUMI_EVENT_TYPES, applyFixResult, bubbleFor } from './lumiEvents';
+import { coverFix, dismiss, enqueue, pause, placeBubble, resume, setFixState, tick, type BubbleQueue, type CoveredFix, type LumiBubble } from './lumiBubbles';
+import { LUMI_EVENT_TYPES, applyFixResult, bubbleFor, knownMergeable, type KnownMergeable } from './lumiEvents';
 import { readKey, writeKey } from './safeStorage';
 import { CHECKLIST, checklistFrom, readChecklist, writeChecklist, type ChecklistState } from './checklist';
 import { REVEAL_MS, exploreBubbles, markRepoSeen, readSeenRepos, seedSeenRepos } from './lumiExplore';
@@ -297,6 +297,10 @@ interface HubState {
   lumiOpenTarget: (b: LumiBubble) => void;
   /** "Send to an agent" on the current bubble: sends `automation.fix` and holds the bubble until the result. */
   lumiSendFix: (b: LumiBubble) => void;
+  /** Fixes the automatic mode sent an agent to lately: their error bubbles are not offered again. */
+  lumiLaunched: CoveredFix[];
+  /** Last known mergeable state per PR (UNKNOWN skipped), for the "newly conflicting" bubble. */
+  lumiMergeable: KnownMergeable;
   lumiDismiss: () => void;
   /** Task ids whose model switch was undone (newest first, max 5): the panel hides their Undo. */
   lumiUndone: string[];
@@ -408,6 +412,8 @@ export const useHub = create<HubState>((set, get) => ({
   },
   lumiBubbles: { queue: [] },
   lumiHistory: [],
+  lumiLaunched: [],
+  lumiMergeable: {},
   lumiUndone: [],
   lumiDock: readLumiDock(),
   welcomeOpen: false,
@@ -621,7 +627,7 @@ export const useHub = create<HubState>((set, get) => ({
     try {
       get().send({ c: 'automation.fix', fix });
     } catch {
-      set({ lumiBubbles: setFixState(get().lumiBubbles, b.id, 'failed', Date.now()) });
+      set({ lumiBubbles: setFixState(get().lumiBubbles, b.id, 'failed', Date.now(), { key: 'lumi.fix.sendFailed' }) });
     }
   },
 
@@ -667,18 +673,34 @@ export const useHub = create<HubState>((set, get) => ({
           prefs: get().settings?.notifications,
           runs: get().runs,
           repoPath: get().repoPath,
+          mergeable: get().lumiMergeable,
         })
       : undefined;
+    // A bubble that replaced the current one in place is shown now: record it and flash like lumiTick does.
+    const shownNow = (b: LumiBubble | undefined, now: number) =>
+      b
+        ? {
+            lumiHistory: [b, ...get().lumiHistory].slice(0, 5),
+            ...(b.mood === 'success' || b.mood === 'error' ? { lumiFlash: { mood: b.mood, until: now + LUMI_FLASH_MS } } : {}),
+          }
+        : {};
     if (bubble) {
       const now = Date.now();
+      const before = get().lumiBubbles;
+      const full: LumiBubble = { ...bubble, id: ++lumiSeq, at: now };
       // An automatic launch takes the place of the error bubble it answers, so the error is not offered twice.
       const replaces = e.t === 'automation.launched' ? e.fix : undefined;
-      set({ lumiBubbles: placeBubble(get().lumiBubbles, { ...bubble, id: ++lumiSeq, at: now }, now, replaces) });
+      const next = placeBubble(before, full, now, replaces, get().lumiLaunched);
+      set({ lumiBubbles: next, ...shownNow(next.current === full && before.current !== full ? full : undefined, now) });
+    }
+    // Remembered even without a bubble (preference off): its error, if it shows up later, is not offered.
+    if (mascotOn && e.t === 'automation.launched' && !(e.repoPath && get().repoPath && e.repoPath !== get().repoPath)) {
+      set({ lumiLaunched: coverFix(get().lumiLaunched, e.fix, Date.now()) });
     }
     if (mascotOn && e.t === 'automation.result' && !e.auto) {
       const now = Date.now();
       const { queue, shown } = applyFixResult(get().lumiBubbles, e, now, ++lumiSeq, get().settings?.notifications);
-      if (queue !== get().lumiBubbles) set({ lumiBubbles: queue, ...(shown ? { lumiHistory: [shown, ...get().lumiHistory].slice(0, 5) } : {}) });
+      if (queue !== get().lumiBubbles) set({ lumiBubbles: queue, ...shownNow(shown, now) });
     }
 
     // Read before the switch mutates state; the checklist itself runs after it, so a cheer queues behind the narration.
@@ -738,6 +760,8 @@ export const useHub = create<HubState>((set, get) => ({
           prLoading: false,
           ...(switchedRepo
             ? {
+                lumiLaunched: [],
+                lumiMergeable: {},
                 output: {},
                 diffs: {},
                 arenaDiffs: {},
@@ -982,6 +1006,7 @@ export const useHub = create<HubState>((set, get) => ({
           prError: e.error,
           prLoading: false,
           prSelectedNumber: nextSelected,
+          lumiMergeable: knownMergeable(get().lumiMergeable, e.prs),
         });
         break;
       }
@@ -1005,6 +1030,7 @@ export const useHub = create<HubState>((set, get) => ({
             ? { ...s.prDetailErrors, [e.detail.number]: undefined }
             : s.prDetailErrors,
           prUpdatedAt: e.updatedAt,
+          lumiMergeable: knownMergeable(s.lumiMergeable, [e.detail]),
         }));
         break;
       }

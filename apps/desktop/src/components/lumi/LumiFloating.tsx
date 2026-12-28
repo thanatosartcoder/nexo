@@ -5,7 +5,7 @@ import { BUBBLE_GAP, dockBox, isDrag, nearestCorner, sectionLift, type LumiCorne
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { uiText } from '../../state/uiText';
-import type { LumiBubble } from '../../state/lumiBubbles';
+import { bubbleClickIgnored, type LumiBubble } from '../../state/lumiBubbles';
 
 // Only opens on click, so it stays out of the main chunk.
 const LumiPanel = lazy(() => import('./LumiPanel').then((m) => ({ default: m.LumiPanel })));
@@ -223,7 +223,9 @@ function Floating() {
           aria-live="polite"
           onMouseEnter={() => setOverBubble(true)}
           onMouseLeave={() => setOverBubble(false)}
-          onClick={() => {
+          onClick={(e) => {
+            // A click on the disabled "sending" button reaches the bubble: it must not open or dismiss it.
+            if (bubbleClickIgnored(e.target, current)) return;
             lumiOpenTarget(current);
             // The bubble unmounts under the pointer, so no mouseleave will clear the hover pause.
             setOverBubble(false);
@@ -244,6 +246,7 @@ function Floating() {
           {current.action && (
             <button
               type="button"
+              data-lumi-action
               disabled={current.action.state === 'sending'}
               onClick={(e) => sendFixClick(e, current, lumiSendFix)}
               className="rounded-full px-3 text-[12.5px] text-cta hover:bg-glass-hover"
