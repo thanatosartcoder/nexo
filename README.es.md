@@ -151,6 +151,12 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 - **Marcar como listo, actualizar rama, volver a borrador**: un botón en la cabecera marca un borrador como listo (`gh pr ready`) o pone al día una rama desactualizada (`gh pr update-branch`, opcionalmente con rebase); «Volver a borrador» está en el menú Review. Cada acción pide un clic de confirmación y nunca se lanza sola.
 - **Lumi sigue las mismas reglas**: avisa de que un PR está desactualizado o bloqueado, sugiere marcar como listo un borrador en verde y solo dice que un PR está listo cuando GitHub lo dice.
 
+### Una consola del agente legible
+
+- **Cada herramienta en su propia línea con estilo**: las ediciones de archivos en verde con la ruta y el conteo `+añadidas −quitadas`, los comandos en ámbar, las lecturas y búsquedas atenuadas, y además el progreso de la lista de tareas, los subagentes y las herramientas MCP.
+- **El markdown del agente, con formato**: títulos en el color de acento, negritas, código en línea, viñetas, citas y bloques de código, en vez de asteriscos en crudo.
+- **Vista ampliada**: un botón en la salida del agente la abre casi a pantalla completa con letra más grande; Esc la cierra.
+
 ### Cuotas y uso
 
 Porcentaje usado de cada ventana, cuándo se reinicia y si llegas con el ritmo actual; informe semanal con lo que habría costado por API, éxito al primer intento y desperdicio; comparativa de calidad y costo por modelo y rol. Con el icono de la **barra de menús** ves las cuotas sin abrir la ventana.
@@ -339,7 +345,7 @@ Conexiones a internet: la descarga del modelo de embeddings la primera vez (Hugg
 
 ## Estado
 
-Las fases 0 a 24 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, el nudo de la marca con un tema que llega a todo, Lumi consciente con un modo automático opcional, perfiles de GitHub en PRs y CI, y un estado de fusión que obedece a las reglas del repositorio.
+Las fases 0 a 25 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, el nudo de la marca con un tema que llega a todo, Lumi consciente con un modo automático opcional, perfiles de GitHub en PRs y CI, y un estado de fusión que obedece a las reglas del repositorio, y una consola del agente legible.
 
 La lista completa, con lo que se verificó en cada fase, está en **[docs/ESTADO.md](docs/ESTADO.md)**.
 
