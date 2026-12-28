@@ -1946,6 +1946,7 @@ export const en: EnMessages = {
       sample: '{n, plural, one {in their last merged PR} other {in their last # merged PRs}}',
       bot: 'GitHub bot',
       contributionsHidden: "GitHub doesn't show their contributions: they work in private repos or keep them hidden.",
+      viewerContributions: '{n, plural, one {# contribution this year} other {# contributions this year}}',
       lessThanHour: '< 1 h',
       hours: '{n} h',
       days: '{n} d',

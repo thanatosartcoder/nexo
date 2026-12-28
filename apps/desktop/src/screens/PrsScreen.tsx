@@ -47,6 +47,7 @@ import { Glass, Pill, cx } from '../components/primitives';
 import { EmptyState } from '../components/EmptyState';
 import { Avatar } from '../components/prs/Avatar';
 import { ProfileAnchor } from '../components/prs/ProfileAnchor';
+import { ViewerProfile } from '../components/prs/ViewerProfile';
 import { useHub } from '../state/store';
 import { slotParts, uiText, type UiText } from '../state/uiText';
 import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
@@ -1218,13 +1219,16 @@ export function PrsScreen() {
         {/* Top header row */}
         <div className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-glass p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <h1 className="text-[16px] font-medium text-text">{t('prs.title')}</h1>
-              {projectName && (
-                <span className="truncate rounded-md border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[10.5px] text-text-muted">
-                  {projectName}
-                </span>
-              )}
+            <div className="min-w-0" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="text-[16px] font-medium text-text">{t('prs.title')}</h1>
+                {projectName && (
+                  <span className="truncate rounded-md border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[10.5px] text-text-muted">
+                    {projectName}
+                  </span>
+                )}
+              </div>
+              <ViewerProfile />
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">

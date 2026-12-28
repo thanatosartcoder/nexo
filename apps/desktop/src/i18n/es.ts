@@ -1947,6 +1947,7 @@ export const es = {
       sample: '{n, plural, one {en su último PR mergeado} other {en sus últimos # PRs mergeados}}',
       bot: 'Bot de GitHub',
       contributionsHidden: 'GitHub no muestra sus contribuciones: trabaja en repos privados o las tiene ocultas.',
+      viewerContributions: '{n, plural, one {# contribución este año} other {# contribuciones este año}}',
       lessThanHour: '< 1 h',
       hours: '{n} h',
       days: '{n} d',
