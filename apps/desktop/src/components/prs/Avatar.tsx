@@ -1,6 +1,7 @@
-import { memo, useState, type CSSProperties } from 'react';
+import { memo, useContext, useState, type CSSProperties } from 'react';
 import { Bot } from 'lucide-react';
 import { avatarUrl, bareLogin, isBotLogin } from '@hub/shared';
+import { AVATAR_ACTIVE_RING, AnchorActiveContext } from './anchorStyles';
 
 /** Logins whose avatar failed to load this session, so other avatars skip the request. */
 const failedLogins = new Set<string>();
@@ -29,6 +30,7 @@ export interface AvatarProps {
 }
 
 export const Avatar = memo(function Avatar({ login, size, isBot, name, failed }: AvatarProps) {
+  const active = useContext(AnchorActiveContext);
   const key = login.toLowerCase();
   const [brokenFor, setBrokenFor] = useState<string | null>(null);
   const broken = brokenFor === key || failedLogins.has(key);
@@ -41,6 +43,7 @@ export const Avatar = memo(function Avatar({ login, size, isBot, name, failed }:
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    boxShadow: active ? AVATAR_ACTIVE_RING : undefined,
   };
 
   if (isBot || isBotLogin(login)) {
@@ -70,7 +73,12 @@ export const Avatar = memo(function Avatar({ login, size, isBot, name, failed }:
           userSelect: 'none',
         }}
       >
-        {initialsOf(login, name)}
+        {/* SVG text: the anchor's hover underline does not propagate into replaced content */}
+        <svg width={size} height={size} aria-hidden style={{ display: 'block' }}>
+          <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" fill="currentColor">
+            {initialsOf(login, name)}
+          </text>
+        </svg>
       </span>
     );
   }

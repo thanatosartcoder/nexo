@@ -8,6 +8,8 @@ import { GRAPH_CELL, GRAPH_GAP, graphCells, graphSize } from './graphCells';
 import { createHoverIntent, CLOSE_DELAY_MS, OPEN_DELAY_MS } from './hoverIntent';
 import { formatDuration, formatPercent } from './profileFormat';
 import { ProfileCard, isNotFound } from './ProfileCard';
+import { AVATAR_ACTIVE_RING, AnchorActiveContext, anchorStyles } from './anchorStyles';
+import { Avatar } from './Avatar';
 
 const STEP = GRAPH_CELL + GRAPH_GAP;
 const vp = { width: 1000, height: 800 };
@@ -76,7 +78,8 @@ describe('profile formatting', () => {
 describe('hover intent', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
-  it('opens after 350 ms and closes 150 ms after leaving', () => {
+  it('opens after 250 ms and closes 150 ms after leaving', () => {
+    expect([OPEN_DELAY_MS, CLOSE_DELAY_MS]).toEqual([250, 150]);
     const changes: boolean[] = [];
     const h = createHoverIntent((o) => changes.push(o));
     h.enter();
@@ -269,5 +272,25 @@ describe('ghProfiles store', () => {
     const snap = { mode: 'live', repoPath: '/b', models: [], runs: [], tasks: [], buildings: [], quotas: [], player: { xp: 0, level: 1, streakDays: 0 } } as never;
     useHub.getState().apply({ t: 'snapshot', snapshot: snap } as never);
     expect(useHub.getState().ghProfiles).toEqual({});
+  });
+});
+
+describe('anchor hover feedback', () => {
+  it('anchorStyles: pointer always; underline and strong text only when active, with no layout change', () => {
+    const idle = anchorStyles(false);
+    const on = anchorStyles(true) as Record<string, unknown>;
+    expect(idle.cursor).toBe('pointer');
+    expect(idle.textDecoration).toBeUndefined();
+    expect(on).toMatchObject({ cursor: 'pointer', textDecoration: 'underline', color: 'var(--color-text)', '--color-text-2': 'var(--color-text)' });
+    for (const k of ['gap', 'minWidth', 'maxWidth', 'display']) expect(on[k]).toEqual((idle as Record<string, unknown>)[k]);
+    expect(Object.keys(on).some((k) => /padding|width$|fontWeight|margin/i.test(k) && !['minWidth', 'maxWidth'].includes(k))).toBe(false);
+  });
+  it('the avatar draws the accent ring only inside an active anchor', () => {
+    const ring = 'box-shadow:0 0 0 2px var(--logo-a)';
+    expect(AVATAR_ACTIVE_RING).toBe('0 0 0 2px var(--logo-a)');
+    expect(renderToString(<Avatar login="octocat" size={16} />)).not.toContain(ring);
+    for (const el of [<Avatar key="a" login="octocat" size={16} />, <Avatar key="b" login="octocat" size={16} failed />, <Avatar key="c" login="x[bot]" size={16} />]) {
+      expect(renderToString(<AnchorActiveContext.Provider value>{el}</AnchorActiveContext.Provider>)).toContain(ring);
+    }
   });
 });

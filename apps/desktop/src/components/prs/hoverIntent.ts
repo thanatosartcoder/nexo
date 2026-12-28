@@ -1,4 +1,4 @@
-export const OPEN_DELAY_MS = 350;
+export const OPEN_DELAY_MS = 250;
 export const CLOSE_DELAY_MS = 150;
 
 export interface HoverIntent {
@@ -31,7 +31,7 @@ const realTimers: Timers = {
 };
 
 /**
- * Open/close timing for the profile hover card (Phase 23 §4.2): 350 ms to open on hover, 150 ms to close after
+ * Open/close timing for the profile hover card (Phase 23 §4.2): 250 ms to open on hover, 150 ms to close after
  * leaving, instant on focus, Esc and scroll. At most one timer is pending, and none while idle; at most one card
  * is open across all anchors.
  */

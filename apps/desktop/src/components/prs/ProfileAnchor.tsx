@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useHub } from '../../state/store';
+import { AnchorActiveContext, anchorStyles } from './anchorStyles';
 import { cardPlacement, type CardPlacement } from './cardPlacement';
 import { createHoverIntent, type HoverIntent } from './hoverIntent';
 import { POPOVER, PROFILE_CARD_WIDTH, ProfileCard } from './ProfileCard';
@@ -26,13 +27,16 @@ const samePlacement = (a: CardPlacement | null, b: CardPlacement) =>
   !!a && a.left === b.left && a.top === b.top && a.dir === b.dir && a.width === b.width && a.maxHeight === b.maxHeight;
 
 /**
- * Wraps an avatar plus `@login` and shows the profile card (Phase 23 §4.2): 350 ms after the pointer enters,
+ * Wraps an avatar plus `@login` and shows the profile card (Phase 23 §4.2): 250 ms after the pointer enters,
  * at once on keyboard focus; closes 150 ms after the pointer leaves (the card counts as part of the anchor),
  * on blur, on Esc and when anything outside the card scrolls. The first open requests the profile. ArrowDown on a
  * focused anchor moves focus to the card's `@login` link; Esc from inside the card returns focus to the anchor.
+ * Hover, keyboard focus or an open card highlight the anchor at once (underline, strong text, avatar ring).
  */
 export function ProfileAnchor({ login, isBot, focusable = true, children }: ProfileAnchorProps) {
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focusVisible, setFocusVisible] = useState(false);
   const intentRef = useRef<HoverIntent | null>(null);
   intentRef.current ??= createHoverIntent(setOpen);
   const intent = intentRef.current;
@@ -46,8 +50,23 @@ export function ProfileAnchor({ login, isBot, focusable = true, children }: Prof
   }, [open, login, isBot, loadGhProfile]);
 
   const onFocus = (e: FocusEvent) => {
-    if (isKeyboardFocus(e.target)) intent.focus();
+    if (!isKeyboardFocus(e.target)) return;
+    if (e.target === anchorRef.current) setFocusVisible(true);
+    intent.focus();
   };
+  const onBlur = (e: FocusEvent) => {
+    if (e.target === anchorRef.current) setFocusVisible(false);
+    intent.blur();
+  };
+  const onEnter = () => {
+    setHovered(true);
+    intent.enter();
+  };
+  const onLeave = () => {
+    setHovered(false);
+    intent.leave();
+  };
+  const active = hovered || open || focusVisible;
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== 'ArrowDown' || e.target !== anchorRef.current || !intent.isOpen()) return;
     const link = cardRef.current?.querySelector('a');
@@ -64,14 +83,14 @@ export function ProfileAnchor({ login, isBot, focusable = true, children }: Prof
       tabIndex={focusable ? 0 : undefined}
       aria-haspopup="dialog"
       aria-expanded={focusable ? open : undefined}
-      onPointerEnter={intent.enter}
-      onPointerLeave={intent.leave}
+      onPointerEnter={onEnter}
+      onPointerLeave={onLeave}
       onFocus={onFocus}
-      onBlur={intent.blur}
+      onBlur={onBlur}
       onKeyDown={onKeyDown}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, maxWidth: '100%' }}
+      style={anchorStyles(active)}
     >
-      {children}
+      <AnchorActiveContext.Provider value={active}>{children}</AnchorActiveContext.Provider>
       {open && <HoverCard anchor={anchorRef} cardRef={cardRef} login={login} isBot={isBot} intent={intent} />}
     </span>
   );
@@ -154,7 +173,10 @@ function HoverCard({
       // The anchor may sit inside the list row <button>; React bubbles portal clicks through it.
       onClick={(e) => e.stopPropagation()}
     >
-      <ProfileCard login={login} isBot={isBot} entry={entry} isViewer={isViewer} />
+      {/* The card is a React child of the anchor: reset the context so its own avatar has no ring. */}
+      <AnchorActiveContext.Provider value={false}>
+        <ProfileCard login={login} isBot={isBot} entry={entry} isViewer={isViewer} />
+      </AnchorActiveContext.Provider>
     </div>,
     document.body,
   );
