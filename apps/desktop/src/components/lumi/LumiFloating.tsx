@@ -33,7 +33,8 @@ function Floating() {
   const bubbles = useHub((s) => s.lumiBubbles);
   const dock = useHub((s) => s.lumiDock);
   const setLumiDock = useHub((s) => s.setLumiDock);
-  const drawerOpen = useHub((s) => Boolean(s.openTaskId));
+  // Only a drawer at its spot on the right takes Lumi's corner (not full screen, minimized or dragged away).
+  const drawerOpen = useHub((s) => Boolean(s.openTaskId) && s.drawerAtRight);
   // The city is on screen: Lumi herself hides (she lives in the pond), only her bubbles keep coming.
   const cityVisible = useHub((s) => s.section === 'map' && s.mapView === 'city');
   const onPrs = useHub((s) => s.section === 'prs');
