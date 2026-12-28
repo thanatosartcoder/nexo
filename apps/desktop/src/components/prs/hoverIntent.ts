@@ -22,6 +22,9 @@ interface Timers {
   clear: (id: unknown) => void;
 }
 
+/** The one card open right now: opening another (by pointer or focus) closes it, so two never show at once. */
+let active: HoverIntent | undefined;
+
 const realTimers: Timers = {
   set: (fn, ms) => setTimeout(fn, ms),
   clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
@@ -29,11 +32,13 @@ const realTimers: Timers = {
 
 /**
  * Open/close timing for the profile hover card (Phase 23 §4.2): 350 ms to open on hover, 150 ms to close after
- * leaving, instant on focus, Esc and scroll. At most one timer is pending, and none while idle.
+ * leaving, instant on focus, Esc and scroll. At most one timer is pending, and none while idle; at most one card
+ * is open across all anchors.
  */
 export function createHoverIntent(onChange: (open: boolean) => void, timers: Timers = realTimers): HoverIntent {
   let open = false;
   let timer: unknown;
+  let self: HoverIntent;
   const cancel = () => {
     if (timer !== undefined) timers.clear(timer);
     timer = undefined;
@@ -42,6 +47,11 @@ export function createHoverIntent(onChange: (open: boolean) => void, timers: Tim
     cancel();
     if (open === next) return;
     open = next;
+    if (next) {
+      const prev = active;
+      active = self;
+      if (prev && prev !== self) prev.close();
+    } else if (active === self) active = undefined;
     onChange(next);
   };
   const later = (next: boolean, ms: number) => {
@@ -55,7 +65,7 @@ export function createHoverIntent(onChange: (open: boolean) => void, timers: Tim
   // Hover and keyboard focus each hold the card open: leaving with focus inside (or blurring while hovered) keeps it.
   let hovered = false;
   let focused = false;
-  return {
+  self = {
     enter: () => {
       hovered = true;
       later(true, OPEN_DELAY_MS);
@@ -79,7 +89,11 @@ export function createHoverIntent(onChange: (open: boolean) => void, timers: Tim
       focused = false;
       setOpen(false);
     },
-    dispose: cancel,
+    dispose: () => {
+      cancel();
+      if (active === self) active = undefined;
+    },
     isOpen: () => open,
   };
+  return self;
 }

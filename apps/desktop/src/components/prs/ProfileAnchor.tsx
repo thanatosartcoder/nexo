@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useHub } from '../../state/store';
 import { cardPlacement, type CardPlacement } from './cardPlacement';
@@ -28,7 +28,8 @@ const samePlacement = (a: CardPlacement | null, b: CardPlacement) =>
 /**
  * Wraps an avatar plus `@login` and shows the profile card (Phase 23 §4.2): 350 ms after the pointer enters,
  * at once on keyboard focus; closes 150 ms after the pointer leaves (the card counts as part of the anchor),
- * on blur, on Esc and when anything outside the card scrolls. The first open requests the profile.
+ * on blur, on Esc and when anything outside the card scrolls. The first open requests the profile. ArrowDown on a
+ * focused anchor moves focus to the card's `@login` link; Esc from inside the card returns focus to the anchor.
  */
 export function ProfileAnchor({ login, isBot, focusable = true, children }: ProfileAnchorProps) {
   const [open, setOpen] = useState(false);
@@ -36,6 +37,7 @@ export function ProfileAnchor({ login, isBot, focusable = true, children }: Prof
   intentRef.current ??= createHoverIntent(setOpen);
   const intent = intentRef.current;
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const loadGhProfile = useHub((s) => s.loadGhProfile);
 
   useEffect(() => () => intent.dispose(), [intent]);
@@ -45,6 +47,13 @@ export function ProfileAnchor({ login, isBot, focusable = true, children }: Prof
 
   const onFocus = (e: FocusEvent) => {
     if (isKeyboardFocus(e.target)) intent.focus();
+  };
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'ArrowDown' || e.target !== anchorRef.current || !intent.isOpen()) return;
+    const link = cardRef.current?.querySelector('a');
+    if (!link) return;
+    e.preventDefault();
+    link.focus();
   };
 
   return (
@@ -59,10 +68,11 @@ export function ProfileAnchor({ login, isBot, focusable = true, children }: Prof
       onPointerLeave={intent.leave}
       onFocus={onFocus}
       onBlur={intent.blur}
+      onKeyDown={onKeyDown}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, maxWidth: '100%' }}
     >
       {children}
-      {open && <HoverCard anchor={anchorRef} login={login} isBot={isBot} intent={intent} />}
+      {open && <HoverCard anchor={anchorRef} cardRef={cardRef} login={login} isBot={isBot} intent={intent} />}
     </span>
   );
 }
@@ -72,9 +82,20 @@ export function ProfileAnchor({ login, isBot, focusable = true, children }: Prof
  * (anchor rect + the card's natural height) and again on window resize and when its content changes (skeleton →
  * data). Rather than following the anchor on scroll, any scroll outside the card closes it.
  */
-function HoverCard({ anchor, login, isBot, intent }: { anchor: RefObject<HTMLSpanElement | null>; login: string; isBot?: boolean; intent: HoverIntent }) {
+function HoverCard({
+  anchor,
+  cardRef: ref,
+  login,
+  isBot,
+  intent,
+}: {
+  anchor: RefObject<HTMLSpanElement | null>;
+  cardRef: RefObject<HTMLDivElement | null>;
+  login: string;
+  isBot?: boolean;
+  intent: HoverIntent;
+}) {
   const entry = useHub((s) => s.ghProfiles[login]);
-  const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<CardPlacement | null>(null);
 
   useLayoutEffect(() => {
@@ -94,16 +115,21 @@ function HoverCard({ anchor, login, isBot, intent }: { anchor: RefObject<HTMLSpa
     const onScroll = (e: Event) => {
       if (!ref.current?.contains(e.target as Node)) intent.close();
     };
+    // Capture phase while open, so this Esc only closes the card and never reaches the PR-screen dialogs too.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') intent.close();
+      if (e.key !== 'Escape' || !intent.isOpen()) return;
+      e.stopPropagation();
+      e.preventDefault();
+      if (ref.current?.contains(document.activeElement)) anchor.current?.focus();
+      intent.close();
     };
     document.addEventListener('scroll', onScroll, true);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
-  }, [intent]);
+  }, [intent, anchor, ref]);
 
   return createPortal(
     <div

@@ -220,7 +220,7 @@ interface HubState {
   loadPrCheckLog: (number: number, runId: string, checkName?: string) => void;
   /** GitHub profile cards (Phase 23), keyed by login as sent; cleared on a repo switch. */
   ghProfiles: Record<string, { profile?: GhProfile; error?: UiText; loading: boolean }>;
-  /** Requests a profile once per login; later `gh.profile` events (stale-while-revalidate) replace the entry. */
+  /** Requests a profile once per login (again after an error); later `gh.profile` events (stale-while-revalidate) replace the entry. */
   loadGhProfile: (login: string, isBot?: boolean) => void;
   /** Similar previous work per task (Fase 5.3). */
   similar: Record<string, SimilarWork[]>;
@@ -519,8 +519,9 @@ export const useHub = create<HubState>((set, get) => ({
   },
   ghProfiles: {},
   loadGhProfile: (login, isBot) => {
-    if (get().ghProfiles[login]) return;
-    set((s) => ({ ghProfiles: { ...s.ghProfiles, [login]: { loading: true } } }));
+    const cur = get().ghProfiles[login];
+    if (cur && !cur.error) return; // loaded or loading; a failed entry is retried
+    set((s) => ({ ghProfiles: { ...s.ghProfiles, [login]: { profile: cur?.profile, loading: true } } }));
     get().send({ c: 'gh.profile', login, isBot });
   },
   player: { xp: 0, level: 1, streakDays: 0 },

@@ -10,7 +10,8 @@ import { formatDuration, formatPercent } from './profileFormat';
 /** Same surface as PromptPicker's popover (copied verbatim so no new utility classes are generated). */
 export const POPOVER = 'absolute top-full z-50 mt-2 w-80 rounded-[var(--radius-card)] border border-line-strong bg-panel-solid p-2 shadow-2xl animate-[menu-in_.11s_ease-out]';
 
-export const PROFILE_CARD_WIDTH = 320;
+/** Fits the 370 px contribution graph at its natural size inside the padding. */
+export const PROFILE_CARD_WIDTH = 400;
 
 export interface ProfileEntry {
   profile?: GhProfile;
@@ -117,7 +118,9 @@ export function ProfileCard({ login, isBot, entry }: ProfileCardProps) {
 
       {p.contributions && (
         <div style={SECTION}>
-          <ContributionGraph weeks={p.contributions.weeks} />
+          <div style={{ overflowX: 'auto' }}>
+            <ContributionGraph weeks={p.contributions.weeks} />
+          </div>
           <p className="text-xs text-text-2" style={{ marginTop: 6 }}>
             {t('prs.profile.contributionsYear', { n: p.contributions.total })}
           </p>

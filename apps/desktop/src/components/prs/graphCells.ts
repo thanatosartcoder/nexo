@@ -1,7 +1,7 @@
 import type { GhContributionLevel } from '@hub/shared';
 
-export const GRAPH_CELL = 9;
-export const GRAPH_GAP = 2;
+export const GRAPH_CELL = 6;
+export const GRAPH_GAP = 1;
 const STEP = GRAPH_CELL + GRAPH_GAP;
 
 /** Fill opacity of the accent for contribution levels 0–4. */

@@ -53,7 +53,8 @@ describe('graphCells', () => {
     expect(new Set(cells.map((c) => c.x)).size).toBe(53);
     expect(Math.max(...cells.map((c) => c.x))).toBe(52 * STEP);
     expect(cells.find((c) => c.level === 4)).toMatchObject({ x: 10 * STEP, y: 3 * STEP, count: 12 });
-    expect(graphSize(53)).toEqual({ width: 53 * STEP - GRAPH_GAP, height: 7 * STEP - GRAPH_GAP });
+    expect(graphSize(53)).toEqual({ width: 370, height: 48 }) // 53 × 7 px minus the trailing gap;
+    expect([GRAPH_CELL, GRAPH_GAP]).toEqual([6, 1]);
   });
   it('maps an out-of-range level to 0', () => {
     expect(graphCells([{ days: [day('2026-01-04', 1, 9)] }])[0]!.level).toBe(0);
@@ -115,6 +116,15 @@ describe('hover intent', () => {
     vi.advanceTimersByTime(1000);
     expect(h.isOpen()).toBe(true);
   });
+  it('opening one card closes another open from keyboard focus', () => {
+    const a = createHoverIntent(() => {});
+    const b = createHoverIntent(() => {});
+    a.focus();
+    b.enter();
+    vi.advanceTimersByTime(OPEN_DELAY_MS);
+    expect([a.isOpen(), b.isOpen()]).toEqual([false, true]);
+    b.close();
+  });
   it('dispose clears pending timers', () => {
     const onChange = vi.fn();
     const h = createHoverIntent(onChange);
@@ -150,6 +160,7 @@ describe('<ProfileCard>', () => {
   });
   it('renders header, graph, repo counts and the sample note as plain text', () => {
     const out = html({ login: 'octocat', entry: { loading: false, profile } });
+    expect(out).not.toContain('viewBox');
     expect(out).toContain('Mona &lt;b&gt;Octocat&lt;/b&gt;');
     expect(out).toContain('Loves **cats**');
     expect(out).toContain('href="https://github.com/octocat"');
@@ -210,6 +221,17 @@ describe('ghProfiles store', () => {
     const msg = { code: 'pr.noAuth', params: {}, message: 'no auth' } as never;
     useHub.getState().apply({ t: 'gh.profile', login: 'octocat', error: 'no auth', msg });
     expect(useHub.getState().ghProfiles.octocat).toEqual({ profile: undefined, error: { msg, fallback: 'no auth' }, loading: false });
+  });
+  it('loadGhProfile retries after an error but not when loaded', () => {
+    const send = vi.fn();
+    useHub.setState({ send, ghProfiles: { ghost: { loading: false, error: 'boom' }, octocat: { loading: false, profile } } });
+    useHub.getState().loadGhProfile('octocat');
+    expect(send).not.toHaveBeenCalled();
+    useHub.getState().loadGhProfile('ghost');
+    expect(send).toHaveBeenCalledWith({ c: 'gh.profile', login: 'ghost', isBot: undefined });
+    expect(useHub.getState().ghProfiles.ghost).toEqual({ profile: undefined, loading: true });
+    useHub.getState().loadGhProfile('ghost');
+    expect(send).toHaveBeenCalledTimes(1);
   });
   it('a repo switch clears profiles', () => {
     useHub.setState({ repoPath: '/a', ghProfiles: { octocat: { loading: false, profile } } });
