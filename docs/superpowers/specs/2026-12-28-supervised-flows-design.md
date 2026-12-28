@@ -63,7 +63,7 @@ Se calculan al pausar y se guardan con el flujo, así que la vista sigue siendo 
 - **Paso:** índice, etiqueta, modelo del último run y tokens del paso.
 - **Archivos:** cambiados desde la instantánea hasta el árbol actual. De cada archivo se guarda la ruta, el estado y `+/−`. Como mucho 50 archivos, más el total.
 - **Tests:** el último resultado de tests del paso, si hubo (ya existe en `WorkflowStepView.tests`).
-- **Handoff:** lo hecho (`done`), lo pendiente (`pending`) y los riesgos (`risks`) del último handoff. Máximo 6 elementos por lista y 200 caracteres por elemento.
+- **Handoff:** lo hecho (`done`), lo pendiente (`pending`) y los riesgos (`risks`) del último handoff. `done` y `pending`: máximo 6 elementos de 200 caracteres; `risks` es un texto recortado a 300 caracteres.
 - **Siguiente paso:** etiqueta, modelo e instrucciones actuales, para poder editarlas.
 
 ### 3.5 Acciones
@@ -132,3 +132,14 @@ Al aprobar o rehacer se borran los datos del punto de control.
 
 - **Árboles huérfanos.** Los árboles de las instantáneas no los referencia nada y `git gc` puede borrarlos pasadas dos semanas. Si la instantánea ya no existe, el diff del paso devuelve `available: false` con un motivo.
 - **Cambios de la persona durante la pausa.** Si la persona edita el worktree mientras el flujo está pausado, esos cambios aparecen en el diff del paso. Se considera aceptable: es el estado real que verá el siguiente agente.
+
+## 7. Notas de implementación
+
+- **Base del paso 0:** el worktree de la tarea no existe hasta que arranca el primer run, así que la instantánea del paso 0 es el árbol de la referencia de partida (rama base o HEAD), el mismo commit del que nace el worktree.
+- **Reinicios del mismo paso** (reanudar tras parar a mitad, modelo de respaldo, cambio de proveedor o de modelo por presupuesto, rehacer): conservan la base original. Reanudar tras una pausa con el paso ya terminado, o tras esperar cuota sin haber empezado, toma una base nueva.
+- **Instantáneas solo cuando hacen falta:** se toman si el flujo es supervisado y manual, o si algún paso tiene `pause: true`.
+- **Carrera al tomar la instantánea:** tras el `await` se vuelve a comprobar que el flujo sigue en marcha en ese paso; si se pausó o se canceló, el paso no arranca.
+- **Diff del paso:** su botón de recarga pide `workflow.checkpointDiff`, y sus comentarios en línea se envían como `workflow.reject` (rehacer el paso con ellos), porque con el flujo en pausa no se puede lanzar un run suelto.
+- **Instrucciones del siguiente paso:** enviar `nextInstructions` vacío las borra.
+- **Tarjeta:** incluye un botón Cancelar, porque sustituye a la caja de aprobación. El lienzo en vivo permite rehacer el paso 0 en un punto de control.
+- **Interfaz al pausar:** la vista se emite en cuanto el flujo pausa; la tarjeta se rellena después.
