@@ -313,6 +313,25 @@ describe('Lumi screen summaries', () => {
     expect(all).toHaveLength(1);
     expect(all[0]?.kind).toBe('prOrCi');
   });
+  it('two PRs turning red give one bubble: the plural event bubble, and the screen key counts as said', () => {
+    useHub.setState({ section: 'prs', prs: [pr(8), pr(9)] as never });
+    useHub.getState().apply({ t: 'pr.listed', prs: [red(8), red(9)], updatedAt: 'x' } as never);
+    expect(useHub.getState().lumiBubbles.queue.map((b) => b.text)).toEqual([{ key: 'lumi.bubble.ciFailedMany', params: { count: 2 } }]);
+    useHub.setState({ lumiBubbles: { queue: [] } });
+    useHub.getState().setSection('tasks');
+    useHub.getState().setSection('prs');
+    expect(useHub.getState().lumiBubbles.queue).toHaveLength(0);
+  });
+  it('two tasks failing give their two event bubbles and no screen bubble', () => {
+    const tk = (id: string, status: string) => ({ ...task, id, title: id, status });
+    const failedRun = (taskId: string) => ({ id: `r${taskId}`, taskId, status: 'failed', startedAt: taskId, role: 'coder' });
+    useHub.setState({ section: 'tasks', tasks: [tk('a', 'running'), tk('b', 'running')] as never, runs: [failedRun('b'), failedRun('a')] as never });
+    useHub.getState().apply({ t: 'task.updated', task: tk('a', 'todo') } as never);
+    useHub.getState().apply({ t: 'task.updated', task: tk('b', 'todo') } as never);
+    const q = useHub.getState().lumiBubbles.queue;
+    expect(q.map((b) => b.action?.fix)).toEqual([{ kind: 'taskFailed', taskId: 'a' }, { kind: 'taskFailed', taskId: 'b' }]);
+    expect(screens()).toHaveLength(0);
+  });
   it('a repo switch forgets what was said', () => {
     useHub.setState({ prs: [ready(1)] as never });
     useHub.getState().setSection('prs');

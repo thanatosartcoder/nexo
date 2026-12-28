@@ -6,7 +6,7 @@ import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
 import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
-import { coverFix, dismiss, enqueue, hasExploreBubble, pause, placeBubble, resume, setFixState, tick, type BubbleQueue, type CoveredFix, type LumiBubble } from './lumiBubbles';
+import { coverFix, dismiss, enqueue, hasErrorOfFamily, hasExploreBubble, pause, placeBubble, resume, setFixState, tick, type BubbleQueue, type CoveredFix, type LumiBubble } from './lumiBubbles';
 import { chatterAllows, screenSummary, summaryEventFor, summarySnapshot } from './screenSummary';
 import { LUMI_EVENT_TYPES, applyFixResult, bubbleFor, knownMergeable, type KnownMergeable } from './lumiEvents';
 import { readKey, writeKey } from './safeStorage';
@@ -657,8 +657,11 @@ export const useHub = create<HubState>((set, get) => ({
     const snap = summarySnapshot(s.section, s);
     const sum = snap && screenSummary(s.section, snap);
     if (!sum || screenSaid.has(sum.key) || !chatterAllows(s.settings?.lumiChatter, sum.level)) return;
-    // Marked even when an error bubble for the same fix is already there: that bubble said it.
+    // Marked even when an error bubble for the same fix, or an error event bubble of the same family, is already
+    // there: that bubble said it (a plural CI or failed-task event bubble has no fix to compare).
     screenSaid.add(sum.key);
+    const family = s.section === 'prs' || s.section === 'tasks' ? s.section : undefined;
+    if (sum.level === 'error' && family && hasErrorOfFamily(s.lumiBubbles, family)) return;
     const now = Date.now();
     const b: LumiBubble = { id: ++lumiSeq, at: now, kind: 'screen', mood: sum.mood, text: sum.text, ...(sum.target ? { target: sum.target } : {}), ...(sum.action ? { action: sum.action } : {}) };
     const next = placeBubble(s.lumiBubbles, b, now, undefined, s.lumiLaunched);

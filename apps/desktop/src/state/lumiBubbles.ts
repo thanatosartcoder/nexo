@@ -109,6 +109,18 @@ export function hasFixBubble(q: BubbleQueue, fix: FixRef, covered: readonly Cove
   });
 }
 
+/** Error families a screen summary can repeat: PRs (CI, conflict) and tasks (failed task, failed tests, task conflict). */
+export type ErrorFamily = 'prs' | 'tasks';
+const FAMILY_KINDS: Record<ErrorFamily, ReadonlySet<LumiBubbleKind>> = {
+  prs: new Set<LumiBubbleKind>(['prOrCi']),
+  tasks: new Set<LumiBubbleKind>(['testsFailed', 'workflowFinished']),
+};
+
+/** An error event bubble (not a screen one) of this family is showing or waiting: a screen error would repeat it. */
+export function hasErrorOfFamily(q: BubbleQueue, family: ErrorFamily): boolean {
+  return all(q).some((b) => b.kind !== 'screen' && b.mood === 'error' && FAMILY_KINDS[family].has(b.kind));
+}
+
 /** Records an automatic launch: newest first, expired ones dropped, at most LUMI_COVER_MAX. */
 export function coverFix(list: readonly CoveredFix[], fix: FixRef, now: number): CoveredFix[] {
   return [{ fix, at: now }, ...list.filter((c) => now - c.at < LUMI_COVER_MS)].slice(0, LUMI_COVER_MAX);
