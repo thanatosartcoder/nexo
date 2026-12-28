@@ -100,6 +100,7 @@ import { WorkflowEngine, type StepContext } from './workflow-engine';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
 import { AGENT, RUN_LINES } from './agent-text';
+import { toolLine } from './tool-line';
 import { inferTaskModule } from './task-module';
 
 export interface OrchestratorConfig {
@@ -1544,7 +1545,7 @@ export class Orchestrator {
 
     try {
       for await (const ev of entry.adapter.run(input)) {
-        this.onAdapterEvent(entry, ev, out);
+        this.onAdapterEvent(entry, ev, out, input.cwd);
         if (ev.type === 'done') {
           ok = ev.ok;
           summary = ev.summary;
@@ -1651,7 +1652,7 @@ export class Orchestrator {
     if (autoFailure) this.track(testsFailed ? this.automation.onTestsFailed(run.taskId) : this.automation.onRunFailed(run.taskId));
   }
 
-  private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void): void {
+  private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void, cwd?: string): void {
     const { run } = entry;
     switch (ev.type) {
       case 'session':
@@ -1663,7 +1664,7 @@ export class Orchestrator {
         break;
       case 'tool':
         entry.metrics?.onTool(ev.name, ev.input);
-        out(`\x1b[2m▸ ${ev.name}\x1b[0m\n`);
+        out(toolLine(ev.name, ev.input, cwd));
         break;
       case 'file_changed': {
         entry.metrics?.onEdit();

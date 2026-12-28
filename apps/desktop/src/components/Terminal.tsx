@@ -5,9 +5,10 @@ import '@xterm/xterm/css/xterm.css';
 import { useT } from '../i18n';
 import { useHub } from '../state/store';
 import { xtermTheme } from './xtermTheme';
+import { createMarkdownAnsi } from './agentAnsi';
 
-/** Live CLI output (xterm.js). Appends only the chunks it hasn't written yet. */
-export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string }) {
+/** Live CLI output (xterm.js). Appends only the chunks it hasn't written yet, with the agent's markdown styled. */
+export function Terminal({ chunks, runKey, fontSize = 12 }: { chunks: string[]; runKey: string; fontSize?: number }) {
   const t = useT();
   const themeId = useHub((s) => s.theme);
   const themeRef = useRef(themeId);
@@ -15,13 +16,14 @@ export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string 
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<XTerm>(null);
   const written = useRef(0);
+  const format = useRef(createMarkdownAnsi());
 
   useEffect(() => {
     const xt = new XTerm({
       theme: xtermTheme(themeRef.current),
       // i18n-ignore font family
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
-      fontSize: 12,
+      fontSize,
       lineHeight: 1.35,
       convertEol: true,
       disableStdin: true,
@@ -34,6 +36,7 @@ export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string 
     fit.fit();
     term.current = xt;
     written.current = 0;
+    format.current = createMarkdownAnsi();
     const ro = new ResizeObserver(() => fit.fit());
     ro.observe(host.current!);
     return () => {
@@ -41,6 +44,7 @@ export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string 
       xt.dispose();
       term.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fontSize is fixed per mount
   }, [runKey]);
 
   useEffect(() => {
@@ -54,8 +58,9 @@ export function Terminal({ chunks, runKey }: { chunks: string[]; runKey: string 
     if (chunks.length < written.current) {
       xt.reset();
       written.current = 0;
+      format.current = createMarkdownAnsi();
     }
-    for (let i = written.current; i < chunks.length; i++) xt.write(chunks[i]!);
+    for (let i = written.current; i < chunks.length; i++) xt.write(format.current(chunks[i]!));
     written.current = chunks.length;
   }, [chunks]);
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
+import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Maximize2, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
 import { appendChecklistItem, parseChecklist, toggleChecklistItem, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
@@ -10,6 +10,7 @@ import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptConte
 import { RuleChipsPicker } from './RuleChipsPicker';
 import { StatusBadge } from './TaskCard';
 import { Terminal } from './Terminal';
+import { ConsoleOverlay } from './ConsoleOverlay';
 import { WorktreeTerminal } from './WorktreeTerminal';
 import { quotaBlock, whenShort } from '../state/quotaBlock';
 import { stepLabel } from '../state/flowDraft';
@@ -342,6 +343,7 @@ export function TaskDrawer() {
   const [note, setNote] = useState('');
   const [now, setNow] = useState(Date.now());
   const [consoleTab, setConsoleTab] = useState<'agent' | 'shell'>('agent');
+  const [consoleExpanded, setConsoleExpanded] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDesc, setDraftDesc] = useState('');
@@ -855,7 +857,27 @@ export function TaskDrawer() {
           {consoleTab === 'shell' && live ? (
             <WorktreeTerminal taskId={task.id} />
           ) : shown ? (
-            <Terminal runKey={shown.id} chunks={output[shown.id] ?? EMPTY} />
+            <div className="relative h-full">
+              <Terminal runKey={shown.id} chunks={output[shown.id] ?? EMPTY} />
+              <button
+                type="button"
+                onClick={() => setConsoleExpanded(true)}
+                aria-label={t('tasks.drawer.expandConsole')}
+                title={t('tasks.drawer.expandConsole')}
+                className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface/80 text-text-2 hover:text-text"
+              >
+                <Maximize2 size={13} />
+              </button>
+              {consoleExpanded && (
+                <ConsoleOverlay
+                  title={task.title}
+                  subtitle={shown.model.label}
+                  runKey={shown.id}
+                  chunks={output[shown.id] ?? EMPTY}
+                  onClose={() => setConsoleExpanded(false)}
+                />
+              )}
+            </div>
           ) : (
             <div className="grid h-full place-items-center rounded-[12px] bg-bg-deep text-sm text-text-muted">{t('tasks.drawer.notRunYet')}</div>
           )}
