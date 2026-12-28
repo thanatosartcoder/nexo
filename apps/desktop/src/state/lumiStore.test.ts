@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useHub } from './store';
+import { resetScreenSaid, useHub } from './store';
 
 const finished = { t: 'workflow.finished', id: 'w1', taskId: 't1', module: 'm', slug: 'add-login' } as never;
 const task = { id: 't1', title: 'Add login', status: 'review', model: { provider: 'claude', model: 'm', label: 'm' } };
@@ -219,5 +219,109 @@ describe('Lumi store wiring', () => {
       useHub.getState().apply({ t: 'task.updated', task: { ...task, status: 'todo' } } as never);
       expect(useHub.getState().lumiBubbles.queue[0]?.action?.fix).toEqual({ kind: 'taskFailed', taskId: 't1' });
     });
+  });
+});
+
+describe('Lumi screen summaries', () => {
+  const check = (conclusion: string, runId?: string) => ({ id: conclusion, name: 'ci', status: 'completed', conclusion, ...(runId ? { runId } : {}) });
+  const pr = (number: number, over: Record<string, unknown> = {}) => ({ number, title: 'p', state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: '', checks: [check('success')], ...over });
+  const red = (n: number) => pr(n, { checks: [check('failure', '9')] });
+  const ready = (n: number) => pr(n, { reviewDecision: 'APPROVED' });
+  const flow = { id: 'w1', slug: 's', name: 'Ship', module: 'm', taskId: 't1', status: 'running', step: 0, steps: [{}, {}] };
+  const screens = () => [useHub.getState().lumiBubbles.current, ...useHub.getState().lumiBubbles.queue].filter((b) => b?.kind === 'screen');
+
+  beforeEach(() => {
+    resetScreenSaid();
+    useHub.setState({ section: 'tasks', welcomeOpen: false, lumiBubbles: { queue: [] }, lumiLaunched: [], lumiMergeable: {}, settings: {} as never, prs: [], tasks: [], runs: [], quotas: [], workflows: [], cityImpact: undefined });
+  });
+
+  it('entering a section says its sentence as a screen bubble', () => {
+    useHub.setState({ prs: [red(1327)] as never });
+    useHub.getState().setSection('prs');
+    expect(screens()).toEqual([
+      expect.objectContaining({ kind: 'screen', mood: 'error', text: { key: 'lumi.screen.ciFailed', params: { n: 1327 } }, action: { kind: 'fix', fix: { kind: 'ci', pr: 1327, runId: '9' } } }),
+    ]);
+  });
+  it('never repeats a key in the session; a changed key speaks again', () => {
+    useHub.setState({ prs: [ready(1330)] as never });
+    useHub.getState().setSection('prs');
+    useHub.getState().setSection('tasks');
+    useHub.getState().setSection('prs');
+    expect(screens()).toHaveLength(1);
+    useHub.getState().apply({ t: 'pr.listed', prs: [ready(1330), ready(1331)], updatedAt: 'x' } as never);
+    expect(screens().map((b) => b?.text)).toEqual([
+      { key: 'lumi.screen.ready', params: { n: 1330 } },
+      { key: 'lumi.screen.readyMany', params: { count: 2 } },
+    ]);
+  });
+  it('events only recompute for the section on screen', () => {
+    useHub.setState({ section: 'quotas' });
+    useHub.getState().apply({ t: 'pr.listed', prs: [ready(1)], updatedAt: 'x' } as never);
+    expect(screens()).toHaveLength(0);
+    useHub.getState().apply({ t: 'quota.updated', window: { provider: 'claude', model: 'm', window: '7d', usedPct: 85, resetsAt: '', source: 'cli' } } as never);
+    expect(screens().map((b) => b?.text)).toEqual([{ key: 'lumi.screen.quota', params: { provider: 'Claude', pct: 85 } }]);
+  });
+  it('lumiChatter filters the level: detail only when chatty, info not when quiet', () => {
+    useHub.setState({ workflows: [flow] as never, prs: [ready(1)] as never });
+    useHub.getState().setSection('workflows');
+    expect(screens()).toHaveLength(0);
+    useHub.setState({ settings: { lumiChatter: 'quiet' } as never });
+    useHub.getState().setSection('prs');
+    expect(screens()).toHaveLength(0);
+    useHub.setState({ settings: { lumiChatter: 'chatty' } as never });
+    useHub.getState().setSection('workflows');
+    useHub.getState().setSection('prs');
+    expect(screens()).toHaveLength(2);
+  });
+  it('quiet still says errors', () => {
+    useHub.setState({ settings: { lumiChatter: 'quiet' } as never, prs: [red(4)] as never });
+    useHub.getState().setSection('prs');
+    expect(screens()).toHaveLength(1);
+  });
+  it('says nothing with the mascot off', () => {
+    useHub.setState({ settings: { mascot: false } as never, prs: [red(4)] as never });
+    useHub.getState().setSection('prs');
+    expect(useHub.getState().lumiBubbles.queue).toHaveLength(0);
+  });
+  it('waits while the first-visit narration is showing or queued, then speaks', () => {
+    const explore = { id: 1, at: 0, kind: 'explore', mood: 'working', text: 'x' } as const;
+    useHub.setState({ prs: [red(4)] as never, lumiBubbles: { current: explore, shownAt: 0, queue: [] } });
+    useHub.getState().setSection('prs');
+    expect(screens()).toHaveLength(0);
+    useHub.setState({ lumiBubbles: { queue: [explore] } });
+    useHub.getState().setSection('prs');
+    expect(screens()).toHaveLength(0);
+    useHub.setState({ lumiBubbles: { queue: [] } });
+    useHub.getState().setSection('prs');
+    expect(screens()).toHaveLength(1);
+  });
+  it('skips an error whose fix already has a bubble or was just launched', () => {
+    const fix = { kind: 'conflict', pr: 5 } as const;
+    const queued = { id: 1, at: 0, kind: 'prOrCi', mood: 'error', text: 'x', action: { kind: 'fix', fix } } as const;
+    useHub.setState({ prs: [pr(5, { mergeable: 'CONFLICTING' })] as never, lumiBubbles: { queue: [queued] } });
+    useHub.getState().setSection('prs');
+    expect(useHub.getState().lumiBubbles.queue).toEqual([queued]);
+    resetScreenSaid();
+    useHub.setState({ lumiBubbles: { queue: [] }, lumiLaunched: [{ fix, at: Date.now() }] });
+    useHub.getState().setSection('prs');
+    expect(useHub.getState().lumiBubbles.queue).toHaveLength(0);
+  });
+  it('a failing CI event gives one bubble: the screen summary yields to the event bubble', () => {
+    useHub.setState({ section: 'prs', prs: [pr(8)] as never });
+    useHub.getState().apply({ t: 'pr.listed', prs: [red(8)], updatedAt: 'x' } as never);
+    const all = useHub.getState().lumiBubbles.queue;
+    expect(all).toHaveLength(1);
+    expect(all[0]?.kind).toBe('prOrCi');
+  });
+  it('a repo switch forgets what was said', () => {
+    useHub.setState({ prs: [ready(1)] as never });
+    useHub.getState().setSection('prs');
+    useHub.setState({ lumiBubbles: { queue: [] } });
+    const snap = (repoPath: string) => ({ t: 'snapshot', snapshot: { mode: 'live', repoPath, models: [], runs: [], tasks: [], buildings: [], settings: {}, quotas: [], player: { xp: 0, streakDays: 0 } } }) as never;
+    useHub.setState({ repoPath: 'a' } as never);
+    useHub.getState().apply(snap('b'));
+    useHub.setState({ prs: [ready(1)] as never, lumiBubbles: { queue: [] } });
+    useHub.getState().setSection('prs');
+    expect(screens()).toHaveLength(1);
   });
 });

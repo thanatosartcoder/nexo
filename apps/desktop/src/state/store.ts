@@ -6,7 +6,8 @@ import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
 import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
-import { coverFix, dismiss, enqueue, pause, placeBubble, resume, setFixState, tick, type BubbleQueue, type CoveredFix, type LumiBubble } from './lumiBubbles';
+import { coverFix, dismiss, enqueue, hasExploreBubble, pause, placeBubble, resume, setFixState, tick, type BubbleQueue, type CoveredFix, type LumiBubble } from './lumiBubbles';
+import { chatterAllows, screenSummary, summaryEventFor, summarySnapshot } from './screenSummary';
 import { LUMI_EVENT_TYPES, applyFixResult, bubbleFor, knownMergeable, type KnownMergeable } from './lumiEvents';
 import { readKey, writeKey } from './safeStorage';
 import { CHECKLIST, checklistFrom, readChecklist, writeChecklist, type ChecklistState } from './checklist';
@@ -302,6 +303,11 @@ interface HubState {
   /** Last known mergeable state per PR (UNKNOWN skipped), for the "newly conflicting" bubble. */
   lumiMergeable: KnownMergeable;
   lumiDismiss: () => void;
+  /**
+   * Lumi says the current section's most important sentence (Fase 22 §2), once per key and session, filtered by
+   * `lumiChatter`. Called on entering a section and after the events that can change its summary; never on a timer.
+   */
+  maybeSayScreen: () => void;
   /** Task ids whose model switch was undone (newest first, max 5): the panel hides their Undo. */
   lumiUndone: string[];
   /** Corner Lumi floats in and whether it is collapsed to a small bubble; remembered in localStorage. */
@@ -346,6 +352,10 @@ const OPEN_FLOW = new Set(['running', 'paused']);
 
 let toastSeq = 0;
 let lumiSeq = 0;
+/** Screen-summary keys Lumi already said this session (Fase 22 §2); cleared on a repo switch. */
+const screenSaid = new Set<string>();
+/** Tests only: forget what was said. */
+export const resetScreenSaid = (): void => screenSaid.clear();
 let exploreTimer: ReturnType<typeof setTimeout> | undefined;
 function startExploring(repo: string): void {
   clearTimeout(exploreTimer);
@@ -532,7 +542,10 @@ export const useHub = create<HubState>((set, get) => ({
   toasts: [],
   send: () => {},
 
-  setSection: (section) => set(get().exploring && section !== 'map' ? { section, exploring: undefined } : { section }),
+  setSection: (section) => {
+    set(get().exploring && section !== 'map' ? { section, exploring: undefined } : { section });
+    get().maybeSayScreen();
+  },
   dismissStarter: () => set({ starterFor: undefined }),
   openSettings: (section) => {
     const next = section ?? get().settingsSection;
@@ -637,6 +650,21 @@ export const useHub = create<HubState>((set, get) => ({
     if (next !== before) set({ lumiBubbles: next });
   },
 
+  maybeSayScreen: () => {
+    const s = get();
+    // Lumi is off or hidden behind the welcome, or still narrating the first visit: nothing is said (nor marked).
+    if (s.settings?.mascot === false || s.welcomeOpen || hasExploreBubble(s.lumiBubbles)) return;
+    const snap = summarySnapshot(s.section, s);
+    const sum = snap && screenSummary(s.section, snap);
+    if (!sum || screenSaid.has(sum.key) || !chatterAllows(s.settings?.lumiChatter, sum.level)) return;
+    // Marked even when an error bubble for the same fix is already there: that bubble said it.
+    screenSaid.add(sum.key);
+    const now = Date.now();
+    const b: LumiBubble = { id: ++lumiSeq, at: now, kind: 'screen', mood: sum.mood, text: sum.text, ...(sum.target ? { target: sum.target } : {}), ...(sum.action ? { action: sum.action } : {}) };
+    const next = placeBubble(s.lumiBubbles, b, now, undefined, s.lumiLaunched);
+    if (next !== s.lumiBubbles) set({ lumiBubbles: next });
+  },
+
   apply: (e) => {
     const flushOutput = () => {
       flushScheduled = false;
@@ -712,6 +740,7 @@ export const useHub = create<HubState>((set, get) => ({
         flushScheduled = false;
         const s = e.snapshot;
         const switchedRepo = Boolean(get().repoPath && s.repoPath && get().repoPath !== s.repoPath);
+        if (switchedRepo) screenSaid.clear();
         if (isThemeId(s.settings?.theme) && s.settings.theme !== get().theme) {
           applyTheme(s.settings.theme);
         }
@@ -1258,6 +1287,9 @@ export const useHub = create<HubState>((set, get) => ({
       default:
         break;
     }
+
+    // Only the events that can change what the current section's summary says.
+    if (summaryEventFor(get().section, e.t)) get().maybeSayScreen();
 
     // Getting-started checklist: an event that really does the thing checks it off (never unchecks).
     const cl = get().checklist;
