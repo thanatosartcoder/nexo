@@ -5,7 +5,8 @@ import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
 import { useHub } from '../state/store';
 import { MarkdownView } from './MarkdownView';
-import { Pill, ProviderBadge, cx } from './primitives';
+import { Pill, ProviderBadge, Toggle, cx } from './primitives';
+import { CheckpointCard } from './CheckpointCard';
 import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptContext } from './PromptPicker';
 import { RuleChipsPicker } from './RuleChipsPicker';
 import { StatusBadge } from './TaskCard';
@@ -88,6 +89,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
   const usable = flows.filter((f) => !f.error);
   const [slug, setSlug] = useState('');
   const [note, setNote] = useState('');
+  const [supervised, setSupervised] = useState(true);
   useEffect(() => {
     if (!slug && usable[0]) setSlug(usable[0].slug);
   }, [usable.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -126,7 +128,9 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
           ))}
         </ol>
         {wf.note && <p className="mt-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
-        {wf.status === 'waiting_approval' && wf.id ? (
+        {wf.status === 'waiting_approval' && wf.id && wf.checkpoint ? (
+          <CheckpointCard wf={wf as typeof wf & { checkpoint: NonNullable<typeof wf.checkpoint> }} live={live} />
+        ) : wf.status === 'waiting_approval' && wf.id ? (
           <div className="mt-2.5 flex flex-col gap-2">
             <input
               aria-label={t('common.approvalNoteAria')}
@@ -184,6 +188,7 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
   }
   if (busy) return null;
   return (
+    <div className="flex flex-col gap-1">
     <div className="flex items-end gap-2">
       <label className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="label-mono">{t('tasks.flow.apply')}</span>
@@ -195,9 +200,13 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
           ))}
         </select>
       </label>
-      <Pill disabled={!live || !slug} onClick={() => send({ c: 'flow.apply', taskId, slug })}>
+      <Pill disabled={!live || !slug} onClick={() => send({ c: 'flow.apply', taskId, slug, supervised })}>
         <Route size={14} /> {t('tasks.flow.applyButton')}
       </Pill>
+    </div>
+  <div title={t('tasks.flow.supervisedHint')}>
+      <Toggle checked={supervised} label={t('tasks.flow.supervised')} onChange={setSupervised} disabled={!live} />
+    </div>
     </div>
   );
 }

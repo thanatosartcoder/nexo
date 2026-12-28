@@ -33,6 +33,7 @@ import {
 } from './diffSyntax';
 import { ModelOptions, Select } from './fields';
 import { Pill, cx } from './primitives';
+import { roleName } from '../state/roleLabels';
 
 const STATUS_BADGE: Record<FileDiff['status'], { code: string; cls: string }> = {
   added: { code: 'A', cls: 'text-gemini' },
@@ -214,8 +215,10 @@ export function DiffView() {
   const taskId = useHub((s) => s.diffTaskId);
   const diff = useHub((s) => (s.diffTaskId ? s.diffs[s.diffTaskId] : undefined));
   const task = useHub((s) => s.tasks.find((t) => t.id === s.diffTaskId));
+  const scope = diff?.scope?.kind === 'step' ? diff.scope : undefined;
   const models = useHub((s) => s.models);
   const running = useHub((s) => s.runs.some((r) => r.taskId === s.diffTaskId && r.status === 'running'));
+  const stepCp = useHub((s) => (s.diffs[s.diffTaskId ?? '']?.scope ? s.workflows.find((w) => w.id === s.diffs[s.diffTaskId ?? '']?.scope?.workflowRunId)?.checkpoint : undefined));
   const openDiff = useHub((s) => s.openDiff);
   const openTask = useHub((s) => s.openTask);
   const send = useHub((s) => s.send);
@@ -347,7 +350,7 @@ export function DiffView() {
         <header className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
           <div className="min-w-0 flex-1">
             <p className="label-mono">
-              {diff?.available ? `${diff.branch} → ${diff.target}` : t('diff.heading')} · {t('diff.fileCount', { n: diff?.files.length ?? 0 })} ·{' '}
+              {scope ? t('diff.stepHeading', { n: scope.step + 1, step: stepCp?.role && stepCp.step === scope.step ? roleName(stepCp.role) : scope.label }) : diff?.available ? `${diff.branch} → ${diff.target}` : t('diff.heading')} · {t('diff.fileCount', { n: diff?.files.length ?? 0 })} ·{' '}
               <span className="text-gemini">+{adds}</span> <span className="text-danger">−{dels}</span>
             </p>
             <h2 className="mt-0.5 truncate text-[18px] font-light text-text">{task?.title}</h2>
@@ -396,7 +399,7 @@ export function DiffView() {
             <RefreshCw size={14} />
           </Pill>
 
-          {diff?.available && (
+          {diff?.available && !scope && (
             <>
               <Pill
                 variant={confirmDiscard ? 'warning' : 'glass'}
