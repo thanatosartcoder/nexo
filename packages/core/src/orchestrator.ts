@@ -971,6 +971,12 @@ export class Orchestrator {
         case 'pr.merge':
           await this.handlePrMerge(cmd.number, cmd.method, cmd.deleteBranch);
           break;
+        case 'pr.ready':
+          await this.handlePrReady(cmd.number, !!cmd.undo);
+          break;
+        case 'pr.updateBranch':
+          await this.handlePrUpdateBranch(cmd.number, !!cmd.rebase);
+          break;
         case 'pr.rerunCheck':
           await this.handlePrRerunCheck(cmd.number, cmd.runId, cmd.failedOnly ?? true);
           break;
@@ -2721,6 +2727,34 @@ export class Orchestrator {
         ok: false,
         msg: m,
       });
+    }
+  }
+
+  private async handlePrReady(number: number, undo: boolean): Promise<void> {
+    try {
+      await this.prPanel.ready(number, undo);
+      const m = msg(undo ? 'pr.markedDraft' : 'pr.markedReady', { number });
+      this.emit({ t: 'pr.actionResult', action: 'ready', number, ok: true, msg: m });
+      await Promise.all([
+        this.refreshPrDetail(number, true).catch(() => undefined),
+        this.refreshPrList('open', true).catch(() => undefined),
+      ]);
+    } catch (err) {
+      this.emit({ t: 'pr.actionResult', action: 'ready', number, ok: false, msg: toErrorMsg(err) });
+    }
+  }
+
+  private async handlePrUpdateBranch(number: number, rebase: boolean): Promise<void> {
+    try {
+      await this.prPanel.updateBranch(number, rebase);
+      const m = msg(rebase ? 'pr.branchRebased' : 'pr.branchUpdated', { number });
+      this.emit({ t: 'pr.actionResult', action: 'updateBranch', number, ok: true, msg: m });
+      await Promise.all([
+        this.refreshPrDetail(number, true).catch(() => undefined),
+        this.refreshPrList('open', true).catch(() => undefined),
+      ]);
+    } catch (err) {
+      this.emit({ t: 'pr.actionResult', action: 'updateBranch', number, ok: false, msg: toErrorMsg(err) });
     }
   }
 

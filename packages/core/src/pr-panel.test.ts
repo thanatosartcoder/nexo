@@ -704,6 +704,14 @@ describe('PrPanelService', () => {
     await svc.review(5, 'comment', 'Minor nit');
     await svc.merge(5, 'squash', true);
     await svc.merge(5, 'rebase', false);
+    await svc.ready(5);
+    await svc.ready(5, true);
+    await svc.updateBranch(5);
+    await svc.updateBranch(5, true);
+    await expect(svc.ready(0)).rejects.toThrow();
+    await expect(svc.ready(1.5, true)).rejects.toThrow();
+    await expect(svc.updateBranch(-3)).rejects.toThrow();
+    await expect(svc.updateBranch(Number.NaN, true)).rejects.toThrow();
     await expect(svc.rerunCheck('not-a-number')).rejects.toThrow();
     await svc.rerunCheck('777');
     await svc.rerunCheck('777', false);
@@ -723,6 +731,10 @@ describe('PrPanelService', () => {
       ['pr', 'review', '5', '--comment', '--body', 'Minor nit'],
       ['pr', 'merge', '5', '--squash', '--delete-branch'],
       ['pr', 'merge', '5', '--rebase'],
+      ['pr', 'ready', '5'],
+      ['pr', 'ready', '5', '--undo'],
+      ['pr', 'update-branch', '5'],
+      ['pr', 'update-branch', '5', '--rebase'],
       ['run', 'rerun', '777', '--failed'],
       ['run', 'rerun', '777'],
       ['pr', 'create', '--title', 'New PR', '--body', 'Details', '--head', 'feat/x', '--base', 'main', '--draft'],
@@ -1155,6 +1167,81 @@ describe('Orchestrator PR panel integration', () => {
       expect.objectContaining({ action: 'create', number: 88, ok: true, url: 'https://github.com/acme/nexo/pull/88' }),
     ]);
     expect(calls).toContainEqual(['run', 'rerun', '555111', '--failed']);
+  });
+
+  it('handles pr.ready and pr.updateBranch: exact args, refresh after success, invalid number and gh failure', async () => {
+    let failUpdate = false;
+    const calls: string[][] = [];
+    const probe: GhProbe = vi.fn(async (_bin, args) => {
+      calls.push(args);
+      const pr = makeRawPr();
+      if (args[0] === 'pr' && args[1] === 'list') return { ok: true, stdout: JSON.stringify([pr]), stderr: '' };
+      if (args[0] === 'api' && args[1] === 'user') return { ok: true, stdout: 'octocat\n', stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'view') return { ok: true, stdout: JSON.stringify(pr), stderr: '' };
+      if (args[0] === 'api' && args[1]?.includes('/comments')) return { ok: true, stdout: '[]', stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'ready') return { ok: true, stdout: '', stderr: '' };
+      if (args[0] === 'pr' && args[1] === 'update-branch') {
+        if (failUpdate) return { ok: false, stdout: '', stderr: 'HTTP 422: merge conflict between base and head' };
+        return { ok: true, stdout: '', stderr: '' };
+      }
+      return { ok: false, stdout: '', stderr: 'unexpected' };
+    });
+    const { orch, events } = await setupOrchestrator({ ghProbe: probe, worktrees: false });
+    const results = () => events.filter((e): e is Extract<HubEvent, { t: 'pr.actionResult' }> => e.t === 'pr.actionResult');
+    const refreshesAfter = (from: number) => {
+      const later = calls.slice(from);
+      return {
+        view: later.some((a) => a[0] === 'pr' && a[1] === 'view' && a[2] === '42'),
+        list: later.some((a) => a[0] === 'pr' && a[1] === 'list'),
+      };
+    };
+
+    let mark = calls.length;
+    await orch.handle({ c: 'pr.ready', number: 42 });
+    expect(calls[mark]).toEqual(['pr', 'ready', '42']);
+    expect(refreshesAfter(mark + 1)).toEqual({ view: true, list: true });
+    expect(results().at(-1)).toEqual(
+      expect.objectContaining({ action: 'ready', number: 42, ok: true, msg: expect.objectContaining({ code: 'pr.markedReady' }) }),
+    );
+
+    mark = calls.length;
+    await orch.handle({ c: 'pr.ready', number: 42, undo: true });
+    expect(calls[mark]).toEqual(['pr', 'ready', '42', '--undo']);
+    expect(refreshesAfter(mark + 1)).toEqual({ view: true, list: true });
+    expect(results().at(-1)?.msg.code).toBe('pr.markedDraft');
+
+    mark = calls.length;
+    await orch.handle({ c: 'pr.updateBranch', number: 42 });
+    expect(calls[mark]).toEqual(['pr', 'update-branch', '42']);
+    expect(refreshesAfter(mark + 1)).toEqual({ view: true, list: true });
+    expect(results().at(-1)).toEqual(
+      expect.objectContaining({ action: 'updateBranch', number: 42, ok: true, msg: expect.objectContaining({ code: 'pr.branchUpdated' }) }),
+    );
+
+    mark = calls.length;
+    await orch.handle({ c: 'pr.updateBranch', number: 42, rebase: true });
+    expect(calls[mark]).toEqual(['pr', 'update-branch', '42', '--rebase']);
+    expect(results().at(-1)?.msg.code).toBe('pr.branchRebased');
+
+    // Invalid numbers never reach gh.
+    mark = calls.length;
+    await orch.handle({ c: 'pr.ready', number: 0 });
+    await orch.handle({ c: 'pr.updateBranch', number: 2.5 });
+    expect(calls.length).toBe(mark);
+    expect(results().slice(-2)).toEqual([
+      expect.objectContaining({ action: 'ready', number: 0, ok: false, msg: expect.objectContaining({ code: 'pr.invalidNumber' }) }),
+      expect.objectContaining({ action: 'updateBranch', number: 2.5, ok: false, msg: expect.objectContaining({ code: 'pr.invalidNumber' }) }),
+    ]);
+
+    // A gh failure is an error result and does not refresh.
+    failUpdate = true;
+    mark = calls.length;
+    await orch.handle({ c: 'pr.updateBranch', number: 42 });
+    expect(calls.slice(mark)).toEqual([['pr', 'update-branch', '42']]);
+    const failed = results().at(-1)!;
+    expect(failed).toEqual(expect.objectContaining({ action: 'updateBranch', number: 42, ok: false }));
+    expect(failed.msg.code).toBeDefined();
+    expect(failed.msg.message).toContain('422');
   });
 
   it('pr.checkoutTask creates task + worktree, persists link, updates linkedTaskId, and reuses existing task on retry', async () => {
