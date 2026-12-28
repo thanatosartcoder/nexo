@@ -7,8 +7,8 @@ const mem = () => {
 };
 
 describe('settings sections', () => {
-  it('lists the seven sections in order', () => {
-    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(['general', 'routing', 'local', 'providers', 'code', 'workspaces', 'integrations']);
+  it('lists the eight sections in order', () => {
+    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(['general', 'routing', 'local', 'providers', 'code', 'workspaces', 'integrations', 'lumi']);
   });
   it('defaults to general and remembers the last one', () => {
     const s = mem();

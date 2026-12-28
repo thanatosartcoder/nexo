@@ -154,7 +154,7 @@ export function Count({ children }: { children: ReactNode }) {
 }
 
 /** Switch with its label; whole row is the hit area (≥ 44 px). */
-export function Toggle({ checked, label, onChange }: { checked: boolean; label: string; onChange: (v: boolean) => void }) {
+export function Toggle({ checked, label, onChange, disabled }: { checked: boolean; label: string; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4">
       <span className="text-sm text-text">{label}</span>
@@ -163,6 +163,7 @@ export function Toggle({ checked, label, onChange }: { checked: boolean; label: 
         role="switch"
         aria-checked={checked}
         aria-label={label}
+        disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx('relative h-7 w-12 shrink-0 rounded-full transition-colors', checked ? 'bg-cta' : 'bg-surface-raised')}
       >
