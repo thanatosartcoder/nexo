@@ -180,6 +180,20 @@ describe('<ProfileCard>', () => {
     expect(out).not.toContain('Tiempo medio');
     expect(out).not.toContain('mergeados');
   });
+  it('a 0 total from another user shows the hidden note instead of the grid', () => {
+    const zero = { ...profile, contributions: { total: 0, weeks: [{ days: [day('2026-03-12')] }] } };
+    const out = html({ login: 'octocat', entry: { loading: false, profile: zero } });
+    expect(out).toContain('GitHub no muestra sus contribuciones');
+    expect(out).not.toContain('<svg');
+    expect(out).toContain('En este repo');
+    const mine = html({ login: 'octocat', isViewer: true, entry: { loading: false, profile: zero } });
+    expect(mine).toContain('<svg');
+    expect(mine).toContain('0 contribuciones en el último año');
+    expect(mine).not.toContain('GitHub no muestra');
+    const some = html({ login: 'octocat', entry: { loading: false, profile } });
+    expect(some).toContain('<svg');
+    expect(some).not.toContain('GitHub no muestra');
+  });
   it('shows the error text', () => {
     const out = html({ login: 'octocat', entry: { loading: false, error: { msg: { code: 'pr.noAuth', message: 'gh is not logged in' } as never, fallback: 'gh is not logged in' } } });
     expect(out).toContain('text-danger');

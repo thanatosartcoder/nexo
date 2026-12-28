@@ -1945,6 +1945,7 @@ export const en: EnMessages = {
       ciGreen: 'CI green',
       sample: '{n, plural, one {in their last merged PR} other {in their last # merged PRs}}',
       bot: 'GitHub bot',
+      contributionsHidden: "GitHub doesn't show their contributions: they work in private repos or keep them hidden.",
       lessThanHour: '< 1 h',
       hours: '{n} h',
       days: '{n} d',

@@ -24,6 +24,8 @@ export interface ProfileCardProps {
   isBot?: boolean;
   /** The store's `ghProfiles[login]`; undefined before the first request. */
   entry?: ProfileEntry;
+  /** The signed-in user's own card: a 0 total there is genuinely empty, so the grid stays. */
+  isViewer?: boolean;
 }
 
 const NOT_FOUND_CODE = 'pr.profileNotFound';
@@ -66,7 +68,7 @@ function Stat({ value, label }: { value: ReactNode; label: string }) {
 }
 
 /** Card body; plain React text only (no HTML or markdown from GitHub). */
-export function ProfileCard({ login, isBot, entry }: ProfileCardProps) {
+export function ProfileCard({ login, isBot, entry, isViewer }: ProfileCardProps) {
   const t = useT();
   const p = entry?.profile;
 
@@ -116,7 +118,12 @@ export function ProfileCard({ login, isBot, entry }: ProfileCardProps) {
         <span>{t('prs.profile.repos', { n: p.publicRepos })}</span>
       </div>
 
-      {p.contributions && (
+      {p.contributions && p.contributions.total === 0 && !isViewer ? (
+        // Other users' calendars only count public work: 0 usually means private repos or hidden contributions.
+        <p className="text-xs text-text-muted" style={SECTION}>
+          {t('prs.profile.contributionsHidden')}
+        </p>
+      ) : p.contributions && (
         <div style={SECTION}>
           <div style={{ overflowX: 'auto' }}>
             <ContributionGraph weeks={p.contributions.weeks} />

@@ -96,6 +96,8 @@ function HoverCard({
   intent: HoverIntent;
 }) {
   const entry = useHub((s) => s.ghProfiles[login]);
+  const viewer = useHub((s) => s.prViewerLogin);
+  const isViewer = !!viewer && viewer.toLowerCase() === login.toLowerCase();
   const [pos, setPos] = useState<CardPlacement | null>(null);
 
   useLayoutEffect(() => {
@@ -152,7 +154,7 @@ function HoverCard({
       // The anchor may sit inside the list row <button>; React bubbles portal clicks through it.
       onClick={(e) => e.stopPropagation()}
     >
-      <ProfileCard login={login} isBot={isBot} entry={entry} />
+      <ProfileCard login={login} isBot={isBot} entry={entry} isViewer={isViewer} />
     </div>,
     document.body,
   );
