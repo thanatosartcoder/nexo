@@ -96,7 +96,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     const { orch, events, repoPath } = await setup();
     await orch.handle({ c: 'flow.save', yaml: TWO_STEPS });
     const t = orch.createTask('Exportar reportes a CSV');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar', supervised: false });
     await until(() => wf(orch, t.id)?.status === 'done');
     await orch.idle();
 
@@ -121,7 +121,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
   it('diff, then merge into the checked-out branch', async () => {
     const { orch, events, repoPath } = await setup();
     const t = orch.createTask('Exportar reportes a CSV');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'bugfix-rapido' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'bugfix-rapido', supervised: false });
     await until(() => wf(orch, t.id)?.status === 'done');
     await orch.idle();
 
@@ -160,7 +160,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     const { orch, events } = await setup({ gemini: fakeAdapter('gemini', GEMINI, FAIL) });
     await orch.handle({ c: 'flow.save', yaml: TWO_STEPS });
     const t = orch.createTask('Exportar reportes a CSV');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar', supervised: false });
     await until(() => ['done', 'failed'].includes(wf(orch, t.id)?.status ?? ''));
     await orch.idle();
     const view = wf(orch, t.id);
@@ -198,7 +198,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     });
     await orch.handle({ c: 'flow.save', yaml });
     const t = orch.createTask('Exportar reportes a CSV');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'tres-pasos' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'tres-pasos', supervised: false });
     await until(() => wf(orch, t.id)?.status === 'paused');
     await orch.idle();
     expect(notices(events).some((m) => /flow at 84% of its budget/.test(m))).toBe(true);
@@ -239,7 +239,7 @@ describe('Orchestrator (Fase 3) · running flows', () => {
     const { orch, events } = await setup({ gemini: fakeAdapter('gemini', GEMINI, HANG) });
     await orch.handle({ c: 'flow.save', yaml: TWO_STEPS.replace('fallback: claude-sonnet-5-5', 'fallback: claude-haiku-5-5') });
     const t = orch.createTask('Exportar reportes a CSV');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar', supervised: false });
     await orch.handle({ c: 'dev.simulateQuota', provider: 'gemini', pct: 96 });
     const proposed = events.find((e) => e.t === 'switch.proposed') as Extract<HubEvent, { t: 'switch.proposed' }>;
     expect(proposed.to.model).toBe('claude-haiku-5-5');

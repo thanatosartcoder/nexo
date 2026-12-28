@@ -1,7 +1,25 @@
 import { newId } from '@hub/db';
 import { AGENT } from './agent-text';
 import type { Handoff } from '@hub/context-hub';
-import { HubError, errorEvent, msg, nestMsg, noticeEvent, toErrorMsg, type HubEvent, type ModelRef, type Msg, type MsgParams, type Run, type WorkflowStepView, type WorkflowView } from '@hub/shared';
+import {
+  HubError,
+  errorEvent,
+  msg,
+  nestMsg,
+  noticeEvent,
+  toErrorMsg,
+  type CheckpointView,
+  type FileDiff,
+  type HubEvent,
+  type ModelRef,
+  type Msg,
+  type MsgParams,
+  type Run,
+  type TaskDiff,
+  type WorkflowStepView,
+  type WorkflowView,
+} from '@hub/shared';
+import { diffReason } from './git';
 import {
   GENERATE_SCHEMA,
   StepSchema,
@@ -69,6 +87,10 @@ export interface EngineHost {
   resolveStepPrompt?(taskId: string, step: FlowStep): Promise<{ text?: string; missingSlug?: string }>;
   /** UI language (Fase 18 §4.4): generated flows and task descriptions Nexo writes use it. */
   locale?(): 'es' | 'en';
+  /** Tree id of the task's worktree as it is now; undefined when there is none or git fails (Fase 26). */
+  snapshotWorktree?(taskId: string): Promise<string | undefined>;
+  /** Files changed in the task's worktree since `fromTree`; undefined when it can't be computed (Fase 26). */
+  stepDiff?(taskId: string, fromTree: string): Promise<FileDiff[] | undefined>;
 }
 
 type Outcome = { ok: boolean; cancelled: boolean; quotaExhausted: boolean; error?: string; reportedFailure?: boolean };
@@ -84,6 +106,30 @@ function parseAttempts(raw: unknown): Record<string, number> {
     return {};
   }
 }
+
+/** Worktree tree ids at the start of each step (Fase 26), keyed by step index. */
+function parseBases(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'string' || !raw) return {};
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(obj)) if (typeof v === 'string' && v) out[k] = v;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function parseCheckpoint(raw: unknown): CheckpointView | undefined {
+  if (typeof raw !== 'string' || !raw) return undefined;
+  try {
+    return JSON.parse(raw) as CheckpointView;
+  } catch {
+    return undefined;
+  }
+}
+
+const clip = (list: string[] | undefined, n: number, len: number): string[] => (list ?? []).slice(0, n).map((x) => x.slice(0, len));
 
 const BOOST_STEP = 0.5;
 
@@ -151,7 +197,13 @@ export class WorkflowEngine {
 
   // ── Views ──────────────────────────────────────────────────────────────────
 
+  /** A supervised flow stopped after a step that finished well (Fase 26). */
+  private isCheckpoint(row: Record<string, any>): boolean {
+    return row.status === 'paused' && row.note === 'checkpoint';
+  }
+
   private isWaitingApproval(row: Record<string, any>, flow: Flow): boolean {
+    if (this.isCheckpoint(row)) return true;
     const step = flow.steps[row.step];
     return row.status === 'paused' && row.note === 'approval' && !!step && !isParallelStep(step) && step.role === 'approval';
   }
@@ -172,10 +224,11 @@ export class WorkflowEngine {
       return undefined;
     };
     const waitingApproval = this.isWaitingApproval(row, flow);
+    const checkpoint = this.isCheckpoint(row);
     const steps: WorkflowStepView[] = flow.steps.map((s, i) => {
       const mine = runs.filter((r) => r.step === i);
       let state: WorkflowStepView['state'] = 'pending';
-      if (i < row.step || (i === row.step && row.status === 'done')) state = 'done';
+      if (i < row.step || (i === row.step && (row.status === 'done' || checkpoint))) state = 'done';
       else if (i === row.step) {
         state = waitingApproval
           ? 'waiting_approval'
@@ -263,8 +316,15 @@ export class WorkflowEngine {
     });
     const curStep = flow.steps[row.step];
     // Approval: the person's own message is shown as-is; without one, a coded default.
-    const approvalText = waitingApproval && curStep && !isParallelStep(curStep) ? curStep.message?.trim() || undefined : undefined;
-    const noteMsg = waitingApproval ? (approvalText ? undefined : msg('flow.approvalWaiting')) : noteMsgOf(row);
+    const approvalText = waitingApproval && !checkpoint && curStep && !isParallelStep(curStep) ? curStep.message?.trim() || undefined : undefined;
+    const noteMsg = checkpoint && curStep
+      ? msg('flow.checkpointWaiting', stepParams(curStep))
+      : waitingApproval
+        ? approvalText
+          ? undefined
+          : msg('flow.approvalWaiting')
+        : noteMsgOf(row);
+    const checkpointView = checkpoint ? parseCheckpoint(row.checkpoint) : undefined;
     const note = approvalText ?? noteMsg?.message ?? row.note;
     return {
       id: row.id,
@@ -280,6 +340,8 @@ export class WorkflowEngine {
       ...(note ? { note } : {}),
       ...(noteMsg ? { noteMsg } : {}),
       startedAt: row.started_at,
+      supervised: row.supervised === 1,
+      ...(checkpointView ? { checkpoint: checkpointView } : {}),
     };
   }
 
@@ -360,7 +422,8 @@ export class WorkflowEngine {
 
   // ── Commands ───────────────────────────────────────────────────────────────
 
-  async apply(taskId: string, slug: string, opts: { auto?: boolean } = {}): Promise<WorkflowView> {
+  /** Manual flows are supervised unless asked otherwise; automatic ones (triggers, schedules) never are (Fase 26). */
+  async apply(taskId: string, slug: string, opts: { auto?: boolean; supervised?: boolean } = {}): Promise<WorkflowView> {
     const task = this.h.repo.taskRow(taskId);
     if (!task) throw new HubError(msg('flow.taskNotFound', { taskId }));
     if (this.h.isRunning(taskId)) throw new HubError(msg('flow.taskRunningApply'));
@@ -370,7 +433,8 @@ export class WorkflowEngine {
     const { flow } = loaded;
 
     const id = newId('wf');
-    this.h.repo.insertWorkflowRun({ id, taskId, slug: loaded.slug, name: flow.name, def: flow, auto: opts.auto });
+    const supervised = !opts.auto && (opts.supervised ?? true);
+    this.h.repo.insertWorkflowRun({ id, taskId, slug: loaded.slug, name: flow.name, def: flow, auto: opts.auto, supervised });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(taskId)! });
     try {
       await this.startStep(id, 0);
@@ -424,7 +488,24 @@ export class WorkflowEngine {
     }
   }
 
-  private async startStep(wfId: string, i: number, opts: { model?: string; note?: string } = {}): Promise<void> {
+  /**
+   * Remembers the worktree tree at the start of step i, so its checkpoint can show what the step changed.
+   * keep: a redo keeps the original base. Never breaks the step: any failure just leaves no base.
+   * Returns false when the flow was paused or cancelled while the snapshot ran: the step must not start.
+   */
+  private async recordBase(wfId: string, i: number, keep: boolean): Promise<boolean> {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row || !this.h.snapshotWorktree) return true;
+    const bases = parseBases(row.step_bases);
+    if (keep && bases[i]) return true;
+    const tree = await this.h.snapshotWorktree(row.task_id).catch(() => undefined);
+    const latest = this.h.repo.workflowRun(wfId);
+    if (!latest || latest.status !== 'running' || latest.step !== i) return false;
+    if (tree) this.h.repo.updateWorkflowRun(wfId, { stepBases: { ...parseBases(latest.step_bases), [i]: tree } });
+    return true;
+  }
+
+  private async startStep(wfId: string, i: number, opts: { model?: string; note?: string; keepBase?: boolean } = {}): Promise<void> {
     const row = this.h.repo.workflowRun(wfId)!;
     const flow = this.def(row);
     const step = flow.steps[i]!;
@@ -461,6 +542,7 @@ export class WorkflowEngine {
       );
     }
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: null, waitUntil: null });
+    if (!(await this.recordBase(wfId, i, !!opts.keepBase))) return;
     const ctx = this.contextFor(row, flow, i);
     const task = this.h.repo.taskRow(row.task_id)!;
     const intro = WorkflowEngine.withPrompt(
@@ -479,7 +561,7 @@ export class WorkflowEngine {
     this.emitView(wfId);
   }
 
-  private async startParallelStep(wfId: string, i: number, group: ParallelFlowStep, opts: { note?: string } = {}): Promise<void> {
+  private async startParallelStep(wfId: string, i: number, group: ParallelFlowStep, opts: { note?: string; keepBase?: boolean } = {}): Promise<void> {
     const row = this.h.repo.workflowRun(wfId)!;
     const flow = this.def(row);
     const models: string[] = [];
@@ -493,6 +575,7 @@ export class WorkflowEngine {
     }
 
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: null, waitUntil: null });
+    if (!(await this.recordBase(wfId, i, !!opts.keepBase))) return;
     const task = this.h.repo.taskRow(row.task_id)!;
     const handoff = i === 0 && !opts.note ? undefined : await this.h.handoffFor(row.task_id);
     const keys = group.parallel.map((_, b) => `${row.task_id}--p${i}-${b}`);
@@ -576,6 +659,10 @@ export class WorkflowEngine {
           return;
         }
         if (i + 1 < flow.steps.length) {
+          if (this.wantsCheckpoint(latest, flow, i)) {
+            this.pauseAtCheckpoint(wfId, i);
+            return;
+          }
           await this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', toErrorMsg(err)));
         } else {
           this.finish(wfId, 'done');
@@ -607,6 +694,108 @@ export class WorkflowEngine {
     await this.h.startArena(row.task_id, step.models ?? (step.model ? [step.model] : []), { prompt, step: ctx, workflowRunId: wfId, stepIndex: i });
     this.h.emit({ t: 'workflow.step', taskId: row.task_id, module: task.module ?? '', step: i + 1, total: flow.steps.length, role: step.role });
     this.emitView(wfId);
+  }
+
+  // ── Supervised checkpoints (Fase 26) ──────────────────────────────────────
+
+  /** Whether the flow stops after step i so the person can review it before the next one. */
+  private wantsCheckpoint(row: Record<string, any>, flow: Flow, i: number): boolean {
+    const step = flow.steps[i];
+    const next = flow.steps[i + 1];
+    if (!step || !next) return false;
+    if (!isParallelStep(next) && next.role === 'approval') return false;
+    if (!isParallelStep(step) && (step.role === 'arena' || step.role === 'approval')) return false;
+    if (row.supervised === 1 && !row.auto) return true;
+    return !isParallelStep(step) && step.pause === true;
+  }
+
+  private pauseAtCheckpoint(wfId: string, i: number): void {
+    // Synchronously paused so nothing else (resume, triggers) can start the next step meanwhile.
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'paused', note: 'checkpoint', waitUntil: null });
+    this.h.track(this.fillCheckpoint(wfId, i).catch((err) => this.h.emit(errorEvent(err))));
+  }
+
+  /** Builds the checkpoint card for step i: model, tokens, tests, files changed, handoff and the next step. */
+  private async fillCheckpoint(wfId: string, i: number): Promise<void> {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row) return;
+    const flow = this.def(row);
+    const step = flow.steps[i];
+    if (!step) return;
+    const mine = this.h.repo.workflowStepRuns(wfId).filter((r) => r.step === i);
+    const last = mine.at(-1);
+    const testRuns = this.h.repo.workflowTestRuns(wfId);
+    let tests: { ok: boolean; durationMs: number } | undefined;
+    for (let k = mine.length - 1; k >= 0 && !tests; k--) {
+      const hit = testRuns.get(mine[k]!.id);
+      if (hit) tests = { ok: hit.ok, durationMs: hit.durationMs };
+    }
+    const base = parseBases(row.step_bases)[i];
+    const diff = base && this.h.stepDiff ? await this.h.stepDiff(row.task_id, base).catch(() => undefined) : undefined;
+    let handoff: CheckpointView['handoff'];
+    try {
+      const h = await this.h.handoffFor(row.task_id);
+      handoff = {
+        done: clip(h.payload.done, 6, 200),
+        pending: clip(h.payload.pending, 6, 200),
+        ...(h.payload.risks ? { risks: h.payload.risks.slice(0, 300) } : {}),
+      };
+    } catch {
+      handoff = undefined;
+    }
+    const nextItem = flow.steps[i + 1];
+    const next: CheckpointView['next'] = nextItem
+      ? isParallelStep(nextItem)
+        ? { step: i + 1, label: agentStepLabel(nextItem), editable: false }
+        : {
+            step: i + 1,
+            label: agentStepLabel(nextItem),
+            ...(nextItem.name ? {} : { role: nextItem.role }),
+            ...(nextItem.model ? { model: this.h.modelRef(nextItem.model) } : {}),
+            ...(nextItem.instructions ? { instructions: nextItem.instructions } : {}),
+            editable: nextItem.role !== 'approval' && nextItem.role !== 'arena',
+          }
+      : undefined;
+    const checkpoint: CheckpointView = {
+      step: i,
+      label: agentStepLabel(step),
+      ...(!isParallelStep(step) && !step.name ? { role: step.role } : {}),
+      ...(last ? { model: this.h.modelRef(last.model) } : {}),
+      tokens: mine.reduce((a, r) => a + r.tokens, 0),
+      ...(tests ? { tests } : {}),
+      ...(diff
+        ? {
+            files: diff.slice(0, 50).map((f) => ({ path: f.path, status: f.status, additions: f.additions, deletions: f.deletions })),
+            filesTotal: diff.length,
+          }
+        : {}),
+      ...(handoff ? { handoff } : {}),
+      ...(next ? { next } : {}),
+      at: new Date().toISOString(),
+    };
+    // Cancelled, redone or approved meanwhile: the card is no longer wanted.
+    const latest = this.h.repo.workflowRun(wfId);
+    if (!latest || !this.isCheckpoint(latest) || latest.step !== i) return;
+    this.h.repo.updateWorkflowRun(wfId, { checkpoint });
+    const task = this.h.repo.taskRow(row.task_id);
+    if (task && task.status !== 'done' && !this.h.isRunning(row.task_id)) this.h.repo.updateTask(row.task_id, { status: 'review' });
+    if (task) this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+    this.h.emit(noticeEvent('warn', msg('flow.checkpointPending', { flow: flow.name, ...stepParams(step) })));
+    this.emitView(wfId);
+  }
+
+  /** Files the step at the checkpoint changed, for the diff viewer. */
+  async checkpointDiff(wfId: string): Promise<TaskDiff> {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row) throw new HubError(msg('flow.runGone'));
+    if (!this.isCheckpoint(row)) throw new HubError(msg('flow.notWaitingApproval'));
+    const flow = this.def(row);
+    const step = flow.steps[row.step]!;
+    const scope = { kind: 'step' as const, step: row.step as number, label: agentStepLabel(step), workflowRunId: wfId };
+    const base = parseBases(row.step_bases)[row.step];
+    const files = base && this.h.stepDiff ? await this.h.stepDiff(row.task_id, base).catch(() => undefined) : undefined;
+    if (!files) return { taskId: row.task_id, available: false, ...diffReason(msg('flow.checkpointGone')), files: [], scope };
+    return { taskId: row.task_id, available: true, files, scope };
   }
 
   /** The user picked the Arena winner: the flow goes on from its work. */
@@ -738,12 +927,13 @@ export class WorkflowEngine {
     await this.startStep(row.id, row.step, { model, note: AGENT.stepNotes.resumed(budgetStop) });
   }
 
-  async approve(wfId: string, note?: string): Promise<void> {
+  async approve(wfId: string, note?: string, opts: { nextInstructions?: string; skipNext?: boolean } = {}): Promise<void> {
     const row = this.h.repo.workflowRun(wfId);
     if (!row) throw new HubError(msg('flow.runGone'));
     const flow = this.def(row);
     if (!this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.notWaitingApproval'));
     if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
+    if (this.isCheckpoint(row)) return this.approveCheckpoint(wfId, row, flow, note, opts);
     const next = row.step + 1;
     if (next < flow.steps.length) {
       const nextStep = flow.steps[next]!;
@@ -761,6 +951,44 @@ export class WorkflowEngine {
     this.finish(wfId, 'done');
   }
 
+  /** Continue from a checkpoint: optionally with new instructions for the next step, or skipping it. */
+  private async approveCheckpoint(
+    wfId: string,
+    row: Record<string, any>,
+    flow: Flow,
+    note: string | undefined,
+    opts: { nextInstructions?: string; skipNext?: boolean },
+  ): Promise<void> {
+    const i: number = row.step;
+    const text = opts.nextInstructions?.trim();
+    if (text) {
+      const nextStep = flow.steps[i + 1];
+      if (!nextStep || isParallelStep(nextStep) || nextStep.role === 'approval' || nextStep.role === 'arena') {
+        throw new HubError(msg('flow.onlyPendingSteps'));
+      }
+      flow.steps[i + 1] = { ...nextStep, instructions: text.slice(0, 4000) };
+      this.h.repo.updateWorkflowDef(wfId, flow);
+    }
+    const target = opts.skipNext ? i + 2 : i + 1;
+    if (opts.skipNext && flow.steps[i + 1]) {
+      this.h.emit(noticeEvent('info', msg('flow.stepSkipped', { flow: flow.name, ...stepParams(flow.steps[i + 1]!) })));
+    }
+    this.h.repo.updateWorkflowRun(wfId, { checkpoint: null });
+    if (target >= flow.steps.length) {
+      this.finish(wfId, 'done');
+      return;
+    }
+    const targetStep = flow.steps[target]!;
+    if (isParallelStep(targetStep) || targetStep.role !== 'approval') {
+      this.h.repo.updateTask(row.task_id, { status: 'running' });
+      this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+    }
+    await this.startStep(wfId, target, { note: note?.trim() ? AGENT.stepNotes.approvalNote(note.trim()) : undefined }).catch((err) => {
+      this.finish(wfId, 'failed', toErrorMsg(err));
+      throw err;
+    });
+  }
+
   async reject(wfId: string, note: string): Promise<void> {
     const row = this.h.repo.workflowRun(wfId);
     if (!row) throw new HubError(msg('flow.runGone'));
@@ -768,6 +996,19 @@ export class WorkflowEngine {
     if (!this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.notWaitingApproval'));
     if (!note?.trim()) throw new HubError(msg('flow.changesMissing'));
     if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
+    if (this.isCheckpoint(row)) {
+      // Redo the step just reviewed, on top of its own work; its base stays the original one.
+      const i: number = row.step;
+      this.h.repo.updateWorkflowRun(wfId, { checkpoint: null });
+      this.h.repo.updateTask(row.task_id, { status: 'running' });
+      this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+      this.h.emit(noticeEvent('info', msg('flow.changesRequested', { flow: flow.name, ...stepParams(flow.steps[i]!) })));
+      await this.startStep(wfId, i, { note: AGENT.stepNotes.redoStep(note.trim()), keepBase: true }).catch((err) => {
+        this.finish(wfId, 'failed', toErrorMsg(err));
+        throw err;
+      });
+      return;
+    }
     let prev = row.step - 1;
     while (prev >= 0) {
       const candidate = flow.steps[prev];
@@ -877,6 +1118,10 @@ export class WorkflowEngine {
 
     if (outcome.ok) {
       if (i + 1 < flow.steps.length) {
+        if (this.wantsCheckpoint(row, flow, i)) {
+          this.pauseAtCheckpoint(wfId, i);
+          return false;
+        }
         const nextItem = flow.steps[i + 1];
         const nextIsApproval = !!nextItem && !isParallelStep(nextItem) && nextItem.role === 'approval';
         this.h.track(this.startStep(wfId, i + 1).catch((err) => this.finish(wfId, 'failed', toErrorMsg(err))));

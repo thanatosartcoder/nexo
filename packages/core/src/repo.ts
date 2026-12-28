@@ -1,5 +1,5 @@
 import { now, type GlobalDb, type HubDb } from '@hub/db';
-import type { FixRef, ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import type { CheckpointView, FixRef, ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
 
 type Row = Record<string, any>;
 
@@ -325,10 +325,12 @@ export class CoreRepo {
 
   // ── Workflow executions (SPEC §9) ──────────────────────────────────────────
 
-  insertWorkflowRun(w: { id: string; taskId: string; slug: string; name: string; def: unknown; auto?: boolean }): void {
+  insertWorkflowRun(w: { id: string; taskId: string; slug: string; name: string; def: unknown; auto?: boolean; supervised?: boolean }): void {
     this.db
-      .prepare(`INSERT INTO workflow_runs (id, task_id, slug, name, def, step, status, started_at, auto) VALUES (?, ?, ?, ?, ?, 0, 'running', ?, ?)`)
-      .run(w.id, w.taskId, w.slug, w.name, JSON.stringify(w.def), now(), w.auto ? 1 : 0);
+      .prepare(
+        `INSERT INTO workflow_runs (id, task_id, slug, name, def, step, status, started_at, auto, supervised) VALUES (?, ?, ?, ?, ?, 0, 'running', ?, ?, ?)`,
+      )
+      .run(w.id, w.taskId, w.slug, w.name, JSON.stringify(w.def), now(), w.auto ? 1 : 0, w.supervised ? 1 : 0);
     this.db.prepare('UPDATE tasks SET workflow_slug = ?, updated_at = ? WHERE id = ?').run(w.slug, now(), w.taskId);
   }
 
@@ -345,6 +347,10 @@ export class CoreRepo {
       ended?: boolean;
       waitUntil?: string | null;
       attempts?: Record<string, number>;
+      /** Worktree tree id at the start of each step, keyed by step index (Fase 26). */
+      stepBases?: Record<string, string>;
+      /** Supervised-flow checkpoint card; null clears it (Fase 26). */
+      checkpoint?: CheckpointView | null;
     },
   ): void {
     const sets: string[] = [];
@@ -359,6 +365,8 @@ export class CoreRepo {
     if (patch.ended) (sets.push('ended_at = ?'), vals.push(now()));
     if (patch.waitUntil !== undefined) (sets.push('wait_until = ?'), vals.push(patch.waitUntil));
     if (patch.attempts !== undefined) (sets.push('attempts = ?'), vals.push(JSON.stringify(patch.attempts)));
+    if (patch.stepBases !== undefined) (sets.push('step_bases = ?'), vals.push(JSON.stringify(patch.stepBases)));
+    if (patch.checkpoint !== undefined) (sets.push('checkpoint = ?'), vals.push(patch.checkpoint ? JSON.stringify(patch.checkpoint) : null));
     if (sets.length) this.db.prepare(`UPDATE workflow_runs SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
   }
 

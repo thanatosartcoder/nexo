@@ -157,6 +157,8 @@ export const AGENT = {
       `${budgetBoost ? 'Resumed with 50% more budget.' : 'Resumed after a pause.'} Continue where it left off.`,
     approvalNote: (note: string): string => `Approval note: ${note}`,
     changesRequested: (note: string): string => `Changes requested at approval: ${note}`,
+    redoStep: (note: string): string =>
+      `The person reviewed this step and asked you to redo it: ${note}. Your previous work is still in the worktree; change it as asked.`,
     retry: (label: string, attempt: number, max: number, reason: string): string =>
       `Retry after failure in ${label} (attempt ${attempt}/${max}): ${reason}. Review the handoff and fix the problem.`,
     modelFailed: (error: string | undefined): string => `The previous model failed (${error ?? 'no detail'}). Continue the step.`,

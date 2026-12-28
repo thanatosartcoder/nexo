@@ -99,7 +99,7 @@ describe('Orchestrator (Fase 4) · game', () => {
     const { orch, events } = await setup();
     await orch.handle({ c: 'flow.save', yaml: TWO_STEPS });
     const t = orch.createTask('Exportar reportes a CSV');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'implementar-y-revisar', supervised: false });
     await until(() => wf(orch, t.id)?.status === 'done');
     await orch.idle();
 
@@ -245,7 +245,7 @@ steps:
 `,
     });
     const t = orch.createTask('Exportar reportes a CSV');
-    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'con-arena' });
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'con-arena', supervised: false });
     await until(() => arenaOf(orch, t.id)?.status === 'choosing');
     await orch.idle();
     const arena = arenaOf(orch, t.id);
