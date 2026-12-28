@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { automationOf, clampDailyCap, withAutomation } from './lumiSettings';
+import { automationOf, clampDailyCap, commitDailyCap, withAutomation } from './lumiSettings';
 
 describe('withAutomation', () => {
   it('fills the defaults when nothing is stored', () => {
@@ -21,5 +21,19 @@ describe('withAutomation', () => {
     expect(clampDailyCap(7.6)).toBe(8);
     expect(clampDailyCap(NaN)).toBe(3);
     expect(automationOf({ automation: { enabled: true, kinds: { ci: true, taskFailed: true, testsFailed: true, conflicts: true }, dailyCap: -4, scope: 'mine' } }).dailyCap).toBe(1);
+  });
+});
+
+describe('commitDailyCap', () => {
+  it('restores the saved value when the text is empty or not a number', () => {
+    expect(commitDailyCap('', 3)).toEqual({ draft: '3' });
+    expect(commitDailyCap('  ', 3)).toEqual({ draft: '3' });
+    expect(commitDailyCap('-', 3)).toEqual({ draft: '3' });
+  });
+  it('clamps and sends only when the value changed', () => {
+    expect(commitDailyCap('25', 3)).toEqual({ draft: '20', send: 20 });
+    expect(commitDailyCap('0', 3)).toEqual({ draft: '1', send: 1 });
+    expect(commitDailyCap('3', 3)).toEqual({ draft: '3' });
+    expect(commitDailyCap('5', 3)).toEqual({ draft: '5', send: 5 });
   });
 });

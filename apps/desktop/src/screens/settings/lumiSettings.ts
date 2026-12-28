@@ -31,3 +31,11 @@ export function withAutomation(
   const base = automationOf(current);
   return automationOf({ automation: { ...base, ...patch, kinds: { ...base.kinds, ...patch.kinds } } });
 }
+
+/** What to do when the daily-limit field is committed: the text to show, and the value to send (if it changed). */
+export function commitDailyCap(draft: string, current: number): { draft: string; send?: number } {
+  const n = draft.trim() === '' ? NaN : Number(draft);
+  if (!Number.isFinite(n)) return { draft: String(current) };
+  const cap = clampDailyCap(n);
+  return cap === current ? { draft: String(cap) } : { draft: String(cap), send: cap };
+}

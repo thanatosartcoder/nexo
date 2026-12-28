@@ -5,7 +5,7 @@ import { useHub } from '../../state/store';
 import { Pill, Toggle } from '../../components/primitives';
 import { TextInput } from '../../components/fields';
 import { Section } from './shared';
-import { AUTOMATION_KINDS, CHATTER_LEVELS, DAILY_CAP_MAX, DAILY_CAP_MIN, automationOf, clampDailyCap, withAutomation } from './lumiSettings';
+import { AUTOMATION_KINDS, CHATTER_LEVELS, DAILY_CAP_MAX, DAILY_CAP_MIN, automationOf, commitDailyCap, withAutomation } from './lumiSettings';
 
 /** Dimmed and inert while its switch is off; the controls inside are disabled too. */
 const dim = (off: boolean) => (off ? { opacity: 0.4 } : undefined);
@@ -21,10 +21,10 @@ export function LumiSectionView({ settings, send }: { settings: HubSettings; sen
 
   const patchAuto = (p: Parameters<typeof withAutomation>[1]) =>
     send({ c: 'settings.update', patch: { automation: withAutomation(settings, p) } });
-  const commitCap = () => {
-    const n = clampDailyCap(Number(capDraft));
-    setCapDraft(String(n));
-    if (capDraft.trim() !== '' && n !== auto.dailyCap) patchAuto({ dailyCap: n });
+  const commitCap = (value: string) => {
+    const r = commitDailyCap(value, auto.dailyCap);
+    setCapDraft(r.draft);
+    if (r.send !== undefined) patchAuto({ dailyCap: r.send });
   };
 
   return (
@@ -75,11 +75,11 @@ export function LumiSectionView({ settings, send }: { settings: HubSettings; sen
               disabled={off}
               value={capDraft}
               onChange={(e) => setCapDraft(e.target.value)}
-              onBlur={commitCap}
+              onBlur={(e) => commitCap(e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
-                  commitCap();
+                  commitCap(e.currentTarget.value);
                 }
               }}
             />
