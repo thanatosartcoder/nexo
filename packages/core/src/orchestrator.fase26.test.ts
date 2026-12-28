@@ -1,8 +1,11 @@
 import { coded } from './test-coded-events';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
 import type { HubEvent, ProviderAdapter } from '@hub/shared';
+import { taskWorktreePath } from './git';
 import { Orchestrator } from './orchestrator';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 
@@ -44,7 +47,7 @@ async function setup(opts: { claude?: ProviderAdapter; gemini?: ProviderAdapter 
   };
   const def = (wfId: string) =>
     JSON.parse((db.prepare('SELECT def FROM workflow_runs WHERE id = ?').get(wfId) as { def: string }).def) as { steps: { instructions?: string }[] };
-  return { orch, events, bases, def };
+  return { orch, events, bases, def, repoPath };
 }
 
 const wf = (orch: Orchestrator, taskId: string) => orch.snapshot().workflows!.find((w) => w.taskId === taskId)!;
@@ -271,6 +274,32 @@ describe('Orchestrator (Fase 26) · supervised flows', () => {
     expect(bases(id)['0']).toBe(base0);
     // Both passes appended to the file: the card measures from the original base.
     expect(wf(orch, t.id).checkpoint!.files).toEqual([{ path: FILE, status: 'added', additions: 2, deletions: 0 }]);
+    orch.close();
+  });
+
+  it('a step paused mid-run and resumed keeps its base: the card still lists what it wrote before the pause', async () => {
+    // First run writes the file and hangs; the resumed run finishes without writing.
+    const hangs = fakeAdapter('gemini', GEMINI, { FAKE_CLI_FIXTURE: fixture('claude-partial.jsonl'), FAKE_CLI_HANG: '1', FAKE_CLI_APPEND: FILE });
+    const quick = fakeAdapter('gemini', GEMINI, QUICK);
+    let calls = 0;
+    const gemini: ProviderAdapter = { ...quick, run: (req) => (calls++ === 0 ? hangs : quick).run(req), cancel: (id) => (hangs.cancel(id), quick.cancel(id)) };
+    const { orch, bases, repoPath } = await setup({ gemini });
+    await orch.handle({ c: 'flow.save', yaml: THREE });
+    const t = orch.createTask('Pausar a mitad');
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'tres-pasos' });
+    const id = wf(orch, t.id).id!;
+    await until(() => !!bases(id)['0'] && existsSync(join(taskWorktreePath(repoPath, t.id), FILE)));
+    const base0 = bases(id)['0'];
+
+    await orch.handle({ c: 'workflow.pause', taskId: t.id });
+    await orch.idle();
+    expect(wf(orch, t.id).status).toBe('paused');
+    await orch.handle({ c: 'workflow.resume', taskId: t.id });
+    await atCheckpoint(orch, t.id);
+
+    expect(calls).toBe(2);
+    expect(bases(id)['0']).toBe(base0);
+    expect(wf(orch, t.id).checkpoint).toMatchObject({ step: 0, files: [{ path: FILE, status: 'added', additions: 1, deletions: 0 }] });
     orch.close();
   });
 

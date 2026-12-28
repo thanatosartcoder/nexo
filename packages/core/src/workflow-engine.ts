@@ -921,10 +921,13 @@ export class WorkflowEngine {
       const needed = base ? spent / base - 1 + BOOST_STEP : 0;
       this.h.repo.updateWorkflowRun(row.id, { boost: Math.max((row.boost ?? 0) + BOOST_STEP, needed) });
     }
-    const last = this.h.repo.workflowStepRuns(row.id).filter((r) => r.step === row.step).at(-1);
+    const stepRuns = this.h.repo.workflowStepRuns(row.id);
+    const last = stepRuns.filter((r) => r.step === row.step).at(-1);
     const model = last && this.h.routing.hasQuota(this.h.modelRef(last.model).provider, { auto: !!row.auto }) ? last.model : undefined;
+    // Stopped mid-step: the step's earlier work is in the worktree, so its base stays the original one.
+    const sameStep = stepRuns.at(-1)?.step === row.step;
     this.h.emit(noticeEvent('info', msg(budgetStop ? 'flow.resumedBoost' : 'flow.resumed', { flow: flow.name })));
-    await this.startStep(row.id, row.step, { model, note: AGENT.stepNotes.resumed(budgetStop) });
+    await this.startStep(row.id, row.step, { model, note: AGENT.stepNotes.resumed(budgetStop), keepBase: sameStep });
   }
 
   async approve(wfId: string, note?: string, opts: { nextInstructions?: string; skipNext?: boolean } = {}): Promise<void> {
@@ -1142,7 +1145,7 @@ export class WorkflowEngine {
           noticeEvent('warn', msg('flow.fallbackAfterFailure', { ...stepParams(step), model: run.model.label, fallback: this.h.modelRef(fallback).label })),
         );
         this.h.track(
-          this.startStep(wfId, i, { model: fallback, note: AGENT.stepNotes.modelFailed(outcome.error) }).catch((err) =>
+          this.startStep(wfId, i, { model: fallback, note: AGENT.stepNotes.modelFailed(outcome.error), keepBase: true }).catch((err) =>
             this.finish(wfId, 'failed', toErrorMsg(err)),
           ),
         );
@@ -1227,7 +1230,7 @@ export class WorkflowEngine {
     if (now.status === 'done') return;
     // The step ended on its own meanwhile: carry on with the next one.
     if (now.step !== i) return this.startStep(wfId, now.step);
-    await this.startStep(wfId, i, { model, note });
+    await this.startStep(wfId, i, { model, note, keepBase: true });
   }
 
   // ── Triggers (SPEC §9.3) ───────────────────────────────────────────────────
