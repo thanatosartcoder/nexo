@@ -1011,6 +1011,8 @@ export interface PrSummary {
   state: 'OPEN' | 'CLOSED' | 'MERGED';
   isDraft: boolean;
   author: string;
+  /** From gh's `author.is_bot` (or a `[bot]` login when gh omits it). */
+  authorIsBot?: boolean;
   headRefName: string;
   baseRefName: string;
   headRefOid: string;
@@ -1022,9 +1024,47 @@ export interface PrSummary {
   mergeStateStatus?: string;
   labels: { name: string; color?: string }[];
   reviewRequests: string[];
+  /** The entries of `reviewRequests` that are teams (`org/slug`), not users; set only when there are any. */
+  reviewRequestTeams?: string[];
   updatedAt: string;
   checks: PrCheckRun[];
   linkedTaskId?: string;
+}
+
+/** Contribution intensity of one day: GitHub's NONE…FOURTH_QUARTILE as 0…4. */
+export type GhContributionLevel = 0 | 1 | 2 | 3 | 4;
+
+/** A GitHub user's public profile, contribution calendar and activity in the current repo (Fase 23). */
+export interface GhProfile {
+  login: string;
+  name?: string;
+  bio?: string;
+  company?: string;
+  location?: string;
+  avatarUrl: string;
+  followers: number;
+  publicRepos: number;
+  isBot: boolean;
+  url: string;
+  contributions?: { total: number; weeks: { days: { date: string; count: number; level: GhContributionLevel }[] }[] };
+  /**
+   * PR activity in the current repo. `medianMergeHours` is the median of mergedAt - createdAt over the merged sample;
+   * `ciGreenRate` is the 0–100 percentage of sampled PRs whose last commit rollup is SUCCESS (only PRs with a rollup
+   * count); `sample` is how many merged PRs were sampled (at most 30).
+   */
+  activity?: { opened: number; merged: number; reviewed: number; medianMergeHours?: number; ciGreenRate?: number; sample: number };
+  /**
+   * Fallback calendar built from searches the viewer can run (they see private repos the viewer can access), only
+   * when the official calendar total is 0 and the login is not a bot. Counts authored PRs, the login's commits in
+   * them and its reviews over the calendar's window. `truncated` means some pages or connections were not read, so
+   * `total` is a lower bound.
+   */
+  visibleActivity?: {
+    total: number;
+    weeks: { days: { date: string; count: number; level: GhContributionLevel }[] }[];
+    sources: { prs: number; commits: number; reviews: number };
+    truncated?: true;
+  };
 }
 
 export interface PrReviewComment {
@@ -1050,7 +1090,10 @@ export interface PrReviewEntry {
 export interface PrCommitEntry {
   oid: string;
   messageHeadline: string;
+  /** GitHub login when known, else the git author name. */
   author: string;
+  /** Set only when gh gives a real GitHub login for the commit author. */
+  authorLogin?: string;
   committedDate: string;
 }
 

@@ -26,6 +26,7 @@ import {
   SquareArrowOutUpRight,
   Stethoscope,
   Terminal,
+  Users,
   XCircle,
 } from 'lucide-react';
 import {
@@ -45,6 +46,9 @@ import { PrCreateModal } from '../components/PrCreateModal';
 import { MarkdownView } from '../components/MarkdownView';
 import { Glass, Pill, cx } from '../components/primitives';
 import { EmptyState } from '../components/EmptyState';
+import { Avatar } from '../components/prs/Avatar';
+import { ProfileAnchor } from '../components/prs/ProfileAnchor';
+import { ViewerProfile } from '../components/prs/ViewerProfile';
 import { useHub } from '../state/store';
 import { slotParts, uiText, type UiText } from '../state/uiText';
 import { describeMsg, fmt, useT, type MessageKey } from '../i18n';
@@ -182,7 +186,36 @@ const HighlightedCode = memo(function HighlightedCode({ text, filePath }: { text
   );
 });
 
-const PrListCard = memo(function PrListCard({
+/** A requested reviewer: users get avatar + profile anchor; teams (`org/slug`) are plain text with a team icon. */
+export function RequestedReviewer({ name, isTeam }: { name: string; isTeam?: boolean }) {
+  if (isTeam) {
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, maxWidth: '100%' }}>
+        <Users size={14} aria-hidden style={{ flexShrink: 0 }} />
+        <span className="truncate">{name}</span>
+      </span>
+    );
+  }
+  return (
+    <ProfileAnchor login={name}>
+      <Avatar login={name} size={16} />
+      <span className="truncate">@{name}</span>
+    </ProfileAnchor>
+  );
+}
+
+/** Commit author: avatar + anchor only for a real GitHub login, plain git name otherwise. */
+export function CommitAuthor({ commit }: { commit: Pick<PrCommitEntry, 'author' | 'authorLogin'> }) {
+  if (!commit.authorLogin) return <span className="truncate">{commit.author}</span>;
+  return (
+    <ProfileAnchor login={commit.authorLogin}>
+      <Avatar login={commit.authorLogin} size={16} />
+      <span className="truncate">{commit.authorLogin}</span>
+    </ProfileAnchor>
+  );
+}
+
+export const PrListCard = memo(function PrListCard({
   pr,
   selected,
   onSelect,
@@ -254,7 +287,10 @@ const PrListCard = memo(function PrListCard({
 
       {/* Row 3: author, branches, stats, relative time, linked task */}
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
-        <span className="truncate font-medium text-text-2">@{pr.author}</span>
+        <ProfileAnchor login={pr.author} isBot={pr.authorIsBot} focusable={false}>
+          <Avatar login={pr.author} size={16} isBot={pr.authorIsBot} />
+          <span className="truncate font-medium text-text-2">@{pr.author}</span>
+        </ProfileAnchor>
         <span className="truncate font-mono text-[10.5px]" title={`${pr.headRefName} → ${pr.baseRefName}`}>
           {pr.headRefName} → {pr.baseRefName}
         </span>
@@ -673,8 +709,11 @@ const ReviewThreadCard = memo(function ReviewThreadCard({
         {thread.map((comment) => (
           <div key={comment.id} className="px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2 text-[11.5px]">
-              <span className="font-medium text-text">@{comment.author}</span>
-              <span className="text-text-muted">{ago(comment.createdAt)}</span>
+              <ProfileAnchor login={comment.author}>
+                <Avatar login={comment.author} size={16} />
+                <span className="truncate font-medium text-text">@{comment.author}</span>
+              </ProfileAnchor>
+              <span className="text-text-muted" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{ago(comment.createdAt)}</span>
             </div>
             <MarkdownView content={comment.body} compact className="mt-1.5" />
           </div>
@@ -1199,13 +1238,16 @@ export function PrsScreen() {
         {/* Top header row */}
         <div className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-glass p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <h1 className="text-[16px] font-medium text-text">{t('prs.title')}</h1>
-              {projectName && (
-                <span className="truncate rounded-md border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[10.5px] text-text-muted">
-                  {projectName}
-                </span>
-              )}
+            <div className="min-w-0" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="text-[16px] font-medium text-text">{t('prs.title')}</h1>
+                {projectName && (
+                  <span className="truncate rounded-md border border-line bg-surface/80 px-1.5 py-0.5 font-mono text-[10.5px] text-text-muted">
+                    {projectName}
+                  </span>
+                )}
+              </div>
+              <ViewerProfile />
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
@@ -1399,8 +1441,12 @@ export function PrsScreen() {
                       {copiedBranch ? <Check size={11} className="text-gemini" /> : <Copy size={11} className="text-text-muted" />}
                     </button>
 
-                    <span>
-                      {t('prs.by')} <strong className="font-medium text-text-2">@{activePr.author}</strong>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span style={{ flexShrink: 0 }}>{t('prs.by')}</span>
+                      <ProfileAnchor login={activePr.author} isBot={activePr.authorIsBot}>
+                        <Avatar login={activePr.author} size={28} isBot={activePr.authorIsBot} />
+                        <strong className="truncate font-medium text-text-2">@{activePr.author}</strong>
+                      </ProfileAnchor>
                     </span>
 
                     <span className="font-mono text-[11.5px]">
@@ -1584,10 +1630,14 @@ export function PrsScreen() {
                               key={rev.id}
                               title={rev.body || `${rev.author}: ${metaLabel}`}
                               className={cx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px]', meta.cls)}
+                              style={{ minWidth: 0, maxWidth: '100%' }}
                             >
-                              <Icon size={12} />
-                              <span className="font-medium">@{rev.author}</span>
-                              <span>· {metaLabel}</span>
+                              <Icon size={12} style={{ flexShrink: 0 }} />
+                              <ProfileAnchor login={rev.author}>
+                                <Avatar login={rev.author} size={16} />
+                                <span className="truncate font-medium">@{rev.author}</span>
+                              </ProfileAnchor>
+                              <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>· {metaLabel}</span>
                             </span>
                           );
                         })}
@@ -1595,9 +1645,10 @@ export function PrsScreen() {
                           <span
                             key={req}
                             className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-text-muted"
+                            style={{ minWidth: 0, maxWidth: '100%' }}
                           >
-                            <span>@{req}</span>
-                            <span>· {t('prs.reviewBadge.pending')}</span>
+                            <RequestedReviewer name={req} isTeam={activePr.reviewRequestTeams?.includes(req)} />
+                            <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>· {t('prs.reviewBadge.pending')}</span>
                           </span>
                         ))}
                       </div>
@@ -1640,8 +1691,11 @@ export function PrsScreen() {
                         .map((rev) => (
                           <div key={rev.id} className="rounded-[14px] border border-line bg-surface/60 px-4 py-3">
                             <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="font-medium text-text">@{rev.author}</span>
-                              <span className="text-text-muted">{ago(rev.submittedAt)}</span>
+                              <ProfileAnchor login={rev.author}>
+                                <Avatar login={rev.author} size={16} />
+                                <span className="truncate font-medium text-text">@{rev.author}</span>
+                              </ProfileAnchor>
+                              <span className="text-text-muted" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{ago(rev.submittedAt)}</span>
                             </div>
                             <MarkdownView content={rev.body} compact className="mt-1.5" />
                           </div>
@@ -1656,8 +1710,11 @@ export function PrsScreen() {
                       {activeComments.map((c) => (
                         <div key={c.id} className="rounded-[14px] border border-line bg-surface/60 px-4 py-3">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-medium text-text">@{c.author}</span>
-                            <span className="text-text-muted">{ago(c.createdAt)}</span>
+                            <ProfileAnchor login={c.author}>
+                              <Avatar login={c.author} size={16} />
+                              <span className="truncate font-medium text-text">@{c.author}</span>
+                            </ProfileAnchor>
+                            <span className="text-text-muted" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{ago(c.createdAt)}</span>
                           </div>
                           <MarkdownView content={c.body} compact className="mt-1.5" />
                         </div>
@@ -1832,8 +1889,9 @@ export function PrsScreen() {
                                 <p className="truncate text-[13px] font-medium text-text" title={commit.messageHeadline}>
                                   {commit.messageHeadline}
                                 </p>
-                                <p className="mt-0.5 text-[11.5px] text-text-muted">
-                                  {commit.author} · {ago(commit.committedDate)}
+                                <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-text-muted">
+                                  <CommitAuthor commit={commit} />
+                                  <span style={{ flexShrink: 0 }}>· {ago(commit.committedDate)}</span>
                                 </p>
                               </div>
                             </div>

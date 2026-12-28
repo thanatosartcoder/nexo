@@ -451,7 +451,7 @@ describe('PrPanelService', () => {
               mergeable: 'MERGEABLE',
               mergeStateStatus: 'CLEAN',
               labels: [{ name: 'feature', color: '0e8a16' }],
-              reviewRequests: [{ __typename: 'User', login: 'alice' }, { __typename: 'Team', slug: 'core' }],
+              reviewRequests: [{ __typename: 'User', login: 'alice' }, { __typename: 'Team', slug: 'core' }, { __typename: 'Team', name: 'Platform', slug: 'acme/platform' }],
               updatedAt: '2026-12-01T12:00:00Z',
               statusCheckRollup: [
                 {
@@ -482,7 +482,8 @@ describe('PrPanelService', () => {
       number: 42,
       author: 'octocat',
       labels: [{ name: 'feature', color: '0e8a16' }],
-      reviewRequests: ['alice', 'core'],
+      reviewRequests: ['alice', 'core', 'acme/platform'],
+      reviewRequestTeams: ['core', 'acme/platform'],
       checks: [expect.objectContaining({ name: 'tests', status: 'completed', conclusion: 'success', runId: '555' })],
     });
     expect(calls[0]!.slice(0, 6)).toEqual(['pr', 'list', '--state', 'open', '--limit', '40']);
@@ -493,6 +494,21 @@ describe('PrPanelService', () => {
     const second = await svc.list('closed');
     expect(second.viewerLogin).toBe('octocat');
     expect(calls.filter((a) => a[0] === 'api' && a[1] === 'user')).toHaveLength(1);
+  });
+
+  it('keeps author.is_bot as authorIsBot, falling back to a [bot] login', async () => {
+    const base = { number: 1, title: 't', state: 'OPEN', headRefName: 'h', baseRefName: 'main', headRefOid: 'x', updatedAt: '' };
+    const raw = [
+      { ...base, number: 1, author: { login: 'app/dependabot', is_bot: true } },
+      { ...base, number: 2, author: { login: 'ana', is_bot: false } },
+      { ...base, number: 3, author: { login: 'renovate[bot]' } },
+      { ...base, number: 4, author: { login: 'bob' } },
+    ];
+    const probe: GhProbe = vi.fn(async (_bin, args) =>
+      args[0] === 'pr' ? { ok: true, stdout: JSON.stringify(raw), stderr: '' } : { ok: true, stdout: 'ana\n', stderr: '' },
+    );
+    const { prs } = await new PrPanelService('/repo', 'gh', probe).list();
+    expect(prs.map((p) => p.authorIsBot)).toEqual([true, undefined, true, undefined]);
   });
 
   it('returns classified error when gh pr list fails', async () => {
@@ -534,6 +550,7 @@ describe('PrPanelService', () => {
       ],
       commits: [
         { oid: 'abc123', messageHeadline: 'fix: handle empty diff', authors: [{ login: 'ana' }], committedDate: '2026-12-01T12:30:00Z' },
+        { oid: 'def456', messageHeadline: 'chore: local fix', authors: [{ login: '', name: 'Alice', email: 'a@x.dev' }], committedDate: '2026-12-01T12:40:00Z' },
       ],
       files: [{ path: 'src/parser.ts', additions: 10, deletions: 2 }],
     };
@@ -566,7 +583,9 @@ describe('PrPanelService', () => {
     expect(detail.reviewThreads).toHaveLength(1);
     expect(detail.reviewThreads[0]!.map((c) => c.id)).toEqual([100, 101]);
     expect(detail.commits).toEqual([
-      { oid: 'abc123', messageHeadline: 'fix: handle empty diff', author: 'ana', committedDate: '2026-12-01T12:30:00Z' },
+      { oid: 'abc123', messageHeadline: 'fix: handle empty diff', author: 'ana', authorLogin: 'ana', committedDate: '2026-12-01T12:30:00Z' },
+      // A git name with no GitHub login keeps the name but gets no authorLogin.
+      { oid: 'def456', messageHeadline: 'chore: local fix', author: 'Alice', committedDate: '2026-12-01T12:40:00Z' },
     ]);
     expect(detail.files).toEqual([{ path: 'src/parser.ts', additions: 10, deletions: 2 }]);
 
@@ -814,6 +833,37 @@ describe('Orchestrator PR panel integration', () => {
     });
     return { repo, db, orch, events, argsOut };
   }
+
+  it('handles gh.profile end to end: profile, bot, invalid login and not found', async () => {
+    const graphqlLogins: string[] = [];
+    const probe: GhProbe = vi.fn(async (_bin, args) => {
+      if (args[0] === 'repo' && args[1] === 'view') return { ok: true, stdout: 'acme/nexo\n', stderr: '' };
+      if (args[0] === 'api' && args[1] === 'graphql') {
+        const login = args.find((a: string) => a.startsWith('login='))!.slice('login='.length);
+        graphqlLogins.push(login);
+        if (login === 'ghost') return { ok: false, stdout: JSON.stringify({ data: { user: null } }), stderr: 'Could not resolve to a User' };
+        const user = { login, avatarUrl: 'https://avatars.githubusercontent.com/u/1?v=4', url: `https://github.com/${login}`, followers: { totalCount: 2 }, repositories: { totalCount: 1 } };
+        return { ok: true, stdout: JSON.stringify({ data: { user, opened: { issueCount: 4 }, merged: { issueCount: 3 }, reviewed: { issueCount: 1 }, mergedSample: { nodes: [] } } }), stderr: '' };
+      }
+      return { ok: false, stdout: '', stderr: 'unexpected' };
+    });
+    const { orch, events } = await setupOrchestrator({ ghProbe: probe, worktrees: false });
+    const profileEvents = () => events.filter((e): e is Extract<HubEvent, { t: 'gh.profile' }> => e.t === 'gh.profile');
+
+    await orch.handle({ c: 'gh.profile', login: 'ana' });
+    await orch.handle({ c: 'gh.profile', login: 'ana' });
+    await orch.handle({ c: 'gh.profile', login: 'github-actions[bot]' });
+    await orch.handle({ c: 'gh.profile', login: 'bad login' });
+    await orch.handle({ c: 'gh.profile', login: 'ghost' });
+
+    const [first, second, bot, invalid, ghost] = profileEvents();
+    expect(first).toMatchObject({ login: 'ana', profile: { login: 'ana', followers: 2, activity: { opened: 4, merged: 3, reviewed: 1, sample: 0 } } });
+    expect(second!.profile).toEqual(first!.profile);
+    expect(bot).toMatchObject({ login: 'github-actions[bot]', profile: { isBot: true, url: 'https://github.com/apps/github-actions' } });
+    expect(invalid).toMatchObject({ login: 'bad login', error: 'Invalid GitHub login.', msg: { code: 'pr.invalidLogin' } });
+    expect(ghost).toMatchObject({ login: 'ghost', msg: { code: 'pr.profileNotFound', params: { login: 'ghost' } } });
+    expect(graphqlLogins).toEqual(['ana', 'ghost']);
+  });
 
   it('handles pr.list, pr.detail, pr.diff, pr.checkLog with caching and linkedTaskId enrichment', async () => {
     let listCalls = 0;

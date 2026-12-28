@@ -137,6 +137,14 @@ The same index gives agents a building's **key files** when they start a task, p
 - **City labels never stack**: overlapping labels are hidden instead of piling up.
 - **Toolbars wrap instead of overlapping** when the window is narrow.
 
+### GitHub profiles on PRs and CI
+
+- **GitHub photos everywhere on the PRs screen**: next to each PR in the list, in the PR header, on reviewers, reviews, comments, threads and commits. If a photo doesn't load you see initials in the theme accent; bots get a bot icon; teams show as text with a team icon.
+- **Profile card on hover or focus**: name, bio, company, location, followers and repos, the yearly contribution graph in your theme's color, and "In this repo": PRs opened, merged and reviewed, median time to merge and CI green rate over their last 30 merged PRs.
+- **When GitHub hides someone's contributions** (private org repos), the graph is rebuilt from the activity you can see: their PRs, commits in their PRs and reviews, labelled "visible to you".
+- **Your own profile next to the PRs title**: photo, name and your contributions in the last year.
+- Everything goes through your own `gh`; profiles are cached (1 h, repo activity 10 min) and only GitHub's avatar host is allowed in the app's security policy.
+
 ### Quotas and usage
 
 Percentage used in each window, when it resets and whether you will make it at the current pace; a weekly report with what it would have cost through the API, first-attempt success and waste; and a quality and cost comparison by model and role. The **menu bar** icon shows your quotas without opening the window.
@@ -325,7 +333,7 @@ Internet connections: the one-time download of the embeddings model (Hugging Fac
 
 ## Status
 
-Phases 0 through 22 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, the brand knot with a theme that reaches everything, and Lumi aware with an optional auto mode.
+Phases 0 through 23 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, the brand knot with a theme that reaches everything, Lumi aware with an optional auto mode, and GitHub profiles on PRs and CI.
 
 The full list, with what was verified in each phase, is in **[docs/STATUS.md](docs/STATUS.md)**.
 

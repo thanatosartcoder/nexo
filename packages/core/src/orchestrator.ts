@@ -956,6 +956,9 @@ export class Orchestrator {
         case 'pr.checkLog':
           await this.handlePrCheckLog(cmd.number, cmd.runId);
           break;
+        case 'gh.profile':
+          await this.handleGhProfile(cmd.login, !!cmd.isBot);
+          break;
         case 'pr.watch':
           this.handlePrWatch(cmd.active, cmd.state, cmd.number);
           break;
@@ -2550,6 +2553,20 @@ export class Orchestrator {
     } catch (err) {
       const m = toErrorMsg(err);
       this.emit({ t: 'pr.checkLog', number, runId, log: '', truncated: false, error: m.message, msg: m });
+    }
+  }
+
+  private async handleGhProfile(login: string, isBot: boolean): Promise<void> {
+    try {
+      const profile = await this.prPanel.profile(login, {
+        isBot,
+        // A stale cached profile was served: the refreshed one follows as a second event.
+        onRefresh: (fresh) => this.emit({ t: 'gh.profile', login, profile: fresh }),
+      });
+      this.emit({ t: 'gh.profile', login, profile });
+    } catch (err) {
+      const m = toErrorMsg(err);
+      this.emit({ t: 'gh.profile', login, error: m.message, msg: m });
     }
   }
 

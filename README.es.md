@@ -137,6 +137,14 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 - **Las etiquetas de la ciudad nunca se apilan**: las que se solapan se ocultan en vez de amontonarse.
 - **Las barras de herramientas se parten en líneas** en vez de solaparse cuando la ventana es estrecha.
 
+### Perfiles de GitHub en PRs y CI
+
+- **Fotos de GitHub en toda la pantalla de PRs**: junto a cada PR de la lista, en la cabecera del PR, en revisores, revisiones, comentarios, hilos y commits. Si una foto no carga ves las iniciales en el acento del tema; los bots llevan un icono de bot; los equipos salen como texto con un icono de equipo.
+- **Tarjeta de perfil al pasar el ratón o con el teclado**: nombre, bio, empresa, ubicación, seguidores y repos, el gráfico de contribuciones del año en el color de tu tema, y «En este repo»: PRs abiertos, mergeados y revisados, tiempo medio hasta el merge y % de CI en verde en sus últimos 30 PRs mergeados.
+- **Cuando GitHub oculta las contribuciones de alguien** (repos privados de la organización), el gráfico se reconstruye con la actividad que tú puedes ver: sus PRs, los commits de sus PRs y sus revisiones, marcado como «visible para ti».
+- **Tu propio perfil junto al título de PRs**: foto, nombre y tus contribuciones del último año.
+- Todo pasa por tu propio `gh`; los perfiles se guardan en caché (1 h, la actividad del repo 10 min) y la política de seguridad de la app solo permite el servidor de fotos de GitHub.
+
 ### Cuotas y uso
 
 Porcentaje usado de cada ventana, cuándo se reinicia y si llegas con el ritmo actual; informe semanal con lo que habría costado por API, éxito al primer intento y desperdicio; comparativa de calidad y costo por modelo y rol. Con el icono de la **barra de menús** ves las cuotas sin abrir la ventana.
@@ -325,7 +333,7 @@ Conexiones a internet: la descarga del modelo de embeddings la primera vez (Hugg
 
 ## Estado
 
-Las fases 0 a 22 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, el nudo de la marca con un tema que llega a todo, y Lumi consciente con un modo automático opcional.
+Las fases 0 a 23 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, el nudo de la marca con un tema que llega a todo, Lumi consciente con un modo automático opcional, y perfiles de GitHub en PRs y CI.
 
 La lista completa, con lo que se verificó en cada fase, está en **[docs/ESTADO.md](docs/ESTADO.md)**.
 

@@ -38,6 +38,7 @@ import type {
   ModelRef,
   PermissionRequest,
   PrDetail,
+  GhProfile,
   PrPanelError,
   PrStateFilter,
   PrSummary,
@@ -181,6 +182,8 @@ export type HubEvent =
   | { t: 'pr.detailError'; number: number; msg: Msg }
   | { t: 'pr.diff'; number: number; files: FileDiff[]; error?: string; msg?: Msg }
   | { t: 'pr.checkLog'; number: number; runId: string; log: string; truncated: boolean; error?: string; msg?: Msg }
+  /** Answer to `gh.profile`: `profile` on success, otherwise `error` (English) plus its coded `msg`. */
+  | { t: 'gh.profile'; login: string; profile?: GhProfile; error?: string; msg?: Msg }
   | { t: 'pr.actionResult'; action: string; number?: number; ok: boolean; url?: string; msg: Msg }
   | { t: 'library.updated'; rules: ReusableRule[]; prompts: ReusablePrompt[] }
   | { t: 'codeIndex.updated'; status: CodeIndexStatus }
@@ -324,6 +327,8 @@ export type HubCommand =
   | { c: 'pr.checkoutTask'; number: number }
   | { c: 'pr.fixCi'; number: number; runId?: string; checkName?: string; logExcerpt?: string }
   | { c: 'pr.addressReview'; number: number; commentIds?: number[] }
+  /** A GitHub user's profile card data (Fase 23). `isBot` skips the user query (e.g. from `PrSummary.authorIsBot`). */
+  | { c: 'gh.profile'; login: string; isBot?: boolean }
   /**
    * Send an error to an agent (Fase 22). It always stops in review: never push, merge or comment on GitHub. Always
    * manual: only the core's automatic mode launches with `auto`, so a client cannot set it.

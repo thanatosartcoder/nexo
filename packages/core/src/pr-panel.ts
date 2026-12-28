@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type {
   FileDiff,
+  GhProfile,
   PrCheckConclusion,
   PrCheckRun,
   PrCheckStatus,
@@ -13,7 +14,25 @@ import type {
   PrStateFilter,
   PrSummary,
 } from '@hub/shared';
-import { HubError, msg, type Msg } from '@hub/shared';
+import { HubError, isBotLogin, msg, type Msg } from '@hub/shared';
+import {
+  GH_AUTHORED_PRS_QUERY,
+  GH_LOGIN_RE,
+  GH_PROFILE_QUERY,
+  GH_REVIEWED_PRS_QUERY,
+  GhProfileCache,
+  VISIBLE_ACTIVITY_MAX_PAGES,
+  VISIBLE_ACTIVITY_PAGE_TIMEOUT_MS,
+  VISIBLE_ACTIVITY_TTL_MS,
+  botProfile,
+  buildVisibleActivity,
+  mapActivityPage,
+  mapProfile,
+  profileSearchVars,
+  visibleActivitySearchVars,
+  type ActivityPage,
+  type ProfileResult,
+} from './gh-profile';
 
 export type GhProbe = (
   bin: string,
@@ -27,6 +46,7 @@ const LIST_FIELDS =
 const DETAIL_FIELDS = `${LIST_FIELDS},body,reviews,comments,commits,files`;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const VIEWER_TIMEOUT_MS = 15_000;
+const PROFILE_TIMEOUT_MS = 20_000;
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 
 /** Runs `gh` directly with an argument array (no shell interpolation) and captures stdout + stderr. */
@@ -448,9 +468,14 @@ function mapPrState(raw: unknown): PrSummary['state'] {
   return 'OPEN';
 }
 
-function mapReviewRequests(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
+/**
+ * Requested reviewers as names, plus which of them are teams. gh gives users as `{__typename:'User', login}` and teams
+ * as `{__typename:'Team', name, slug:'org/slug'}` (older shapes nest them under `requestedReviewer`).
+ */
+function mapReviewRequests(raw: unknown): { names: string[]; teams: string[] } {
   const names: string[] = [];
+  const teams: string[] = [];
+  if (!Array.isArray(raw)) return { names, teams };
   for (const item of raw) {
     if (typeof item === 'string' && item) {
       names.push(item);
@@ -460,12 +485,17 @@ function mapReviewRequests(raw: unknown): string[] {
     const rec = item as Record<string, unknown>;
     const nested = rec.requestedReviewer && typeof rec.requestedReviewer === 'object' ? (rec.requestedReviewer as Record<string, unknown>) : undefined;
     const candidate = rec.login ?? rec.slug ?? rec.name ?? nested?.login ?? nested?.slug ?? nested?.name;
-    if (typeof candidate === 'string' && candidate) names.push(candidate);
+    if (typeof candidate !== 'string' || !candidate) continue;
+    names.push(candidate);
+    const typeName = rec.__typename ?? nested?.__typename;
+    const isTeam = typeName === 'Team' || (typeName === undefined && typeof (rec.login ?? nested?.login) !== 'string' && typeof (rec.slug ?? nested?.slug) === 'string');
+    if (isTeam) teams.push(candidate);
   }
-  return names;
+  return { names, teams };
 }
 
 function mapPrSummary(raw: Record<string, unknown>): PrSummary {
+  const requests = mapReviewRequests(raw.reviewRequests);
   const authorObj = raw.author && typeof raw.author === 'object' ? (raw.author as Record<string, unknown>) : undefined;
   const author =
     typeof authorObj?.login === 'string'
@@ -492,6 +522,8 @@ function mapPrSummary(raw: Record<string, unknown>): PrSummary {
   const mergeable = mapMergeable(raw.mergeable);
   const mergeStateStatus = typeof raw.mergeStateStatus === 'string' && raw.mergeStateStatus ? raw.mergeStateStatus : undefined;
 
+  const authorIsBot = typeof authorObj?.is_bot === 'boolean' ? authorObj.is_bot : isBotLogin(author);
+
   return {
     number: Number(raw.number),
     title: String(raw.title ?? ''),
@@ -499,6 +531,7 @@ function mapPrSummary(raw: Record<string, unknown>): PrSummary {
     state: mapPrState(raw.state),
     isDraft: Boolean(raw.isDraft),
     author,
+    ...(authorIsBot ? { authorIsBot } : {}),
     headRefName: String(raw.headRefName ?? ''),
     baseRefName: String(raw.baseRefName ?? ''),
     headRefOid: String(raw.headRefOid ?? ''),
@@ -509,7 +542,8 @@ function mapPrSummary(raw: Record<string, unknown>): PrSummary {
     ...(mergeable !== undefined ? { mergeable } : {}),
     ...(mergeStateStatus ? { mergeStateStatus } : {}),
     labels,
-    reviewRequests: mapReviewRequests(raw.reviewRequests),
+    reviewRequests: requests.names,
+    ...(requests.teams.length ? { reviewRequestTeams: requests.teams } : {}),
     updatedAt: String(raw.updatedAt ?? ''),
     checks: normalizeCheckRollup(raw.statusCheckRollup),
   };
@@ -621,10 +655,18 @@ function mapCommits(raw: unknown): PrCommitEntry[] {
               : typeof singleAuthor?.name === 'string' && singleAuthor.name
                 ? singleAuthor.name
                 : 'unknown';
+      // Only a real GitHub login (never a git name) may drive an avatar or profile lookup.
+      const authorLogin =
+        typeof firstAuthor?.login === 'string' && firstAuthor.login
+          ? firstAuthor.login
+          : typeof singleAuthor?.login === 'string' && singleAuthor.login
+            ? singleAuthor.login
+            : undefined;
       return {
         oid: String(c.oid ?? ''),
         messageHeadline: String(c.messageHeadline ?? ''),
         author,
+        ...(authorLogin ? { authorLogin } : {}),
         committedDate: String(c.committedDate ?? ''),
       };
     });
@@ -656,12 +698,146 @@ function mapFiles(raw: unknown): PrFileEntry[] {
  */
 export class PrPanelService {
   private cachedViewerLogin?: string;
+  private cachedNameWithOwner?: string;
+  private readonly profiles: GhProfileCache;
+  /** Last good visible activity per lowercased login: reused for 1 h, and kept when a later fetch fails. */
+  private readonly visibleActivity = new Map<string, { value: NonNullable<GhProfile['visibleActivity']>; fetchedAt: number }>();
 
   constructor(
     private readonly repoPath: string,
     private readonly ghBin = 'gh',
     private readonly runProbe: GhProbe = defaultGhProbe,
-  ) {}
+    private readonly now: () => number = Date.now,
+  ) {
+    this.profiles = new GhProfileCache(now);
+  }
+
+  /** `owner/repo` of the current repo's GitHub remote, cached for the service's lifetime. */
+  private async nameWithOwner(): Promise<string> {
+    if (this.cachedNameWithOwner) return this.cachedNameWithOwner;
+    const res = await this.runProbe(this.ghBin, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], VIEWER_TIMEOUT_MS, this.repoPath);
+    const name = res.stdout.trim();
+    if (!res.ok || !/^[\w.-]+\/[\w.-]+$/.test(name)) throw ghFailure(res.stderr, res.stdout);
+    this.cachedNameWithOwner = name;
+    return name;
+  }
+
+  /**
+   * A GitHub user's profile, contribution calendar and PR activity in this repo (one GraphQL query, cached). Bots
+   * (`[bot]`, `app/…` or `isBot`) get a minimal profile without calling gh. Throws a HubError on failure. When a
+   * stale cached profile is served, `onRefresh` later receives the refreshed one.
+   */
+  async profile(login: string, opts: { isBot?: boolean; onRefresh?: (profile: GhProfile) => void } = {}): Promise<GhProfile> {
+    if (opts.isBot || isBotLogin(login)) return botProfile(login);
+    if (!GH_LOGIN_RE.test(login)) throw new HubError(msg('pr.invalidLogin'));
+    const result = await this.profiles.get(
+      login,
+      () => this.fetchProfile(login),
+      (v) => {
+        if ('profile' in v) opts.onRefresh?.(v.profile);
+      },
+    );
+    if ('notFound' in result) throw new HubError(msg('pr.profileNotFound', { login }));
+    return result.profile;
+  }
+
+  private async fetchProfile(login: string): Promise<ProfileResult> {
+    const vars = profileSearchVars(await this.nameWithOwner(), login);
+    const args = ['api', 'graphql', '-f', `query=${GH_PROFILE_QUERY}`, '-f', `login=${login}`];
+    for (const [k, v] of Object.entries(vars)) args.push('-f', `${k}=${v}`);
+    const res = await this.runProbe(this.ghBin, args, PROFILE_TIMEOUT_MS, this.repoPath);
+    let json: unknown;
+    try {
+      json = JSON.parse(res.stdout);
+    } catch {
+      json = undefined;
+    }
+    // A missing user makes gh exit non-zero, but stdout still carries `{data: {user: null}, errors: [NOT_FOUND]}`.
+    const mapped = json === undefined ? undefined : mapProfile(json);
+    if (mapped?.ok === false && mapped.reason === 'not-found') return { notFound: true };
+    // Partial data (e.g. SAML/FORBIDDEN on some org search) also exits non-zero: use `data.user` when it is there.
+    if (!res.ok && !mapped?.ok) throw ghFailure(res.stderr, res.stdout);
+    if (!mapped?.ok) throw new HubError(msg('pr.badProfileResponse', { login }));
+    const profile = mapped.profile;
+    // Other users' calendars only count public work; rebuild one from what the viewer can see (private repos too).
+    if (profile.contributions?.total === 0 && !profile.isBot && !isBotLogin(login)) {
+      const visibleActivity = await this.visibleActivityFor(login);
+      if (visibleActivity) return { profile: { ...profile, visibleActivity } };
+    }
+    return { profile };
+  }
+
+  /**
+   * Visible activity for a login whose calendar is hidden: reused when younger than 1 h; otherwise fetched, and on a
+   * failed fetch the previous result is kept (so a failed background refresh never drops a good calendar). Skipped
+   * for the viewer, whose own card always shows the official calendar.
+   */
+  private async visibleActivityFor(login: string): Promise<GhProfile['visibleActivity']> {
+    const key = login.toLowerCase();
+    const viewer = await this.viewerLogin().catch(() => undefined);
+    if (viewer && viewer.toLowerCase() === key) return undefined;
+    const cached = this.visibleActivity.get(key);
+    if (cached && this.now() - cached.fetchedAt < VISIBLE_ACTIVITY_TTL_MS) return cached.value;
+    const fresh = await this.fetchVisibleActivity(login).catch(() => undefined);
+    if (!fresh) return cached?.value;
+    this.visibleActivity.delete(key);
+    this.visibleActivity.set(key, { value: fresh, fetchedAt: this.now() });
+    if (this.visibleActivity.size > 200) this.visibleActivity.delete(this.visibleActivity.keys().next().value!);
+    return fresh;
+  }
+
+  /** Authored and reviewed PR searches in parallel, each paginated sequentially (at most 3 pages). Throws if a first page fails. */
+  private async fetchVisibleActivity(login: string): Promise<GhProfile['visibleActivity']> {
+    const today = new Date(this.now());
+    const q = visibleActivitySearchVars(login, today);
+    const [authored, reviewed] = await Promise.all([
+      this.searchPages(GH_AUTHORED_PRS_QUERY, q.authored, login, false),
+      this.searchPages(GH_REVIEWED_PRS_QUERY, q.reviewed, login, true),
+    ]);
+    return buildVisibleActivity([...authored.pages, ...reviewed.pages], authored.truncated || reviewed.truncated, today);
+  }
+
+  /**
+   * One page; throws on a gh failure or an answer without `data.search`. A non-zero exit whose stdout still has
+   * `data.search` (partial errors such as SAML/FORBIDDEN on some org PRs) is used, marked `cut` so the result says truncated.
+   */
+  private async searchPage(query: string, q: string, login: string, withLogin: boolean, after: string | undefined, timeoutMs: number): Promise<ActivityPage> {
+    const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `q=${q}`];
+    if (withLogin) args.push('-f', `login=${login}`);
+    if (after) args.push('-f', `after=${after}`);
+    const res = await this.runProbe(this.ghBin, args, timeoutMs, this.repoPath);
+    let json: unknown;
+    try {
+      json = JSON.parse(res.stdout);
+    } catch {
+      json = undefined;
+    }
+    const page = json === undefined ? undefined : mapActivityPage(json, login);
+    if (!res.ok) {
+      if (!page) throw ghFailure(res.stderr, res.stdout);
+      return { ...page, cut: true };
+    }
+    if (!page) throw new HubError(msg('pr.badProfileResponse', { login }));
+    return page;
+  }
+
+  /**
+   * Up to 3 pages. A failing first page throws; a failing later page (12 s timeout) keeps what was read and marks the
+   * result truncated, as does a page that says there is more but gives no cursor.
+   */
+  private async searchPages(query: string, q: string, login: string, withLogin: boolean): Promise<{ pages: ActivityPage[]; truncated: boolean }> {
+    const pages = [await this.searchPage(query, q, login, withLogin, undefined, PROFILE_TIMEOUT_MS)];
+    for (let i = 1; ; i++) {
+      const last = pages[pages.length - 1]!;
+      if (!last.hasNextPage) return { pages, truncated: false };
+      if (!last.endCursor || i >= VISIBLE_ACTIVITY_MAX_PAGES) return { pages, truncated: true };
+      try {
+        pages.push(await this.searchPage(query, q, login, withLogin, last.endCursor, VISIBLE_ACTIVITY_PAGE_TIMEOUT_MS));
+      } catch {
+        return { pages, truncated: true };
+      }
+    }
+  }
 
   async viewerLogin(): Promise<string | undefined> {
     if (this.cachedViewerLogin !== undefined) return this.cachedViewerLogin;
