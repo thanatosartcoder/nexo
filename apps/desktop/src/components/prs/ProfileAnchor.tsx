@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type Key
 import { createPortal } from 'react-dom';
 import { useHub } from '../../state/store';
 import { AnchorActiveContext, anchorStyles } from './anchorStyles';
+import { isLoginLike } from './Avatar';
 import { cardPlacement, type CardPlacement } from './cardPlacement';
 import { createHoverIntent, type HoverIntent } from './hoverIntent';
 import { POPOVER, PROFILE_CARD_WIDTH, ProfileCard } from './ProfileCard';
@@ -67,6 +68,9 @@ export function ProfileAnchor({ login, isBot, focusable = true, children }: Prof
     intent.leave();
   };
   const active = hovered || open || focusVisible;
+
+  // Not a user login (team `org/slug`, git name): plain layout, no card, no profile request.
+  if (!isLoginLike(login)) return <span style={anchorStyles(false, false)}>{children}</span>;
   const onKeyDown = (e: ReactKeyboardEvent) => {
     if (e.key !== 'ArrowDown' || e.target !== anchorRef.current || !intent.isOpen()) return;
     const link = cardRef.current?.querySelector('a');

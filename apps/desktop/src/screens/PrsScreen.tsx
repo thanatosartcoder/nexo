@@ -26,6 +26,7 @@ import {
   SquareArrowOutUpRight,
   Stethoscope,
   Terminal,
+  Users,
   XCircle,
 } from 'lucide-react';
 import {
@@ -185,6 +186,24 @@ const HighlightedCode = memo(function HighlightedCode({ text, filePath }: { text
   );
 });
 
+/** A requested reviewer: users get avatar + profile anchor; teams (`org/slug`) are plain text with a team icon. */
+export function RequestedReviewer({ name, isTeam }: { name: string; isTeam?: boolean }) {
+  if (isTeam) {
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, maxWidth: '100%' }}>
+        <Users size={14} aria-hidden style={{ flexShrink: 0 }} />
+        <span className="truncate">{name}</span>
+      </span>
+    );
+  }
+  return (
+    <ProfileAnchor login={name}>
+      <Avatar login={name} size={16} />
+      <span className="truncate">@{name}</span>
+    </ProfileAnchor>
+  );
+}
+
 /** Commit author: avatar + anchor only for a real GitHub login, plain git name otherwise. */
 export function CommitAuthor({ commit }: { commit: Pick<PrCommitEntry, 'author' | 'authorLogin'> }) {
   if (!commit.authorLogin) return <span className="truncate">{commit.author}</span>;
@@ -269,7 +288,7 @@ export const PrListCard = memo(function PrListCard({
       {/* Row 3: author, branches, stats, relative time, linked task */}
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
         <ProfileAnchor login={pr.author} isBot={pr.authorIsBot} focusable={false}>
-          <Avatar login={pr.author} size={18} isBot={pr.authorIsBot} />
+          <Avatar login={pr.author} size={16} isBot={pr.authorIsBot} />
           <span className="truncate font-medium text-text-2">@{pr.author}</span>
         </ProfileAnchor>
         <span className="truncate font-mono text-[10.5px]" title={`${pr.headRefName} → ${pr.baseRefName}`}>
@@ -1628,10 +1647,7 @@ export function PrsScreen() {
                             className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-text-muted"
                             style={{ minWidth: 0, maxWidth: '100%' }}
                           >
-                            <ProfileAnchor login={req}>
-                              <Avatar login={req} size={16} />
-                              <span className="truncate">@{req}</span>
-                            </ProfileAnchor>
+                            <RequestedReviewer name={req} isTeam={activePr.reviewRequestTeams?.includes(req)} />
                             <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>· {t('prs.reviewBadge.pending')}</span>
                           </span>
                         ))}

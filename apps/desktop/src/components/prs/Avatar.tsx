@@ -15,8 +15,11 @@ export function initialsOf(login: string, name?: string): string {
   return letters.toUpperCase();
 }
 
-/** Defensive guard: never request an avatar for something that is not shaped like a GitHub login. */
-function isLoginLike(value: string): boolean {
+/**
+ * Defensive guard: never request an avatar or open a profile for something not shaped like a GitHub login (a team
+ * `org/slug`, a git name). `app/<name>` is gh's form for GitHub Apps and is allowed.
+ */
+export function isLoginLike(value: string): boolean {
   return /^(app\/)?[A-Za-z0-9-]+(\[bot\])?$/.test(value);
 }
 

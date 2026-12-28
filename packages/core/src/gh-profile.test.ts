@@ -292,6 +292,21 @@ describe('PrPanelService.profile', () => {
     expect(graphqlCalls()).toHaveLength(2);
   });
 
+  it('uses partial data when gh exits non-zero but stdout still has data.user (SAML/FORBIDDEN)', async () => {
+    const body = { ...(graphqlBody() as object), errors: [{ type: 'FORBIDDEN', message: 'SAML enforcement' }] };
+    const { probe } = probeWith(() => ({ ok: false, stdout: JSON.stringify(body), stderr: 'gh: Resource protected by organization SAML enforcement.' }));
+    const svc = new PrPanelService('/repo', 'gh', probe, () => 0);
+    const p = await svc.profile('octocat');
+    expect(p.login).toBe('octocat');
+  });
+
+  it('still fails when gh exits non-zero with no usable data', async () => {
+    const { probe } = probeWith(() => ({ ok: false, stdout: JSON.stringify({ data: null, errors: [{ type: 'FORBIDDEN' }] }), stderr: 'HTTP 403' }));
+    const svc = new PrPanelService('/repo', 'gh', probe, () => 0);
+    const err = (await svc.profile('ana').catch((e: unknown) => e)) as HubError;
+    expect(err).toBeInstanceOf(HubError);
+  });
+
   it('reports an unparsable answer as a bad profile response', async () => {
     const { probe } = probeWith(() => ({ ok: true, stdout: 'not json', stderr: '' }));
     const svc = new PrPanelService('/repo', 'gh', probe);
@@ -422,6 +437,7 @@ describe('PrPanelService.profile visible activity', () => {
       if (opts.failSearch) return { ok: false, stdout: '', stderr: 'HTTP 502' };
       if (query === GH_AUTHORED_PRS_QUERY) {
         const body = opts.authored?.(after) ?? authoredPage([]);
+        if (body && typeof body === 'object' && 'PARTIAL' in body) return { ok: false, stdout: JSON.stringify((body as { PARTIAL: unknown }).PARTIAL), stderr: 'SAML enforcement' };
         return body === 'FAIL' ? { ok: false, stdout: '', stderr: 'timed out' } : { ok: true, stdout: JSON.stringify(body), stderr: '' };
       }
       if (query === GH_REVIEWED_PRS_QUERY) return { ok: true, stdout: JSON.stringify(opts.reviewed?.(after) ?? reviewedPage([])), stderr: '' };
@@ -541,6 +557,12 @@ describe('PrPanelService.profile visible activity', () => {
     const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
     expect((await svc.profile('octocat')).visibleActivity).toMatchObject({ total: 1, truncated: true });
     expect(searches().filter((a) => a.includes(`query=${GH_AUTHORED_PRS_QUERY}`))).toHaveLength(1);
+  });
+
+  it('uses a partial search page (non-zero exit with data.search) and marks the result truncated', async () => {
+    const { probe } = probeFor({ total: 0, authored: () => ({ PARTIAL: { ...recentPr(), errors: [{ type: 'FORBIDDEN' }] } }) });
+    const svc = new PrPanelService('/repo', 'gh', probe, () => TODAY.getTime());
+    expect((await svc.profile('octocat')).visibleActivity).toMatchObject({ total: 1, sources: { prs: 1 }, truncated: true });
   });
 
   it('keeps the pages read when a later page fails, and uses the shorter timeout there', async () => {

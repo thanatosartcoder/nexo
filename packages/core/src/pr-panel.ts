@@ -468,9 +468,14 @@ function mapPrState(raw: unknown): PrSummary['state'] {
   return 'OPEN';
 }
 
-function mapReviewRequests(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
+/**
+ * Requested reviewers as names, plus which of them are teams. gh gives users as `{__typename:'User', login}` and teams
+ * as `{__typename:'Team', name, slug:'org/slug'}` (older shapes nest them under `requestedReviewer`).
+ */
+function mapReviewRequests(raw: unknown): { names: string[]; teams: string[] } {
   const names: string[] = [];
+  const teams: string[] = [];
+  if (!Array.isArray(raw)) return { names, teams };
   for (const item of raw) {
     if (typeof item === 'string' && item) {
       names.push(item);
@@ -480,12 +485,17 @@ function mapReviewRequests(raw: unknown): string[] {
     const rec = item as Record<string, unknown>;
     const nested = rec.requestedReviewer && typeof rec.requestedReviewer === 'object' ? (rec.requestedReviewer as Record<string, unknown>) : undefined;
     const candidate = rec.login ?? rec.slug ?? rec.name ?? nested?.login ?? nested?.slug ?? nested?.name;
-    if (typeof candidate === 'string' && candidate) names.push(candidate);
+    if (typeof candidate !== 'string' || !candidate) continue;
+    names.push(candidate);
+    const typeName = rec.__typename ?? nested?.__typename;
+    const isTeam = typeName === 'Team' || (typeName === undefined && typeof (rec.login ?? nested?.login) !== 'string' && typeof (rec.slug ?? nested?.slug) === 'string');
+    if (isTeam) teams.push(candidate);
   }
-  return names;
+  return { names, teams };
 }
 
 function mapPrSummary(raw: Record<string, unknown>): PrSummary {
+  const requests = mapReviewRequests(raw.reviewRequests);
   const authorObj = raw.author && typeof raw.author === 'object' ? (raw.author as Record<string, unknown>) : undefined;
   const author =
     typeof authorObj?.login === 'string'
@@ -532,7 +542,8 @@ function mapPrSummary(raw: Record<string, unknown>): PrSummary {
     ...(mergeable !== undefined ? { mergeable } : {}),
     ...(mergeStateStatus ? { mergeStateStatus } : {}),
     labels,
-    reviewRequests: mapReviewRequests(raw.reviewRequests),
+    reviewRequests: requests.names,
+    ...(requests.teams.length ? { reviewRequestTeams: requests.teams } : {}),
     updatedAt: String(raw.updatedAt ?? ''),
     checks: normalizeCheckRollup(raw.statusCheckRollup),
   };
@@ -744,7 +755,8 @@ export class PrPanelService {
     // A missing user makes gh exit non-zero, but stdout still carries `{data: {user: null}, errors: [NOT_FOUND]}`.
     const mapped = json === undefined ? undefined : mapProfile(json);
     if (mapped?.ok === false && mapped.reason === 'not-found') return { notFound: true };
-    if (!res.ok) throw ghFailure(res.stderr, res.stdout);
+    // Partial data (e.g. SAML/FORBIDDEN on some org search) also exits non-zero: use `data.user` when it is there.
+    if (!res.ok && !mapped?.ok) throw ghFailure(res.stderr, res.stdout);
     if (!mapped?.ok) throw new HubError(msg('pr.badProfileResponse', { login }));
     const profile = mapped.profile;
     // Other users' calendars only count public work; rebuild one from what the viewer can see (private repos too).
@@ -785,14 +797,26 @@ export class PrPanelService {
     return buildVisibleActivity([...authored.pages, ...reviewed.pages], authored.truncated || reviewed.truncated, today);
   }
 
-  /** One page; throws on a gh failure or an answer without `data.search`. */
+  /**
+   * One page; throws on a gh failure or an answer without `data.search`. A non-zero exit whose stdout still has
+   * `data.search` (partial errors such as SAML/FORBIDDEN on some org PRs) is used, marked `cut` so the result says truncated.
+   */
   private async searchPage(query: string, q: string, login: string, withLogin: boolean, after: string | undefined, timeoutMs: number): Promise<ActivityPage> {
     const args = ['api', 'graphql', '-f', `query=${query}`, '-f', `q=${q}`];
     if (withLogin) args.push('-f', `login=${login}`);
     if (after) args.push('-f', `after=${after}`);
     const res = await this.runProbe(this.ghBin, args, timeoutMs, this.repoPath);
-    if (!res.ok) throw ghFailure(res.stderr, res.stdout);
-    const page = mapActivityPage(JSON.parse(res.stdout) as unknown, login);
+    let json: unknown;
+    try {
+      json = JSON.parse(res.stdout);
+    } catch {
+      json = undefined;
+    }
+    const page = json === undefined ? undefined : mapActivityPage(json, login);
+    if (!res.ok) {
+      if (!page) throw ghFailure(res.stderr, res.stdout);
+      return { ...page, cut: true };
+    }
     if (!page) throw new HubError(msg('pr.badProfileResponse', { login }));
     return page;
   }

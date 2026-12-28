@@ -1024,6 +1024,8 @@ export interface PrSummary {
   mergeStateStatus?: string;
   labels: { name: string; color?: string }[];
   reviewRequests: string[];
+  /** The entries of `reviewRequests` that are teams (`org/slug`), not users; set only when there are any. */
+  reviewRequestTeams?: string[];
   updatedAt: string;
   checks: PrCheckRun[];
   linkedTaskId?: string;

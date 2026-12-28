@@ -451,7 +451,7 @@ describe('PrPanelService', () => {
               mergeable: 'MERGEABLE',
               mergeStateStatus: 'CLEAN',
               labels: [{ name: 'feature', color: '0e8a16' }],
-              reviewRequests: [{ __typename: 'User', login: 'alice' }, { __typename: 'Team', slug: 'core' }],
+              reviewRequests: [{ __typename: 'User', login: 'alice' }, { __typename: 'Team', slug: 'core' }, { __typename: 'Team', name: 'Platform', slug: 'acme/platform' }],
               updatedAt: '2026-12-01T12:00:00Z',
               statusCheckRollup: [
                 {
@@ -482,7 +482,8 @@ describe('PrPanelService', () => {
       number: 42,
       author: 'octocat',
       labels: [{ name: 'feature', color: '0e8a16' }],
-      reviewRequests: ['alice', 'core'],
+      reviewRequests: ['alice', 'core', 'acme/platform'],
+      reviewRequestTeams: ['core', 'acme/platform'],
       checks: [expect.objectContaining({ name: 'tests', status: 'completed', conclusion: 'success', runId: '555' })],
     });
     expect(calls[0]!.slice(0, 6)).toEqual(['pr', 'list', '--state', 'open', '--limit', '40']);
