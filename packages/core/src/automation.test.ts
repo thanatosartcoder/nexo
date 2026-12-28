@@ -226,15 +226,16 @@ describe('AutomationService · checks', () => {
     expect(h.svc.day().count).toBe(0);
   });
 
-  it('loop: a task with an automatic job of the same kind is not relaunched; manual jobs, other kinds and done tasks are', async () => {
+  it('loop: a task with an automatic job is not relaunched, whatever the kind; manual jobs and done tasks are', async () => {
     const h = harness({ automation: { dailyCap: 20 } });
     expect(await h.svc.onRunFailed('t1')).toMatchObject({ launched: true });
     // The agent the automation sent failed in turn: the task is back in todo with an auto job.
     h.statuses.set('t1', 'todo');
     expect(await h.svc.onRunFailed('t1')).toEqual({ launched: false, reason: 'loop' });
+    // Another task kind on the same task is a loop too.
+    expect(await h.svc.onTestsFailed('t1')).toEqual({ launched: false, reason: 'loop' });
+    expect(await h.svc.onTaskConflict('t1')).toEqual({ launched: false, reason: 'loop' });
     expect(h.runFix).toHaveBeenCalledTimes(1);
-    // Another kind on the same task is not a loop.
-    expect(await h.svc.onTestsFailed('t1')).toMatchObject({ launched: true });
 
     // A manual job never loop-guards.
     h.jobs.push({ errorKey: 'task:t2:r', taskId: 't2', kind: 'taskFailed', auto: false, createdAt: '' });
@@ -245,6 +246,25 @@ describe('AutomationService · checks', () => {
     h.jobs.push({ errorKey: 'task:t3:r', taskId: 't3', kind: 'taskFailed', auto: true, createdAt: '' });
     h.statuses.set('t3', 'done');
     expect(await h.svc.onRunFailed('t3')).toMatchObject({ launched: true });
+  });
+
+  it('loop: an automatic CI fix whose run fails does not auto-launch taskFailed', async () => {
+    const h = harness({ automation: { dailyCap: 20 } });
+    h.prTasks.set(7, 'task_pr7');
+    expect(await h.svc.trigger({ kind: 'ci', pr: 7 }, { author: ME, viewerLogin: ME })).toMatchObject({ launched: true, taskId: 'task_pr7' });
+    // The CI fix agent fails: onRunFailed fires taskFailed on the PR's task, which only has the auto ci job.
+    h.statuses.set('task_pr7', 'todo');
+    expect(await h.svc.onRunFailed('task_pr7')).toEqual({ launched: false, reason: 'loop' });
+    expect(h.runFix).toHaveBeenCalledTimes(1);
+    expect(h.of('automation.skipped')).toEqual([expect.objectContaining({ fix: { kind: 'taskFailed', taskId: 'task_pr7' }, reason: 'loop' })]);
+  });
+
+  it('loop: an automatic testsFailed fix whose run fails does not auto-launch taskFailed', async () => {
+    const h = harness({ automation: { dailyCap: 20 } });
+    expect(await h.svc.onTestsFailed('t1')).toMatchObject({ launched: true });
+    h.statuses.set('t1', 'todo');
+    expect(await h.svc.onRunFailed('t1')).toEqual({ launched: false, reason: 'loop' });
+    expect(h.runFix).toHaveBeenCalledTimes(1);
   });
 
   it('loop: PR kinds are never loop-guarded; a new head after an automatic fix launches again', async () => {

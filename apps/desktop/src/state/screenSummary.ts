@@ -2,6 +2,7 @@ import type { CityImpact, FixRef, HubEvent, LumiChatter, PrSummary, QuotaWindow,
 import type { LumiMood } from '../components/lumi/types';
 import { providerLabel } from '../components/providerMeta';
 import type { LumiFixAction, LumiTarget } from './lumiBubbles';
+import { isFailedCheck } from './prChecks';
 import type { Section } from './store';
 import type { UiText } from './uiText';
 
@@ -76,10 +77,7 @@ const LEVELS: Record<LumiChatter, ReadonlySet<SummaryLevel>> = {
 /** quiet: errors only; normal (default): errors and info; chatty: everything. */
 export const chatterAllows = (chatter: LumiChatter | undefined, level: SummaryLevel): boolean => LEVELS[chatter ?? 'normal'].has(level);
 
-// Same predicate as the PR CI badge and Lumi's CI bubble.
-const FAILED = new Set(['failure', 'timed_out', 'action_required']);
 const GREEN = new Set(['success', 'neutral', 'skipped']);
-const isFailed = (c: PrSummary['checks'][number]): boolean => !!c.conclusion && FAILED.has(c.conclusion);
 const isGreen = (pr: PrSummary): boolean => pr.checks.every((c) => c.status === 'completed' && GREEN.has(c.conclusion));
 const fixAction = (fix: FixRef): LumiFixAction => ({ kind: 'fix', fix });
 /** `n3` for a plural count, the item itself for one. */
@@ -87,13 +85,13 @@ const many = (n: number): string => `n${n}`;
 
 function prsSummary(prs: readonly PrSummary[]): Summary | undefined {
   const open = prs.filter((p) => p.state === 'OPEN');
-  const red = open.filter((p) => p.checks.some(isFailed));
+  const red = open.filter((p) => p.checks.some(isFailedCheck));
   const first = red[0];
   if (first) {
     if (red.length > 1) {
       return { key: `prs:ci:${many(red.length)}`, text: { key: 'lumi.screen.ciFailedMany', params: { count: red.length } }, mood: 'error', target: { type: 'pr', number: first.number }, level: 'error' };
     }
-    const runId = first.checks.find((c) => isFailed(c) && c.runId)?.runId;
+    const runId = first.checks.find((c) => isFailedCheck(c) && c.runId)?.runId;
     return {
       key: `prs:ci:${first.number}`,
       text: { key: 'lumi.screen.ciFailed', params: { n: first.number } },

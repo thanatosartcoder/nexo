@@ -214,12 +214,10 @@ describe('fix results', () => {
     expect(fixResultBubble(res({ reason: 'duplicate', taskId: 't9', message: msg('automation.duplicate') }), 'prOrCi')).toEqual({ mood: 'working', text: { key: 'lumi.fix.duplicate' }, target: { type: 'task', taskId: 't9' }, kind: 'prOrCi' });
     expect(fixResultBubble(res({ reason: 'duplicate' }), 'prOrCi').target).toBeUndefined();
   });
-  it('cap, quota and error -> the core message (or a generic one), worried', () => {
-    for (const [reason, key] of [['cap', 'lumi.fix.cap'], ['quota', 'lumi.fix.quota'], ['error', 'lumi.fix.error']] as const) {
-      expect(fixResultBubble(res({ reason }), 'prOrCi')).toEqual({ mood: 'error', text: { key }, kind: 'prOrCi' });
-      const m = msg('flow.taskNotFound');
-      expect(fixResultBubble(res({ reason, message: m }), 'prOrCi').text).toEqual({ msg: m, fallback: 'm:flow.taskNotFound' });
-    }
+  it('error -> the core message (or a generic one), worried', () => {
+    expect(fixResultBubble(res({ reason: 'error' }), 'prOrCi')).toEqual({ mood: 'error', text: { key: 'lumi.fix.error' }, kind: 'prOrCi' });
+    const m = msg('flow.taskNotFound');
+    expect(fixResultBubble(res({ reason: 'error', message: m }), 'prOrCi').text).toEqual({ msg: m, fallback: 'm:flow.taskNotFound' });
   });
   it('replaces the current sending bubble in place, restarts its clock and drops the action', () => {
     const q: BubbleQueue = { current: err, shownAt: 0, queue: [] };
@@ -229,7 +227,7 @@ describe('fix results', () => {
     expect(shown).toBe(queue.current);
   });
   it('replaces a matching queued bubble too, for every reason', () => {
-    for (const reason of ['duplicate', 'cap', 'quota', 'error'] as const) {
+    for (const reason of ['duplicate', 'error'] as const) {
       const q: BubbleQueue = { queue: [{ ...err, id: 5, action: { kind: 'fix', fix: ci } }] };
       const { queue, shown } = applyFixResult(q, res({ reason }), 10, 6);
       expect(queue.queue).toHaveLength(1);

@@ -357,8 +357,6 @@ export const en: EnMessages = {
       sending: 'Sending…',
       onTheWay: 'Agent on its way',
       duplicate: 'An agent is already on this',
-      cap: "I hit today's limit of automatic fixes",
-      quota: 'No quota left to send an agent',
       error: "I couldn't send an agent",
       sendFailed: "I couldn't send it, try again",
     },

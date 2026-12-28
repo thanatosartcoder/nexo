@@ -54,8 +54,8 @@ import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type Library
 import { Arenas } from './arena';
 import { PullRequestWatcher, prTaskDescription } from './pull-requests';
 import { PrPanelService, hasRunningChecks, stripAnsi, type GhProbe } from './pr-panel';
-import { errorKey } from './fix-key';
-import { AutomationService } from './automation';
+import { TASK_CONFLICT_KEY_PREFIX, errorKey } from './fix-key';
+import { AutomationService, isFailedCheck } from './automation';
 import { TriggerWatcher } from './triggers';
 import { detectTestCommand, runProjectTests } from './tests-runner';
 import { CityService } from './city';
@@ -981,7 +981,7 @@ export class Orchestrator {
           await this.handlePrFixCi(cmd);
           break;
         case 'automation.fix':
-          await this.runFix(cmd.fix, { auto: !!cmd.auto });
+          await this.runFix(cmd.fix, { auto: false });
           break;
         case 'pr.addressReview':
           await this.handlePrAddressReview(cmd);
@@ -2807,9 +2807,7 @@ export class Orchestrator {
   /** Starts an agent in the PR's task worktree with the failing CI log (shared by `pr.fixCi` and `automation.fix`). Throws on failure. */
   private async fixPrCi(cmd: { number: number; runId?: string; checkName?: string; logExcerpt?: string }): Promise<{ taskId: string; runId: string }> {
     const { taskId, detail } = await this.ensurePrTask(cmd.number);
-    const failingChecks = detail.checks.filter(
-      (c) => c.conclusion === 'failure' || c.conclusion === 'timed_out' || c.conclusion === 'action_required',
-    );
+    const failingChecks = detail.checks.filter(isFailedCheck);
     let logExcerpt = cmd.logExcerpt?.trim() ?? '';
     const targetRunId = cmd.runId ?? failingChecks.find((c) => c.runId)?.runId;
     if (!logExcerpt && targetRunId) {
@@ -2886,11 +2884,17 @@ export class Orchestrator {
     return res;
   }
 
-  /** A job blocks only while its agent works or its fix waits for approval; a failed or cancelled one is retried. */
+  /**
+   * A job blocks only while its agent works or its fix waits for approval; a failed or cancelled one is retried.
+   * A task conflict blocks only while its agent works: a task being merged is always in review, so a later conflict
+   * (the target branch moved again) must be sendable after the first fix.
+   */
   private blockingJobTask(key: string): string | undefined {
     const job = this.repo.automationJob(key);
     const task = job ? this.repo.task(job.taskId) : undefined;
-    return task && (this.runningFor(task.id) || task.status === 'review') ? task.id : undefined;
+    if (!task) return undefined;
+    if (this.runningFor(task.id)) return task.id;
+    return task.status === 'review' && !key.startsWith(TASK_CONFLICT_KEY_PREFIX) ? task.id : undefined;
   }
 
   /** The automatic mode's duplicate check, before its loop, cap and quota checks: the same rule as `runFix`. */

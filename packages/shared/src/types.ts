@@ -617,8 +617,8 @@ export type FixRef =
   | { kind: 'conflict'; pr: number }
   | { kind: 'conflict'; taskId: string };
 
-/** Why `automation.fix` did not launch an agent. */
-export type FixFailReason = 'duplicate' | 'cap' | 'quota' | 'error';
+/** Why `automation.fix` did not launch an agent (the cap and quota are the automatic mode's, in `AutomationSkipReason`). */
+export type FixFailReason = 'duplicate' | 'error';
 /** Why the automatic mode did not send an agent for an error (Fase 22 §5). */
 export type AutomationSkipReason = 'kind' | 'scope' | 'loop' | 'cap' | 'quota' | 'duplicate' | 'error';
 

@@ -357,8 +357,6 @@ export const es = {
       sending: 'Mandando…',
       onTheWay: 'Agente en camino',
       duplicate: 'Ya hay un agente con esto',
-      cap: 'Llegué al límite de arreglos automáticos de hoy',
-      quota: 'No queda cuota para mandar un agente',
       error: 'No pude mandar un agente',
       sendFailed: 'No pude enviarlo, prueba otra vez',
     },

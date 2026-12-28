@@ -228,7 +228,7 @@ export class AutomationService {
     // 3. Duplicate, with runFix's own rule (runFix checks again when launching).
     if (await this.d.isDuplicate(fix)) return this.skip(fix, 'duplicate');
     // 4. Loop guard (task kinds only).
-    if ('taskId' in fix && this.looping(fix.taskId, fix.kind)) return this.skip(fix, 'loop');
+    if ('taskId' in fix && this.looping(fix.taskId)) return this.skip(fix, 'loop');
     // 5. Daily cap.
     const day = this.day();
     if (day.count >= a.dailyCap) {
@@ -255,17 +255,18 @@ export class AutomationService {
   }
 
   /**
-   * Loop guard (automatic launches of task kinds only): the task already has an automatic job of the same kind and is
-   * not done. So an agent sent by the automation whose own work fails again is never relaunched on its own; the
-   * person decides. A merged (done) task starts over.
+   * Loop guard (automatic launches of task kinds only): the task already has an automatic job of any kind and is
+   * not done. So an agent sent by the automation whose own work fails again is never relaunched on its own, even when
+   * its failure shows up as another kind (an auto CI fix whose run fails fires `taskFailed`); the person decides.
+   * A merged (done) task starts over.
    *
    * PR kinds are never loop-guarded: automatic fixes are never pushed, so a new head commit always comes from a
    * person, and the same head is already a duplicate (the key carries the head commit).
    */
-  private looping(taskId: string, kind: FixRef['kind']): boolean {
+  private looping(taskId: string): boolean {
     const status = this.d.store.taskStatus(taskId);
     if (!status || status === 'done') return false;
-    return this.d.store.automationJobsForTask(taskId).some((j) => j.auto && j.kind === kind);
+    return this.d.store.automationJobsForTask(taskId).some((j) => j.auto);
   }
 
   /** Today's counter; a stored counter from another day counts as zero. */

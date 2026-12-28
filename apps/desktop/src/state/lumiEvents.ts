@@ -1,5 +1,6 @@
 import type { FixRef, HubEvent, NotificationPrefs, PrSummary, RoutePreview, Run, Task } from '@hub/shared';
 import { allChainsExhausted } from './lumi';
+import { isFailedCheck } from './prChecks';
 import { enqueue, replaceFixBubble, sameFix, type BubbleQueue, type LumiBubble, type LumiBubbleKind } from './lumiBubbles';
 import type { SwitchProposal } from './store';
 import type { UiText } from './uiText';
@@ -48,10 +49,7 @@ const conflictBubble = (n: number): BubbleDraft => ({
 export type BubbleDraft = Omit<LumiBubble, 'id' | 'at'>;
 type FixResultEvent = Extract<HubEvent, { t: 'automation.result' }>;
 
-// Same predicate as the PR CI badge in IconRail.
-const FAILED = new Set(['failure', 'timed_out', 'action_required']);
-const isFailed = (c: PrSummary['checks'][number]): boolean => !!c.conclusion && FAILED.has(c.conclusion);
-const hasFailedCheck = (pr: PrSummary): boolean => pr.checks.some(isFailed);
+const hasFailedCheck = (pr: PrSummary): boolean => pr.checks.some(isFailedCheck);
 const titleOf = (ctx: LumiEventContext, taskId: string): string => ctx.tasks.find((t) => t.id === taskId)?.title ?? taskId;
 const otherRepo = (repoPath: string | undefined, ctx: LumiEventContext): boolean => !!repoPath && !!ctx.repoPath && repoPath !== ctx.repoPath;
 const fixAction = (fix: FixRef): LumiBubble['action'] => ({ kind: 'fix', fix });
@@ -120,7 +118,7 @@ function build(e: HubEvent, ctx: LumiEventContext): BubbleDraft | undefined {
       const first = newly[0];
       if (first) {
         if (newly.length > 1) return { mood: 'error', text: { key: 'lumi.bubble.ciFailedMany', params: { count: newly.length } }, target: { type: 'pr', number: first.number }, kind: 'prOrCi' };
-        const runId = first.checks.find((c) => isFailed(c) && c.runId)?.runId;
+        const runId = first.checks.find((c) => isFailedCheck(c) && c.runId)?.runId;
         const fix: FixRef = { kind: 'ci', pr: first.number, ...(runId ? { runId } : {}) };
         return { mood: 'error', text: { key: 'lumi.bubble.ciFailed', params: { n: first.number } }, target: { type: 'pr', number: first.number }, kind: 'prOrCi', action: fixAction(fix) };
       }
@@ -178,13 +176,14 @@ export const fixLaunched = (e: FixResultEvent): boolean => e.ok && (!e.message |
 /** What the bubble says once a fix sent from Lumi answers: the agent is on its way, or why not. Never has an action. */
 export function fixResultBubble(e: FixResultEvent, kind: LumiBubbleKind): BubbleDraft {
   const m = e.message;
-  const coded = (key: 'lumi.fix.cap' | 'lumi.fix.quota' | 'lumi.fix.error'): UiText => (m ? { msg: m, fallback: m.message } : { key });
   const target = e.taskId ? { target: { type: 'task' as const, taskId: e.taskId } } : {};
   if (fixLaunched(e)) return { mood: 'success', text: { key: 'lumi.fix.onTheWay' }, ...target, kind };
   // Nothing to fix (a clean merge): the core says why, e.g. automation.prMergesClean.
   if (e.ok && m) return { mood: 'success', text: { msg: m, fallback: m.message }, ...target, kind };
   if (e.reason === 'duplicate') return { mood: 'working', text: { key: 'lumi.fix.duplicate' }, ...target, kind };
-  return { mood: 'error', text: coded(e.reason === 'cap' ? 'lumi.fix.cap' : e.reason === 'quota' ? 'lumi.fix.quota' : 'lumi.fix.error'), ...target, kind };
+  // runFix fails only as duplicate or error (the cap and quota belong to the automatic mode's automation.skipped).
+  const text: UiText = m ? { msg: m, fallback: m.message } : { key: 'lumi.fix.error' };
+  return { mood: 'error', text, ...target, kind };
 }
 
 

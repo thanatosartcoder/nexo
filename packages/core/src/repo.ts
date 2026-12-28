@@ -292,10 +292,17 @@ export class CoreRepo {
     return (this.db.prepare('SELECT * FROM automation_jobs WHERE task_id = ? ORDER BY created_at, rowid').all(taskId) as Row[]).map(toAutomationJob);
   }
 
-  /** Records the job for an error key, replacing any earlier one (its `kind` and `auto` come from the new launch). */
+  /**
+   * Records the job for an error key, replacing any earlier one's task, kind and time. `auto` is sticky: a manual
+   * re-send never erases an automatic launch, which the loop guard relies on.
+   */
   insertAutomationJob(j: { errorKey: string; taskId: string; kind: FixRef['kind']; auto: boolean }): void {
     this.db
-      .prepare('INSERT OR REPLACE INTO automation_jobs (error_key, task_id, kind, auto, created_at) VALUES (?, ?, ?, ?, ?)')
+      .prepare(
+        `INSERT INTO automation_jobs (error_key, task_id, kind, auto, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(error_key) DO UPDATE SET task_id = excluded.task_id, kind = excluded.kind,
+           auto = MAX(automation_jobs.auto, excluded.auto), created_at = excluded.created_at`,
+      )
       .run(j.errorKey, j.taskId, j.kind, j.auto ? 1 : 0, now());
   }
 

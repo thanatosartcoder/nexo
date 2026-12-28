@@ -122,6 +122,24 @@ describe('errorKey', () => {
   });
 });
 
+describe('automation_jobs', () => {
+  it('keeps auto sticky: a manual re-send of the same key never erases an automatic launch', async () => {
+    const { orch } = await setup({ adapter: scriptedAdapter().adapter });
+    const repo = repoOf(orch);
+    const t = orch.createTask('Uno');
+    const u = orch.createTask('Dos');
+    repo.insertAutomationJob({ errorKey: 'k1', taskId: t.id, kind: 'taskFailed', auto: true });
+    repo.insertAutomationJob({ errorKey: 'k1', taskId: u.id, kind: 'testsFailed', auto: false });
+    // Task and kind come from the new launch; auto stays.
+    expect(repo.automationJob('k1')).toMatchObject({ taskId: u.id, kind: 'testsFailed', auto: true });
+    // A manual job turns automatic when the automation re-sends it.
+    repo.insertAutomationJob({ errorKey: 'k2', taskId: t.id, kind: 'taskFailed', auto: false });
+    expect(repo.automationJob('k2')).toMatchObject({ auto: false });
+    repo.insertAutomationJob({ errorKey: 'k2', taskId: t.id, kind: 'taskFailed', auto: true });
+    expect(repo.automationJob('k2')).toMatchObject({ auto: true });
+  });
+});
+
 describe('settings · automation and lumiChatter', () => {
   it('fills the spec defaults and deep-merges automation and automation.kinds', async () => {
     const { orch } = await setup({ adapter: scriptedAdapter().adapter });
@@ -210,7 +228,7 @@ describe('automation.fix · task failures', () => {
     expect(statusOf(orch, t.id)).toBe('todo');
     expect(repoOf(orch).lastRun(t.id)!.status).toBe('cancelled');
 
-    // Cancelled: the same failure can be sent again; the job row is replaced with the new call's `auto`.
+    // Cancelled: the same failure can be sent again; the job row is replaced (`auto` only ever turns on).
     const retry = await orch.runFix(fix, { auto: true });
     expect(retry).toMatchObject({ ok: true, taskId: t.id, message: { code: 'automation.started' } });
     await orch.idle();
@@ -295,7 +313,7 @@ steps:
 
 describe('automation.fix · task conflicts (autoMerge: false)', () => {
   it('resolves the conflict and stops in review without merging', async () => {
-    const { adapter } = scriptedAdapter([], (req) => {
+    const { adapter } = scriptedAdapter(['ok', 'hang'], (req) => {
       const f = join(req.cwd, FILE);
       if (existsSync(f) && readFileSync(f, 'utf8').includes('<<<<<<<')) writeFileSync(f, 'export const csv = "combinado";\n');
     });
@@ -324,8 +342,20 @@ describe('automation.fix · task conflicts (autoMerge: false)', () => {
     expect(events.some((e) => e.t === 'notice' && e.msg.code === 'merge.resolvedReview')).toBe(true);
     expect(events.some((e) => e.t === 'notice' && e.msg.code === 'task.merged')).toBe(false);
     expect(repoOf(orch).automationJobsForTask(t.id)).toEqual([expect.objectContaining({ errorKey: `conflict:task:${t.id}` })]);
-    // Same task, still in review: duplicate.
-    expect(await orch.runFix({ kind: 'conflict', taskId: t.id }, { auto: true })).toMatchObject({ ok: false, reason: 'duplicate', taskId: t.id });
+
+    // The target branch moves again: the task sits in review (as every task being merged does), yet the new
+    // conflict is sent. A task conflict blocks only while its agent works.
+    writeFileSync(join(repoPath, FILE), 'export const csv = "desde main otra vez";\n');
+    g('add', FILE);
+    g(...ident, 'commit', '-qm', 'cambio main 2');
+    const second = await orch.runFix({ kind: 'conflict', taskId: t.id }, { auto: true });
+    expect(second).toMatchObject({ ok: true, taskId: t.id, message: { code: 'automation.started' } });
+    expect(second.runId).toBeDefined();
+    await until(() => statusOf(orch, t.id) === 'running');
+    // Its agent is still working: duplicate.
+    expect(await orch.runFix({ kind: 'conflict', taskId: t.id }, { auto: false })).toMatchObject({ ok: false, reason: 'duplicate', taskId: t.id });
+    await orch.handle({ c: 'run.cancel', runId: second.runId! });
+    await orch.idle();
   });
 
   it('task.resolveConflicts with autoMerge:false and nothing conflicting stays in review', async () => {

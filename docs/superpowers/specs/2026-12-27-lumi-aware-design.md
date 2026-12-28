@@ -57,7 +57,7 @@ Lumi deja de ser decorativa:
 
 ## 4. Comando único `automation.fix`
 - En shared: `FixRef = { kind: 'ci'; pr: number; runId?: number } | { kind: 'taskFailed'; taskId: string } | { kind: 'testsFailed'; taskId: string } | { kind: 'conflict'; pr: number } | { kind: 'conflict'; taskId: string }`.
-- Comando `automation.fix { fix: FixRef; auto?: boolean }`. El core responde con `automation.result { fix, ok, taskId?, reason?: 'duplicate' | 'cap' | 'quota' | 'error', message? }`.
+- Comando `automation.fix { fix: FixRef }` (siempre manual: el cliente no puede marcarlo `auto`; solo el modo automático del core lanza con `auto`). El core responde con `automation.result { fix, ok, taskId?, reason?: 'duplicate' | 'error', message?, auto? }`. El tope diario y la cuota son del modo automático y salen en `automation.skipped`.
 - **Qué hace cada tipo.** Todos se paran en `review` («En revisión»), que es el punto de aprobación. **Nunca** hacen push, merge ni comentan en GitHub.
   - `ci`: reutiliza `handlePrFixCi`.
   - `taskFailed`: llama a `startRun` sobre la misma tarea con un prompt (`AGENT.retryFailedTask`) que incluye `run.error` y la cola de la salida anterior, recortada a 8000 caracteres.
@@ -76,7 +76,8 @@ Lumi deja de ser decorativa:
     - `conflict:pr:<pr>:<headSha>`
     - `conflict:task:<taskId>`
   - Una tabla nueva `automation_jobs(error_key TEXT PRIMARY KEY, task_id, auto INTEGER, created_at)` en la base del repo.
-  - Si ya existe un job para esa clave y su tarea no está en `done`, se responde `duplicate` con el `taskId` existente.
+  - Si ya existe un job para esa clave y su tarea tiene un run en curso o está en `review`, se responde `duplicate` con el `taskId` existente. Excepción: un conflicto de tarea (`conflict:task:<taskId>`) solo bloquea mientras su run está en curso, porque una tarea que se está mergeando siempre está en `review` y un conflicto posterior debe poder enviarse.
+  - `auto` es pegajoso: un reenvío manual de la misma clave nunca borra el registro automático.
 
 ## 5. Ajustes y modo automático (core)
 - `HubSettings` gana:
@@ -105,7 +106,7 @@ Lumi deja de ser decorativa:
     - `automation.launched { fix, taskId }`: Lumi dice «Falló CI en #1327, ya mandé un agente a mirarlo».
     - `automation.capReached { cap }`: una vez al día.
     - `automation.skipped { fix, reason }`: sin burbuja, solo para el historial y los tests.
-  - **Bucles:** una tarea creada o relanzada por la automatización que vuelve a fallar **no** se relanza sola. La clave del run cambia, pero si el `taskId` ya tiene un job automático de ese tipo se marca `skipped` con `reason: 'loop'`. Así se evitan bucles.
+  - **Bucles:** una tarea creada o relanzada por la automatización que vuelve a fallar **no** se relanza sola. La clave del run cambia, pero si el `taskId` ya tiene un job automático de cualquier tipo (p. ej. un arreglo de CI automático cuyo run falla y dispara `taskFailed`) se marca `skipped` con `reason: 'loop'`. Solo aplica a los tipos de tarea; los tipos de PR no tienen esta protección. Así se evitan bucles.
 
 ## 6. Ajustes en el escritorio
 - Una sección nueva **«Lumi y automatización»** (`id: 'lumi'`), la 8.ª de Ajustes, con:

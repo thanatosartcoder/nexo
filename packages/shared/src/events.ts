@@ -324,8 +324,11 @@ export type HubCommand =
   | { c: 'pr.checkoutTask'; number: number }
   | { c: 'pr.fixCi'; number: number; runId?: string; checkName?: string; logExcerpt?: string }
   | { c: 'pr.addressReview'; number: number; commentIds?: number[] }
-  /** Send an error to an agent (Fase 22). It always stops in review: never push, merge or comment on GitHub. */
-  | { c: 'automation.fix'; fix: FixRef; auto?: boolean }
+  /**
+   * Send an error to an agent (Fase 22). It always stops in review: never push, merge or comment on GitHub. Always
+   * manual: only the core's automatic mode launches with `auto`, so a client cannot set it.
+   */
+  | { c: 'automation.fix'; fix: FixRef }
   /** Reusable prompts & rules library (Plan 5, Fase 16). */
   | { c: 'library.list' }
   | { c: 'library.seedDefaults' }
