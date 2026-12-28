@@ -445,6 +445,26 @@ export async function prepareConflictWorktree(
   }
 }
 
+/**
+ * Brings a task worktree up to a freshly fetched PR head (Fase 22). Only a clean worktree that is behind is
+ * fast-forwarded; local commits or uncommitted changes are left alone (`local`).
+ */
+export async function syncWorktreeToHead(repo: string, taskId: string, head: string): Promise<'current' | 'updated' | 'local'> {
+  const path = taskWorktreePath(repo, taskId);
+  if (!existsSync(path)) throw new HubError(msg('git.noWorktree'));
+  const target = (await git(repo, ['rev-parse', '--verify', `${head}^{commit}`])).trim();
+  const current = (await git(path, ['rev-parse', 'HEAD'])).trim();
+  if (current === target) return 'current';
+  if ((await git(path, ['status', '--porcelain'])).trim()) return 'local';
+  const behind = await git(path, ['merge-base', '--is-ancestor', current, target]).then(
+    () => true,
+    () => false,
+  );
+  if (!behind) return 'local';
+  await git(path, ['merge', '--ff-only', '-q', target]);
+  return 'updated';
+}
+
 /** The ref a PR's base is compared against: `origin/<base>` when the remote branch is known, else the base as given. */
 export async function prBaseRef(repo: string, base: string): Promise<string> {
   const short = stripRemotePrefix(base);

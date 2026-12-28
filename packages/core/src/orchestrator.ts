@@ -88,6 +88,7 @@ import {
   mergeTask,
   prBaseRef,
   prepareConflictWorktree,
+  syncWorktreeToHead,
   remainingConflicts,
   removeTaskWorktree,
   resolveStartRef,
@@ -2810,9 +2811,13 @@ export class Orchestrator {
       key = await this.fixKey(fix);
       const job = this.repo.automationJob(key);
       const jobTask = job ? this.repo.task(job.taskId) : undefined;
-      if (this.fixPending.has(key) || (jobTask && jobTask.status !== 'done')) {
-        const taskId = jobTask?.id;
-        res = { ok: false, reason: 'duplicate', ...(taskId ? { taskId, message: msg('automation.duplicate', { taskId }) } : {}) };
+      if (this.fixPending.has(key)) {
+        // Another call is launching this same fix right now.
+        const taskId = this.fixTaskHint(fix);
+        res = { ok: false, reason: 'duplicate', ...(taskId ? { taskId } : {}), message: msg('automation.fixPending') };
+      } else if (jobTask && (this.runningFor(jobTask.id) || jobTask.status === 'review')) {
+        // A job blocks only while its agent works or its fix waits for approval; a failed or cancelled one is retried.
+        res = { ok: false, reason: 'duplicate', taskId: jobTask.id, message: msg('automation.duplicate', { taskId: jobTask.id }) };
       } else {
         this.fixPending.add(key);
         claimed = true;
@@ -2892,10 +2897,18 @@ export class Orchestrator {
     }
   }
 
-  /** The task's last run, which must have failed (a cancelled run is the person's choice, not a failure). */
+  /** The task a fix is about, when it is already known. */
+  private fixTaskHint(fix: FixRef): string | undefined {
+    return 'taskId' in fix ? fix.taskId : this.linkedPrTasks().get(fix.pr);
+  }
+
+  /**
+   * The task's last run that was not cancelled, which must have failed. A cancel is the person's choice, so after a
+   * cancelled fix the original failure is the one to fix again.
+   */
   private failedRunOf(taskId: string): Run {
     if (!this.repo.taskRow(taskId)) throw new HubError(msg('flow.taskNotFound', { taskId }));
-    const run = this.repo.lastRun(taskId);
+    const run = this.repo.lastRun(taskId, { skipCancelled: true });
     if (!run || run.status !== 'failed') throw new HubError(msg('automation.noFailure', { taskId }));
     return run;
   }
@@ -2904,7 +2917,7 @@ export class Orchestrator {
   private failedTestRunOf(taskId: string): { runId: string; tail?: string } {
     if (!this.repo.taskRow(taskId)) throw new HubError(msg('flow.taskNotFound', { taskId }));
     const tr = this.repo.lastFailedTestRun(taskId);
-    if (!tr || this.repo.lastRun(taskId)?.id !== tr.runId) throw new HubError(msg('automation.noFailure', { taskId }));
+    if (!tr || this.repo.lastRun(taskId, { skipCancelled: true })?.id !== tr.runId) throw new HubError(msg('automation.noFailure', { taskId }));
     return tr;
   }
 
@@ -2955,11 +2968,20 @@ export class Orchestrator {
    */
   private async fixPrConflicts(pr: number): Promise<{ taskId: string; runId?: string; message?: Msg }> {
     if (!this.useWorktrees) throw new HubError(msg('task.noWorktrees'));
-    const { taskId, detail } = await this.ensurePrTask(pr);
+    const { taskId, detail, created } = await this.ensurePrTask(pr);
     if (this.runningFor(taskId)) throw new HubError(msg('flow.taskBusy'));
+    // An existing PR worktree may be behind GitHub: fast-forward it to the current head when that is safe.
+    let sync: 'current' | 'updated' | 'local' = 'current';
+    if (!created) {
+      const fetched = await fetchPullRequest(this.cfg.repoPath, { number: detail.number, headRefName: detail.headRefName, baseRefName: detail.baseRefName });
+      sync = await syncWorktreeToHead(this.cfg.repoPath, taskId, fetched.head);
+    }
     const ref = await prBaseRef(this.cfg.repoPath, detail.baseRefName);
     const { target, conflicts } = await prepareConflictWorktree(this.cfg.repoPath, taskId, undefined, { ref, undoClean: true });
-    if (conflicts.length === 0) return { taskId, message: msg('automation.prMergesClean', { number: pr, base: detail.baseRefName }) };
+    if (conflicts.length === 0) {
+      const code = sync === 'local' ? 'automation.prMergesCleanLocalHead' : 'automation.prMergesClean';
+      return { taskId, message: msg(code, { number: pr, base: detail.baseRefName }) };
+    }
     const prompt = AGENT.resolvePrConflicts({
       number: detail.number,
       title: detail.title,
@@ -2971,7 +2993,7 @@ export class Orchestrator {
     const run = await this.startRun(taskId, { prompt, role: 'implementer' });
     this.conflictRuns.set(run.id, { taskId, target, files: conflicts, autoMerge: false });
     this.emitCachedPrLinkUpdate(pr);
-    return { taskId, runId: run.id };
+    return { taskId, runId: run.id, ...(sync === 'local' ? { message: msg('automation.startedLocalHead', { taskId }) } : {}) };
   }
 
   private async handlePrAddressReview(cmd: { number: number; commentIds?: number[] }): Promise<void> {

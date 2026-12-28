@@ -155,6 +155,11 @@ export const MSG_EN = {
   // Fase 22: errors sent to an agent (automation.fix).
   'automation.started': 'Agent started on task {taskId}. It stops in review: nothing is pushed or merged.',
   'automation.duplicate': 'An agent is already on this error (task {taskId}).',
+  'automation.fixPending': 'An agent is being sent to this error right now.',
+  'automation.startedLocalHead':
+    'Agent started on task {taskId}. The PR worktree has local changes, so it was not updated to the latest PR head first.',
+  'automation.prMergesCleanLocalHead':
+    'PR #{number} merges cleanly with {base} in its worktree, which has local changes and was not updated to the latest PR head.',
   'automation.noFailure': 'Task {taskId} has no failure to fix.',
   'automation.prMergesClean': 'PR #{number} merges cleanly with {base}: nothing to fix.',
   'automation.taskMergesClean': 'The task merges cleanly with {target}: nothing to fix. It waits in review.',

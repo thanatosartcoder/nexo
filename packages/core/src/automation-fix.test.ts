@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RUN_CANCELLED } from '@hub/adapters';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
 import type { AdapterEvent, FixRef, HubEvent, ProviderAdapter, RunInput } from '@hub/shared';
@@ -22,24 +23,35 @@ const FILE = 'src/reportes/csv.ts';
 const MARKER = 'pr-branch-marker.txt';
 const ident = ['-c', 'user.email=t@t', '-c', 'user.name=t'];
 
-type Step = 'ok' | 'fail';
+type Step = 'ok' | 'fail' | 'hang';
 
 /** An adapter that records every prompt and plays a script of outcomes ('ok' once the script runs out). */
 function scriptedAdapter(script: Step[] = [], onRun?: (req: RunInput) => void) {
   const prompts: string[] = [];
+  const cancels = new Map<string, () => void>();
+  const cancelled = new Set<string>();
   const adapter: ProviderAdapter = {
     id: 'claude-code',
     provider: 'claude',
     isInstalled: async () => true,
     isAuthenticated: async () => true,
     listModels: async () => MODELS,
-    cancel: async () => undefined,
+    cancel: async (runId) => {
+      cancelled.add(runId);
+      cancels.get(runId)?.();
+    },
     run(req: RunInput): AsyncIterable<AdapterEvent> {
       prompts.push(req.prompt);
       onRun?.(req);
       const step = script.shift() ?? 'ok';
       return (async function* () {
         await new Promise((r) => setTimeout(r, 5));
+        if (step === 'hang') {
+          // Runs until the hub cancels it.
+          if (!cancelled.has(req.runId)) await new Promise<void>((r) => cancels.set(req.runId, r));
+          yield { type: 'error', message: RUN_CANCELLED, retryable: false } as AdapterEvent;
+          return;
+        }
         if (step === 'fail') {
           yield { type: 'text', chunk: 'OUTPUT_BEFORE_THE_CRASH\n' } as AdapterEvent;
           yield { type: 'error', message: 'SEGFAULT_IN_PARSER', retryable: false } as AdapterEvent;
@@ -153,7 +165,8 @@ describe('automation.fix · task failures', () => {
     const fix: FixRef = { kind: 'taskFailed', taskId: t.id };
     const [first, second] = await Promise.all([orch.runFix(fix, { auto: false }), orch.runFix(fix, { auto: true })]);
     expect(first).toMatchObject({ ok: true, taskId: t.id, message: { code: 'automation.started' } });
-    expect(second).toMatchObject({ ok: false, reason: 'duplicate' });
+    // The concurrent call answers while the first is still launching.
+    expect(second).toMatchObject({ ok: false, reason: 'duplicate', taskId: t.id, message: { code: 'automation.fixPending' } });
     await orch.idle();
 
     const prompt = prompts.at(-1)!;
@@ -164,7 +177,7 @@ describe('automation.fix · task failures', () => {
 
     const jobs = repoOf(orch).automationJobsForTask(t.id);
     expect(jobs).toEqual([expect.objectContaining({ errorKey: `task:${t.id}:${failed.id}`, kind: 'taskFailed', auto: false })]);
-    // Another click on the same error while the task is not done: duplicate with the existing task.
+    // The fix waits in review for approval: another click on the same error is a duplicate.
     const again = await orch.runFix(fix, { auto: false });
     expect(again).toMatchObject({ ok: false, reason: 'duplicate', taskId: t.id, message: { code: 'automation.duplicate' } });
     expect(prompts).toHaveLength(2);
@@ -175,6 +188,68 @@ describe('automation.fix · task failures', () => {
     expect(res.filter((r) => r.ok)).toEqual([expect.objectContaining({ fix, taskId: t.id })]);
     expect(res.filter((r) => r.reason === 'duplicate')).toHaveLength(2);
     expect(res.find((r) => r.auto)).toMatchObject({ ok: false, reason: 'duplicate' });
+  });
+
+  it('a running fix is a duplicate; once cancelled, a new click launches again and replaces the job', async () => {
+    const { adapter, prompts } = scriptedAdapter(['fail', 'hang', 'ok']);
+    const { orch, events } = await setup({ adapter });
+    const t = orch.createTask('Exportar CSV');
+    await orch.startRun(t.id, { model: 'claude-haiku-5-5' });
+    await orch.idle();
+    const failed = repoOf(orch).lastRun(t.id)!;
+    const fix: FixRef = { kind: 'taskFailed', taskId: t.id };
+
+    const first = await orch.runFix(fix, { auto: false });
+    expect(first).toMatchObject({ ok: true });
+    await until(() => statusOf(orch, t.id) === 'running');
+    // Running: duplicate with the task.
+    expect(await orch.runFix(fix, { auto: false })).toMatchObject({ ok: false, reason: 'duplicate', taskId: t.id, message: { code: 'automation.duplicate' } });
+
+    await orch.handle({ c: 'run.cancel', runId: first.runId! });
+    await orch.idle();
+    expect(statusOf(orch, t.id)).toBe('todo');
+    expect(repoOf(orch).lastRun(t.id)!.status).toBe('cancelled');
+
+    // Cancelled: the same failure can be sent again; the job row is replaced with the new call's `auto`.
+    const retry = await orch.runFix(fix, { auto: true });
+    expect(retry).toMatchObject({ ok: true, taskId: t.id, message: { code: 'automation.started' } });
+    await orch.idle();
+    expect(prompts).toHaveLength(3);
+    expect(prompts.at(-1)).toContain('SEGFAULT_IN_PARSER');
+    expect(repoOf(orch).automationJobsForTask(t.id)).toEqual([
+      expect.objectContaining({ errorKey: `task:${t.id}:${failed.id}`, kind: 'taskFailed', auto: true }),
+    ]);
+    expect(statusOf(orch, t.id)).toBe('review');
+    expect(results(events).filter((r) => r.ok)).toHaveLength(2);
+  });
+
+  it('a task whose flow paused after its retries answers task.flowPaused cleanly', async () => {
+    // Step 2 fails twice; its onFail goes back to step 1 once, then the flow pauses.
+    const { adapter } = scriptedAdapter(['ok', 'fail', 'ok', 'fail']);
+    const { orch, events } = await setup({ adapter });
+    await orch.handle({
+      c: 'flow.save',
+      yaml: `name: Reintento corto
+steps:
+  - role: implementer
+    model: claude-haiku-5-5
+  - role: reviewer
+    model: claude-haiku-5-5
+    onFail:
+      goto: implementer
+      max: 1
+`,
+    });
+    const t = orch.createTask('Tarea con flujo');
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'reintento-corto' });
+    await until(() => orch.snapshot().workflows?.find((w) => w.taskId === t.id)?.status === 'paused');
+    await orch.idle();
+    expect(repoOf(orch).lastRun(t.id)!.status).toBe('failed');
+
+    const r = await orch.runFix({ kind: 'taskFailed', taskId: t.id }, { auto: false });
+    expect(r).toMatchObject({ ok: false, reason: 'error', message: { code: 'task.flowPaused' } });
+    expect(results(events).at(-1)).toMatchObject({ ok: false, reason: 'error', message: { code: 'task.flowPaused' } });
+    expect(repoOf(orch).automationJobsForTask(t.id)).toEqual([]);
   });
 
   it('a task whose last run did not fail has nothing to fix', async () => {
@@ -396,5 +471,63 @@ describe('automation.fix · pull requests', () => {
     expect(existsSync(join(wt, '.git')) && execFileSync('git', ['status', '--porcelain'], { cwd: wt, encoding: 'utf8' }).trim()).toBe('');
     expect(repoOf(orch).automationJobsForTask(r.taskId!)).toEqual([]);
     expect(gh.wrote()).toBe(false);
+  });
+  it('PR conflict: a clean, outdated PR worktree is fast-forwarded to the PR head before the merge', async () => {
+    const { adapter, prompts } = scriptedAdapter([], (req) => {
+      const f = join(req.cwd, 'main-only.txt');
+      if (existsSync(f) && readFileSync(f, 'utf8').includes('<<<<<<<')) writeFileSync(f, 'resolved\n');
+    });
+    const gh = fakeGh();
+    const repo = prRepo(false);
+    const { orch } = await setup({ adapter, ghProbe: gh.probe, repoPath: repo });
+    // First call creates the PR task: it merges cleanly, so there is nothing to fix.
+    const first = await orch.runFix({ kind: 'conflict', pr: 42 }, { auto: false });
+    expect(first).toMatchObject({ ok: true, message: { code: 'automation.prMergesClean' } });
+    const wt = taskWorktreePath(repo, first.taskId!);
+
+    // The PR gets a new commit on GitHub that clashes with main; the worktree is still on the old head.
+    const g = (...a: string[]) => execFileSync('git', a, { cwd: repo, stdio: 'ignore' });
+    g('checkout', '-q', 'feat/pr-panel');
+    writeFileSync(join(repo, 'main-only.txt'), 'branch:pr\n');
+    g('add', 'main-only.txt');
+    g(...ident, 'commit', '-qm', 'pr second commit');
+    const newHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+    g('checkout', '-q', 'main');
+    expect(existsSync(join(wt, 'main-only.txt'))).toBe(false);
+
+    const r = await orch.runFix({ kind: 'conflict', pr: 42 }, { auto: false });
+    expect(r).toMatchObject({ ok: true, taskId: first.taskId, message: { code: 'automation.started' } });
+    await until(() => statusOf(orch, r.taskId!) === 'review');
+    await orch.idle();
+    expect(prompts.at(-1)).toContain('- main-only.txt');
+    // The merge sits on top of the new PR head (rev-list prints the commit, then its parents).
+    const parents = execFileSync('git', ['rev-list', '--parents', '-n', '1', 'HEAD'], { cwd: wt, encoding: 'utf8' }).trim().split(' ');
+    expect(parents).toHaveLength(3);
+    expect(parents[1]).toBe(newHead);
+    expect(gh.wrote()).toBe(false);
+  });
+
+  it('PR conflict: a PR worktree with local commits is not moved, and the result says so', async () => {
+    const { adapter } = scriptedAdapter();
+    const gh = fakeGh();
+    const repo = prRepo(false);
+    const { orch } = await setup({ adapter, ghProbe: gh.probe, repoPath: repo });
+    const first = await orch.runFix({ kind: 'conflict', pr: 42 }, { auto: false });
+    const wt = taskWorktreePath(repo, first.taskId!);
+    writeFileSync(join(wt, 'local.txt'), 'local\n');
+    execFileSync('git', ['add', 'local.txt'], { cwd: wt });
+    execFileSync('git', [...ident, 'commit', '-qm', 'local work'], { cwd: wt });
+    const localHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wt, encoding: 'utf8' }).trim();
+    const g = (...a: string[]) => execFileSync('git', a, { cwd: repo, stdio: 'ignore' });
+    g('checkout', '-q', 'feat/pr-panel');
+    writeFileSync(join(repo, 'remote.txt'), 'remote\n');
+    g('add', 'remote.txt');
+    g(...ident, 'commit', '-qm', 'pr second commit');
+    g('checkout', '-q', 'main');
+
+    const r = await orch.runFix({ kind: 'conflict', pr: 42 }, { auto: false });
+    expect(r).toMatchObject({ ok: true, message: { code: 'automation.prMergesCleanLocalHead', params: { number: 42, base: 'main' } } });
+    expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wt, encoding: 'utf8' }).trim()).toBe(localHead);
+    expect(existsSync(join(wt, 'remote.txt'))).toBe(false);
   });
 });

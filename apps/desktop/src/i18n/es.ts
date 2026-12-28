@@ -2107,6 +2107,11 @@ export const es = {
     automation: {
       started: 'Agente iniciado en la tarea {taskId}. Se para en revisión: no sube ni mergea nada.',
       duplicate: 'Ya hay un agente con este error (tarea {taskId}).',
+      fixPending: 'Ya estoy mandando un agente a este error.',
+      startedLocalHead:
+        'Agente iniciado en la tarea {taskId}. El worktree del PR tiene cambios locales, así que no lo actualicé antes a la última versión del PR.',
+      prMergesCleanLocalHead:
+        'El PR #{number} se fusiona limpio con {base} en su worktree, que tiene cambios locales y no se actualizó a la última versión del PR.',
       noFailure: 'La tarea {taskId} no tiene ningún fallo que arreglar.',
       prMergesClean: 'El PR #{number} se fusiona limpio con {base}: no hay nada que arreglar.',
       taskMergesClean: 'La tarea se fusiona limpio con {target}: no hay nada que arreglar. Queda en revisión.',

@@ -292,7 +292,7 @@ export class CoreRepo {
     return (this.db.prepare('SELECT * FROM automation_jobs WHERE task_id = ? ORDER BY created_at, rowid').all(taskId) as Row[]).map(toAutomationJob);
   }
 
-  /** Records (or replaces, when the previous job's task is done) the job for an error key. */
+  /** Records the job for an error key, replacing any earlier one (its `kind` and `auto` come from the new launch). */
   insertAutomationJob(j: { errorKey: string; taskId: string; kind: FixRef['kind']; auto: boolean }): void {
     this.db
       .prepare('INSERT OR REPLACE INTO automation_jobs (error_key, task_id, kind, auto, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -422,8 +422,10 @@ export class CoreRepo {
     return (this.db.prepare('SELECT * FROM runs ORDER BY started_at DESC LIMIT ?').all(limit) as Row[]).map((r) => this.toRun(r));
   }
 
-  lastRun(taskId: string): Run | undefined {
-    const r = this.db.prepare('SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(taskId) as Row | undefined;
+  /** `skipCancelled`: the latest run that was not cancelled (a cancel is the person's choice, not an outcome). */
+  lastRun(taskId: string, opts: { skipCancelled?: boolean } = {}): Run | undefined {
+    const where = opts.skipCancelled ? "task_id = ? AND status != 'cancelled'" : 'task_id = ?';
+    const r = this.db.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY started_at DESC, rowid DESC LIMIT 1`).get(taskId) as Row | undefined;
     return r ? this.toRun(r) : undefined;
   }
 
