@@ -44,6 +44,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
                 mcp: undefined,
                 instructions: undefined,
                 models: undefined,
+                pause: undefined,
               });
               return;
             }
@@ -51,6 +52,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
               role: nextRole,
               model: step.model || defaultModel,
               message: undefined,
+              pause: nextRole === 'arena' ? undefined : step.pause,
               // Arena needs its contenders: start with the step model and its fallback.
               models: nextRole === 'arena' ? (step.models ?? [step.model || defaultModel, step.fallback].filter(Boolean)) : undefined,
             });

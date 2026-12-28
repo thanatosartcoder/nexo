@@ -21,7 +21,7 @@ import {
 import type { FileDiff } from '@hub/shared';
 import { useHub } from '../state/store';
 import { describeMsg, useT } from '../i18n';
-import { diffCommentsPrompt } from '../agent-text';
+import { diffCommentsCommand, diffCommentsPrompt, diffRefreshCommand } from '../agent-text';
 import {
   buildFileTree,
   parsePatchLines,
@@ -326,7 +326,7 @@ export function DiffView() {
       .map((c) => `- \`${c.file}:${c.line}\`${c.code ? ` (\`${c.code.slice(0, 80)}\`)` : ''}: ${c.body}`)
       .join('\n');
     const prompt = diffCommentsPrompt(task?.title ?? taskId, bullets);
-    send({ c: 'run.start', taskId, prompt });
+    send(diffCommentsCommand(taskId, prompt, scope));
     setComments([]);
     openDiff(undefined);
     openTask(taskId);
@@ -395,7 +395,7 @@ export function DiffView() {
             </Pill>
           )}
 
-          <Pill aria-label={t('diff.refresh')} onClick={() => send({ c: 'task.diff', taskId })} className="h-9 w-9 !px-0">
+          <Pill aria-label={t('diff.refresh')} onClick={() => send(diffRefreshCommand(taskId, scope))} className="h-9 w-9 !px-0">
             <RefreshCw size={14} />
           </Pill>
 

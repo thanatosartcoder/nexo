@@ -253,6 +253,32 @@ describe('Orchestrator (Fase 26) · supervised flows', () => {
     orch.close();
   });
 
+  it('approve with an empty nextInstructions clears the next step instructions', async () => {
+    const { orch, def } = await setup();
+    await orch.handle({ c: 'flow.save', yaml: THREE });
+    const t = orch.createTask('Limpiar siguiente');
+    await orch.handle({ c: 'flow.apply', taskId: t.id, slug: 'tres-pasos' });
+    await atCheckpoint(orch, t.id);
+    const id = wf(orch, t.id).id!;
+    expect(def(id).steps[1]!.instructions).toBeTruthy();
+    await orch.handle({ c: 'workflow.approve', workflowRunId: id, nextInstructions: '  ' });
+    await until(() => wf(orch, t.id)?.status === 'waiting_approval' && wf(orch, t.id).checkpoint?.step === 1);
+    await orch.idle();
+    expect(def(id).steps[1]).not.toHaveProperty('instructions');
+    orch.close();
+  });
+
+  it('a flow that cannot reach a checkpoint stores no step bases', async () => {
+    const { orch, bases } = await setup({ gemini: fakeAdapter('gemini', GEMINI, WRITES) });
+    await orch.handle({ c: 'flow.save', yaml: THREE });
+    const t = orch.createTask('Sin bases');
+    await orch.workflows.apply(t.id, 'tres-pasos', { auto: true });
+    await until(() => wf(orch, t.id)?.status === 'done');
+    await orch.idle();
+    expect(bases(wf(orch, t.id).id!)).toEqual({});
+    orch.close();
+  });
+
   it('reject at a checkpoint redoes the same step with the note, keeping its base', async () => {
     const geminiPrompts: string[] = [];
     const { orch, bases } = await setup({ gemini: spyPrompts(fakeAdapter('gemini', GEMINI, WRITES), geminiPrompts) });

@@ -496,6 +496,10 @@ export class WorkflowEngine {
   private async recordBase(wfId: string, i: number, keep: boolean): Promise<boolean> {
     const row = this.h.repo.workflowRun(wfId);
     if (!row || !this.h.snapshotWorktree) return true;
+    // Only flows that can reach a checkpoint need the snapshot.
+    const flowDef = this.def(row);
+    const canPause = (row.supervised === 1 && !row.auto) || flowDef.steps.some((st) => !isParallelStep(st) && st.pause === true);
+    if (!canPause) return true;
     const bases = parseBases(row.step_bases);
     if (keep && bases[i]) return true;
     const tree = await this.h.snapshotWorktree(row.task_id).catch(() => undefined);
@@ -712,6 +716,7 @@ export class WorkflowEngine {
   private pauseAtCheckpoint(wfId: string, i: number): void {
     // Synchronously paused so nothing else (resume, triggers) can start the next step meanwhile.
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'paused', note: 'checkpoint', waitUntil: null });
+    this.emitView(wfId);
     this.h.track(this.fillCheckpoint(wfId, i).catch((err) => this.h.emit(errorEvent(err))));
   }
 
@@ -963,13 +968,18 @@ export class WorkflowEngine {
     opts: { nextInstructions?: string; skipNext?: boolean },
   ): Promise<void> {
     const i: number = row.step;
+    const edited = opts.nextInstructions !== undefined;
     const text = opts.nextInstructions?.trim();
-    if (text) {
+    if (edited) {
       const nextStep = flow.steps[i + 1];
       if (!nextStep || isParallelStep(nextStep) || nextStep.role === 'approval' || nextStep.role === 'arena') {
         throw new HubError(msg('flow.onlyPendingSteps'));
       }
-      flow.steps[i + 1] = { ...nextStep, instructions: text.slice(0, 4000) };
+      if (text) flow.steps[i + 1] = { ...nextStep, instructions: text.slice(0, 4000) };
+      else {
+        const { instructions: _drop, ...rest } = nextStep;
+        flow.steps[i + 1] = rest as typeof nextStep;
+      }
       this.h.repo.updateWorkflowDef(wfId, flow);
     }
     const target = opts.skipNext ? i + 2 : i + 1;

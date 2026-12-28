@@ -316,7 +316,7 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
   const [approvalNote, setApprovalNote] = useState('');
   useEffect(() => setApprovalNote(''), [wf.id, wf.step, wf.status]);
   const waitingApproval = wf.status === 'waiting_approval';
-  const canReject = (wf.step ?? 0) > 0 && approvalNote.trim().length > 0;
+  const canReject = ((wf.step ?? 0) > 0 || !!wf.checkpoint) && approvalNote.trim().length > 0;
   return (
     <Glass className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto p-5">
       <div>

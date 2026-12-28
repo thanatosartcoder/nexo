@@ -79,7 +79,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 /** "Aplicar flujo" (SPEC §9.3), or the progress of the flow the task is in. */
-function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
+export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
   const t = useT();
   const flows = useHub((s) => s.flows);
   const wf = useHub((s) => s.workflows.find((w) => w.taskId === taskId && (w.status === 'running' || w.status === 'paused' || w.status === 'waiting_approval')));
@@ -189,24 +189,24 @@ function FlowSection({ taskId, busy }: { taskId: string; busy: boolean }) {
   if (busy) return null;
   return (
     <div className="flex flex-col gap-1">
-    <div className="flex items-end gap-2">
-      <label className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="label-mono">{t('tasks.flow.apply')}</span>
-        <select value={slug} onChange={(e) => setSlug(e.target.value)} className="glass h-11 rounded-full px-4 text-sm text-text focus:outline-none">
-          {usable.map((f) => (
-            <option key={f.slug} value={f.slug} className="bg-panel-solid">
-              {t('tasks.flow.option', { name: f.name, steps: f.steps, tokens: fmtTokens(f.estimate) })}
-            </option>
-          ))}
-        </select>
-      </label>
-      <Pill disabled={!live || !slug} onClick={() => send({ c: 'flow.apply', taskId, slug, supervised })}>
-        <Route size={14} /> {t('tasks.flow.applyButton')}
-      </Pill>
-    </div>
-  <div title={t('tasks.flow.supervisedHint')}>
-      <Toggle checked={supervised} label={t('tasks.flow.supervised')} onChange={setSupervised} disabled={!live} />
-    </div>
+      <div className="flex items-end gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="label-mono">{t('tasks.flow.apply')}</span>
+          <select value={slug} onChange={(e) => setSlug(e.target.value)} className="glass h-11 rounded-full px-4 text-sm text-text focus:outline-none">
+            {usable.map((f) => (
+              <option key={f.slug} value={f.slug} className="bg-panel-solid">
+                {t('tasks.flow.option', { name: f.name, steps: f.steps, tokens: fmtTokens(f.estimate) })}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Pill disabled={!live || !slug} onClick={() => send({ c: 'flow.apply', taskId, slug, supervised })}>
+          <Route size={14} /> {t('tasks.flow.applyButton')}
+        </Pill>
+      </div>
+      <div title={t('tasks.flow.supervisedHint')}>
+        <Toggle checked={supervised} label={t('tasks.flow.supervised')} onChange={setSupervised} disabled={!live} />
+      </div>
     </div>
   );
 }

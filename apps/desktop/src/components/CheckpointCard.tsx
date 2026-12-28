@@ -139,13 +139,13 @@ export function CheckpointCard({ wf, live }: { wf: WorkflowView & { checkpoint: 
         {next && (
           <>
             {next.editable && (
-            <Pill className="h-9 text-[12px]" disabled={!live} aria-pressed={editing} onClick={() => setEditing(!editing)}>
-              <Pencil size={12} /> {t('tasks.checkpoint.editNext', { step: nextName })}
-            </Pill>
+              <Pill className="h-9 text-[12px]" disabled={!live} aria-pressed={editing} onClick={() => setEditing(!editing)}>
+                <Pencil size={12} /> {t('tasks.checkpoint.editNext', { step: nextName })}
+              </Pill>
             )}
-          <Pill className="h-9 text-[12px]" disabled={!live} onClick={() => approve({ skipNext: true })}>
-            <SkipForward size={12} /> {t('tasks.checkpoint.skipNext', { step: nextName })}
-          </Pill>
+            <Pill className="h-9 text-[12px]" disabled={!live} onClick={() => approve({ skipNext: true })}>
+              <SkipForward size={12} /> {t('tasks.checkpoint.skipNext', { step: nextName })}
+            </Pill>
           </>
         )}
         <Pill className="h-9 text-[12px]" disabled={!live} onClick={() => send({ c: 'workflow.cancel', taskId: wf.taskId })}>

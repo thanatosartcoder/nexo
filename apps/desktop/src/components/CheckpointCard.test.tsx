@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server';
 import type { CheckpointView, WorkflowView } from '@hub/shared';
 import { CheckpointCard } from './CheckpointCard';
 import { StepFields } from './StepFields';
+import { FlowSection } from './TaskDrawer';
 import { useHub } from '../state/store';
 import { setLocale } from '../i18n';
 
@@ -77,5 +78,15 @@ describe('<StepFields> pause', () => {
   it('shows the pause switch for implementer but not approval', () => {
     expect(renderToString(<StepFields index={0} step={{ role: 'implementer', model: 'x' }} check={check} />)).toContain('Pausar después de este paso');
     expect(renderToString(<StepFields index={0} step={{ role: 'approval' }} check={check} />)).not.toContain('Pausar después de este paso');
+  });
+});
+
+describe('<FlowSection> supervised', () => {
+  beforeEach(() => setLocale('es'));
+  afterEach(() => Object.assign(initial, saved));
+  it('renders the supervised switch ON by default', () => {
+    (initial as any).flows = [{ slug: 'f', name: 'Flow', steps: 2, estimate: 1000 }];
+    const out = renderToString(<FlowSection taskId="t1" busy={false} />);
+    expect(out).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*aria-label="[^"]*[Ss]upervis/);
   });
 });

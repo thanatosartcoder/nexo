@@ -1503,7 +1503,6 @@ export class Orchestrator {
     }
   }
 
-  /** The handoff the last agent wrote through MCP, or one synthesized from its run. */
   /**
    * Tree of the task's worktree as it is now (Fase 26). Before the first run there is no worktree yet:
    * the tree of the commit it will start from, so the first step's checkpoint still shows its files.
@@ -1521,6 +1520,7 @@ export class Orchestrator {
     }
   }
 
+  /** The handoff the last agent wrote through MCP, or one synthesized from its run. */
   private async handoffFor(taskId: string): Promise<Handoff> {
     const last = this.repo.lastRun(taskId);
     const written = this.store.getHandoff(taskId);
