@@ -6,8 +6,8 @@ import { isWaitingForQuota } from './flowNotes';
 import { ticketNeedsSettings } from './ticketInput';
 import { notifySystem } from './notifications';
 import { LUMI_FLASH_MS, allChainsExhausted } from './lumi';
-import { dismiss, enqueue, pause, resume, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
-import { LUMI_EVENT_TYPES, bubbleFor } from './lumiEvents';
+import { dismiss, enqueue, pause, placeBubble, resume, setFixState, tick, type BubbleQueue, type LumiBubble } from './lumiBubbles';
+import { LUMI_EVENT_TYPES, applyFixResult, bubbleFor } from './lumiEvents';
 import { readKey, writeKey } from './safeStorage';
 import { CHECKLIST, checklistFrom, readChecklist, writeChecklist, type ChecklistState } from './checklist';
 import { REVEAL_MS, exploreBubbles, markRepoSeen, readSeenRepos, seedSeenRepos } from './lumiExplore';
@@ -295,6 +295,8 @@ interface HubState {
   lumiTick: (now: number) => void;
   lumiHover: (on: boolean, now: number) => void;
   lumiOpenTarget: (b: LumiBubble) => void;
+  /** "Send to an agent" on the current bubble: sends `automation.fix` and holds the bubble until the result. */
+  lumiSendFix: (b: LumiBubble) => void;
   lumiDismiss: () => void;
   /** Task ids whose model switch was undone (newest first, max 5): the panel hides their Undo. */
   lumiUndone: string[];
@@ -612,6 +614,17 @@ export const useHub = create<HubState>((set, get) => ({
     } else if (b.target?.type === 'quotas') get().setSection('quotas');
   },
 
+  lumiSendFix: (b) => {
+    if (!b.action || b.action.state === 'sending') return;
+    const fix = b.action.fix;
+    set({ lumiBubbles: setFixState(get().lumiBubbles, b.id, 'sending', Date.now()) });
+    try {
+      get().send({ c: 'automation.fix', fix });
+    } catch {
+      set({ lumiBubbles: setFixState(get().lumiBubbles, b.id, 'failed', Date.now()) });
+    }
+  },
+
   lumiDismiss: () => {
     const before = get().lumiBubbles;
     const next = dismiss(before);
@@ -652,9 +665,21 @@ export const useHub = create<HubState>((set, get) => ({
           prevExhausted: allChainsExhausted(get().routePreview),
           proposal: get().proposal,
           prefs: get().settings?.notifications,
+          runs: get().runs,
+          repoPath: get().repoPath,
         })
       : undefined;
-    if (bubble) set({ lumiBubbles: enqueue(get().lumiBubbles, { ...bubble, id: ++lumiSeq, at: Date.now() }) });
+    if (bubble) {
+      const now = Date.now();
+      // An automatic launch takes the place of the error bubble it answers, so the error is not offered twice.
+      const replaces = e.t === 'automation.launched' ? e.fix : undefined;
+      set({ lumiBubbles: placeBubble(get().lumiBubbles, { ...bubble, id: ++lumiSeq, at: now }, now, replaces) });
+    }
+    if (mascotOn && e.t === 'automation.result' && !e.auto) {
+      const now = Date.now();
+      const { queue, shown } = applyFixResult(get().lumiBubbles, e, now, ++lumiSeq, get().settings?.notifications);
+      if (queue !== get().lumiBubbles) set({ lumiBubbles: queue, ...(shown ? { lumiHistory: [shown, ...get().lumiHistory].slice(0, 5) } : {}) });
+    }
 
     // Read before the switch mutates state; the checklist itself runs after it, so a cheer queues behind the narration.
     const prevRules = get().rules.length;

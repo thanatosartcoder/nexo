@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
-import { LumiFloating } from './LumiFloating';
+import { LumiFloating, sendFixClick } from './LumiFloating';
 import { useHub } from '../../state/store';
 import { setLocale } from '../../i18n';
 import type { Task } from '@hub/shared';
@@ -117,5 +117,36 @@ describe('<LumiFloating>', () => {
   it('renders nothing in the city when there is no bubble', () => {
     setState({ section: 'map', mapView: 'city' });
     expect(renderToString(<LumiFloating />)).toBe('');
+  });
+  it('an error bubble with a fix shows "send to an agent" inside the bubble', async () => {
+    const action = { kind: 'fix', fix: { kind: 'ci', pr: 3 } };
+    setState({ lumiBubbles: { current: { id: 1, mood: 'error', kind: 'prOrCi', at: 0, text: 'x', action } as never, shownAt: 0, queue: [] } });
+    const out = renderToString(<LumiFloating />);
+    const bubble = out.slice(out.indexOf('role="status"'));
+    expect(bubble).toContain('Mandar a un agente');
+    expect(bubble).not.toContain('disabled');
+    setState({ lumiBubbles: { current: { id: 1, mood: 'error', kind: 'prOrCi', at: 0, text: 'x', action: { ...action, state: 'sending' } } as never, shownAt: 0, queue: [] } });
+    const sending = renderToString(<LumiFloating />);
+    expect(sending).toContain('Mandando');
+    expect(sending).toContain('disabled');
+    await setLocale('en', { persist: false });
+    setState({ lumiBubbles: { current: { id: 1, mood: 'error', kind: 'prOrCi', at: 0, text: 'x', action } as never, shownAt: 0, queue: [] } });
+    try {
+      expect(renderToString(<LumiFloating />)).toContain('Send to an agent');
+    } finally {
+      await setLocale('es', { persist: false });
+    }
+  });
+  it('a bubble without a fix has no button', () => {
+    setState({ lumiBubbles: { current: { id: 1, mood: 'error', kind: 'prOrCi', at: 0, text: 'x' } as never, shownAt: 0, queue: [] } });
+    expect(renderToString(<LumiFloating />)).not.toContain('Mandar a un agente');
+  });
+  it('the button click sends the fix and stops the bubble click (open target, dismiss)', () => {
+    const stopPropagation = vi.fn();
+    const sendFix = vi.fn();
+    const b = { id: 1, mood: 'error', kind: 'prOrCi', at: 0, text: 'x', action: { kind: 'fix', fix: { kind: 'ci', pr: 3 } } } as never;
+    sendFixClick({ stopPropagation }, b, sendFix);
+    expect(stopPropagation).toHaveBeenCalled();
+    expect(sendFix).toHaveBeenCalledWith(b);
   });
 });

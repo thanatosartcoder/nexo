@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useHub } from './store';
 
 const finished = { t: 'workflow.finished', id: 'w1', taskId: 't1', module: 'm', slug: 'add-login' } as never;
@@ -100,5 +100,73 @@ describe('Lumi store wiring', () => {
     expect(useHub.getState().prSelectedNumber).toBe(9);
     useHub.getState().lumiOpenTarget({ id: 3, mood: 'sleeping', text: 'x' as never, kind: 'quotaExhausted', at: 0, target: { type: 'quotas' } });
     expect(useHub.getState().section).toBe('quotas');
+  });
+
+  describe('send to an agent (Fase 22)', () => {
+    const conflicting = (m: string) => ({ number: 4, state: 'OPEN', mergeable: m, checks: [] });
+    const listed = (m: string) => ({ t: 'pr.listed', state: 'open', prs: [conflicting(m)], updatedAt: '' }) as never;
+    const showConflict = () => {
+      useHub.setState({ prs: [conflicting('MERGEABLE')] as never });
+      useHub.getState().apply(listed('CONFLICTING'));
+      useHub.getState().lumiTick(1000);
+      return useHub.getState().lumiBubbles.current!;
+    };
+
+    it('the button sends automation.fix and holds the bubble until the result replaces it', () => {
+      const send = vi.fn();
+      useHub.setState({ send });
+      const b = showConflict();
+      expect(b.action).toEqual({ kind: 'fix', fix: { kind: 'conflict', pr: 4 } });
+      useHub.getState().lumiSendFix(b);
+      expect(send).toHaveBeenCalledWith({ c: 'automation.fix', fix: { kind: 'conflict', pr: 4 } });
+      expect(useHub.getState().lumiBubbles.current?.action?.state).toBe('sending');
+      // A second click while sending sends nothing.
+      useHub.getState().lumiSendFix(useHub.getState().lumiBubbles.current!);
+      expect(send).toHaveBeenCalledTimes(1);
+      useHub.getState().apply({ t: 'automation.result', fix: { kind: 'conflict', pr: 4 }, ok: true, taskId: 't1', message: { code: 'automation.started', message: '' } } as never);
+      const cur = useHub.getState().lumiBubbles.current!;
+      expect(cur).toMatchObject({ mood: 'success', text: { key: 'lumi.fix.onTheWay' }, target: { type: 'task', taskId: 't1' } });
+      expect(cur.action).toBeUndefined();
+      expect(useHub.getState().lumiHistory[0]).toBe(cur);
+    });
+    it('a send that throws marks the bubble failed so it can be retried', () => {
+      useHub.setState({ send: () => { throw new Error('closed'); } });
+      const b = showConflict();
+      useHub.getState().lumiSendFix(b);
+      expect(useHub.getState().lumiBubbles.current?.action?.state).toBe('failed');
+    });
+    it('the same conflict seen twice gives one bubble', () => {
+      useHub.setState({ prs: [conflicting('MERGEABLE')] as never });
+      useHub.getState().apply(listed('CONFLICTING'));
+      useHub.setState({ prs: [conflicting('MERGEABLE')] as never });
+      useHub.getState().apply(listed('CONFLICTING'));
+      expect(useHub.getState().lumiBubbles.queue).toHaveLength(1);
+    });
+    it('an automatic launch takes the error bubble\'s place; its result gives no bubble', () => {
+      useHub.setState({ prs: [conflicting('MERGEABLE')] as never });
+      useHub.getState().apply(listed('CONFLICTING'));
+      useHub.getState().apply({ t: 'automation.result', fix: { kind: 'conflict', pr: 4 }, ok: true, taskId: 't1', auto: true } as never);
+      expect(useHub.getState().lumiBubbles.queue[0]?.action).toBeDefined();
+      useHub.getState().apply({ t: 'automation.launched', fix: { kind: 'conflict', pr: 4 }, taskId: 't1' } as never);
+      expect(useHub.getState().lumiBubbles.queue).toHaveLength(1);
+      expect(useHub.getState().lumiBubbles.queue[0]).toMatchObject({ text: { key: 'lumi.bubble.autoPrConflict', params: { n: 4 } }, target: { type: 'task', taskId: 't1' } });
+    });
+    it('tests failing on a task give one bubble, not a second one for the failed run', () => {
+      useHub.setState({ tasks: [{ ...task, status: 'running' }] as never, runs: [] });
+      useHub.getState().apply({ t: 'notice', tone: 'warn', msg: { code: 'tests.failed', message: '' }, taskId: 't1', runId: 'r1' } as never);
+      useHub.getState().apply({ t: 'run.updated', run: { id: 'r1', taskId: 't1', status: 'failed', startedAt: '1' } } as never);
+      useHub.getState().apply({ t: 'run.finished', runId: 'r1', ok: false, underBudget: true } as never);
+      useHub.getState().apply({ t: 'task.updated', task: { ...task, status: 'todo' } } as never);
+      expect(useHub.getState().lumiBubbles.queue).toHaveLength(1);
+      expect(useHub.getState().lumiBubbles.queue[0]?.action?.fix).toEqual({ kind: 'testsFailed', taskId: 't1' });
+    });
+    it('a failed run (not tests) gives a taskFailed bubble once the task falls back to todo', () => {
+      useHub.setState({ tasks: [{ ...task, status: 'running' }] as never, runs: [] });
+      useHub.getState().apply({ t: 'run.updated', run: { id: 'r1', taskId: 't1', status: 'failed', startedAt: '1' } } as never);
+      useHub.getState().apply({ t: 'run.finished', runId: 'r1', ok: false, underBudget: true } as never);
+      expect(useHub.getState().lumiBubbles.queue).toHaveLength(0);
+      useHub.getState().apply({ t: 'task.updated', task: { ...task, status: 'todo' } } as never);
+      expect(useHub.getState().lumiBubbles.queue[0]?.action?.fix).toEqual({ kind: 'taskFailed', taskId: 't1' });
+    });
   });
 });
