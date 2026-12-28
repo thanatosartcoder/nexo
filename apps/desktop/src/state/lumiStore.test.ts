@@ -358,13 +358,24 @@ describe('Lumi on the open PR (PRs screen)', () => {
     expect(all()).toEqual([
       expect.objectContaining({ kind: 'screen', mood: 'error', text: { key: 'lumi.screen.ciFailed', params: { n: 5 } }, action: { kind: 'fix', fix: { kind: 'ci', pr: 5, runId: '9' } } }),
     ]);
-    useHub.getState().selectPr(6);
     useHub.getState().selectPr(5);
     expect(all()).toHaveLength(1);
     // The first bubble was seen and left (while it is still queued, the same fix is not offered twice).
     useHub.setState({ lumiBubbles: { queue: [] } });
     useHub.getState().apply({ t: 'pr.listed', state: 'open', prs: [red(5, { headRefOid: 'h2' }), pr(6)], updatedAt: 'x' } as never);
     expect(all().map((b) => b?.text)).toEqual([{ key: 'lumi.screen.ciFailed', params: { n: 5 } }]);
+  });
+  it('speaks about every PR you open once: A red, B green awaiting review, back to A is silent', () => {
+    useHub.setState({ prs: [red(5), pr(6)] as never });
+    useHub.getState().selectPr(5);
+    expect(all().map((b) => b?.text)).toEqual([{ key: 'lumi.screen.ciFailed', params: { n: 5 } }]);
+    useHub.getState().selectPr(6);
+    expect(all().map((b) => b?.text)).toEqual([
+      { key: 'lumi.screen.ciFailed', params: { n: 5 } },
+      { key: 'lumi.screen.awaitingGreen', params: { n: 6 } },
+    ]);
+    useHub.getState().selectPr(5);
+    expect(all()).toHaveLength(2);
   });
   it('remembers what it said across a restart (same storage)', () => {
     useHub.setState({ prs: [red(5)] as never });
@@ -389,7 +400,9 @@ describe('Lumi on the open PR (PRs screen)', () => {
   it('PR event bubbles are suppressed on the PRs screen and shown elsewhere; the tracking still updates', () => {
     useHub.setState({ prs: [pr(8), pr(9)] as never, prSelectedNumber: 9, lumiMergeable: { 8: 'MERGEABLE' } });
     useHub.getState().apply({ t: 'pr.listed', state: 'open', prs: [red(8, { mergeable: 'CONFLICTING' }), pr(9)], updatedAt: 'x' } as never);
-    expect(all()).toHaveLength(0);
+    // Only the open PR (9, green and awaiting review) speaks; the event about 8 is suppressed.
+    expect(all().map((b) => b?.text)).toEqual([{ key: 'lumi.screen.awaitingGreen', params: { n: 9 } }]);
+    useHub.setState({ lumiBubbles: { queue: [] } });
     expect(useHub.getState().lumiMergeable).toEqual({ 8: 'CONFLICTING', 9: 'MERGEABLE' });
     // Leaving the screen: the transition seen on prs does not fire later.
     useHub.getState().setSection('tasks');
@@ -415,12 +428,9 @@ describe('Lumi on the open PR (PRs screen)', () => {
     useHub.getState().selectPr(3);
     expect(all().map((b) => b?.text)).toEqual([{ key: 'lumi.screen.ready', params: { n: 3 } }]);
   });
-  it('running checks only speak when chatty', () => {
+  it('running checks speak at info level, without needing chatty', () => {
     const running = pr(2, { checks: [{ id: 'x', name: 'ci', status: 'in_progress', conclusion: 'pending' }] });
     useHub.setState({ prs: [running] as never });
-    useHub.getState().selectPr(2);
-    expect(all()).toHaveLength(0);
-    useHub.setState({ settings: { lumiChatter: 'chatty' } as never });
     useHub.getState().selectPr(2);
     expect(all().map((b) => b?.text)).toEqual([{ key: 'lumi.screen.running', params: { n: 2 } }]);
   });

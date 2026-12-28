@@ -23,7 +23,12 @@ Lumi deja de ser decorativa:
 | `prs` | el PR abierto (seleccionado) tiene CI en rojo | «Falló CI en #N», con la acción «Mandar a un agente» | error |
 | `prs` | el PR abierto tiene conflictos | «#N tiene conflictos con su rama base», con la acción | error |
 | `prs` | el PR abierto está listo para merge (aprobado, checks en verde, `mergeable` igual a `MERGEABLE`, no borrador) | «#N está listo, puedes mergear» | info |
-| `prs` | los checks del PR abierto siguen corriendo | «Los checks de #N siguen corriendo» | detail |
+| `prs` | el PR abierto tiene cambios pedidos | «En #N te pidieron cambios» (clave `changes`) | info |
+| `prs` | los checks del PR abierto siguen corriendo | «Los checks de #N siguen corriendo» | info |
+| `prs` | el PR abierto es un borrador | «#N es un borrador» (`draft`) | info |
+| `prs` | checks en verde (o sin checks) y falta la aprobación | «#N tiene los checks en verde; falta la aprobación» o, sin checks, «#N espera revisión» (`review`) | info |
+| `prs` | aprobado y en verde, pero `mergeable` es `UNKNOWN` | «GitHub está comprobando si #N se puede mergear» (`checking`) | info |
+| `prs` | el PR abierto está mergeado o cerrado | «#N ya está mergeado» (`merged`) / «#N está cerrado» (`closed`) | info |
 | `tasks` | hay tareas en `review` | «N tareas esperan tu aprobación» | info |
 | `tasks` | la última ejecución de una tarea falló y la tarea volvió a `todo` | «La tarea X falló», con la acción | error |
 | `quotas` | un proveedor supera el 80 % semanal | «Claude va al 85 % esta semana» | info |
@@ -34,7 +39,7 @@ Lumi deja de ser decorativa:
 - **Cuándo habla:**
   - Al entrar en una sección.
   - Cuando cambia la `key` del resumen mientras estás en ella. La `key` codifica el contenido, por ejemplo `tasks:review:2`.
-  - **En `prs` no hay frase de sección:** Lumi habla solo del PR que abres (`prOpenSummary` en `state/prSummary.ts`), al seleccionarlo y cuando `pr.listed` o `pr.detailed` cambian su estado. Un mensaje por estado del PR: la clave es `repo|número|SHA del head|estado` (estado `ci:<checks fallidos>`, `conflict`, `ready` o `running`) y se guarda en localStorage (`nexo.lumi.prSaid`, 300 como máximo), así que sobrevive a reinicios y vuelve a hablar con un commit nuevo, otro estado de CI o un conflicto que aparece o desaparece.
+  - **En `prs` no hay frase de sección:** Lumi habla solo del PR que abres (`prOpenSummary` en `state/prSummary.ts`), al seleccionarlo y cuando `pr.listed` o `pr.detailed` cambian su estado. Un mensaje por estado del PR: la clave es `repo|número|SHA del head|estado` (estado `ci:<checks fallidos>`, `conflict`, `ready`, `changes`, `running`, `draft`, `review`, `checking`, `merged` o `closed`; siempre hay uno, prioridad en ese orden tras mergeado/cerrado) y se guarda en localStorage (`nexo.lumi.prSaid`, 300 como máximo), así que sobrevive a reinicios y vuelve a hablar con un commit nuevo, otro estado de CI o un conflicto que aparece o desaparece.
   - **En `prs` se callan los globos de eventos de PR** (CI recién en rojo, uno o varios, y PR recién en conflicto): se ve la lista. Fuera de `prs` salen como siempre; el seguimiento (`lumiMergeable`, PRs previos) se actualiza igual.
   - **Nunca repite** una `key` ya dicha en la sesión. Se guarda un `Set` en memoria; no hace falta persistirlo.
 - **Cuánto habla:** lo decide el ajuste `lumiChatter`:

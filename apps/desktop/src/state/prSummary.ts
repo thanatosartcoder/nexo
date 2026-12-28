@@ -1,20 +1,24 @@
 import type { PrSummary } from '@hub/shared';
 import { isFailedCheck } from './prChecks';
 import { readKey, writeKey } from './safeStorage';
+import type { MessageKey } from '../i18n';
 import type { Summary } from './screenSummary';
 
 const GREEN = new Set(['success', 'neutral', 'skipped']);
 const isGreen = (pr: PrSummary): boolean => pr.checks.every((c) => c.status === 'completed' && GREEN.has(c.conclusion));
 
 /**
- * What Lumi says about the PR you open on the PRs screen (Fase 22 §2): CI failed, then a conflict, then ready to merge;
- * with chatty, checks still running. Its `key` is the PR's state (`ci:<failing checks>`, `conflict`, `ready`,
- * `running`). Nothing for a closed or merged PR, or when nothing is notable.
+ * What Lumi says about the PR you open on the PRs screen (Fase 22 §2): always one sentence. Closed or merged first; then
+ * CI failed, a conflict, ready to merge, changes requested, checks running, draft, awaiting review and GitHub still
+ * checking mergeability. Its `key` is the PR's state (`ci:<failing checks>`, `conflict`, `ready`, `changes`, `running`,
+ * `draft`, `review`, `checking`, `merged`, `closed`).
  */
-export function prOpenSummary(pr: PrSummary): Summary | undefined {
-  if (pr.state !== 'OPEN') return undefined;
+export function prOpenSummary(pr: PrSummary): Summary {
   const n = pr.number;
   const target = { type: 'pr' as const, number: n };
+  const info = (key: string, mood: Summary['mood'], text: MessageKey): Summary => ({ key, text: { key: text, params: { n } }, mood, target, level: 'info' });
+  if (pr.state === 'MERGED') return info('merged', 'idle', 'lumi.screen.merged');
+  if (pr.state === 'CLOSED') return info('closed', 'idle', 'lumi.screen.closed');
   const failed = pr.checks.filter(isFailedCheck);
   if (failed.length > 0) {
     const runId = failed.find((c) => c.runId)?.runId;
@@ -30,13 +34,13 @@ export function prOpenSummary(pr: PrSummary): Summary | undefined {
   if (pr.mergeable === 'CONFLICTING') {
     return { key: 'conflict', text: { key: 'lumi.screen.conflict', params: { n } }, mood: 'error', target, action: { kind: 'fix', fix: { kind: 'conflict', pr: n } }, level: 'error' };
   }
-  if (!pr.isDraft && pr.reviewDecision === 'APPROVED' && pr.mergeable === 'MERGEABLE' && isGreen(pr)) {
-    return { key: 'ready', text: { key: 'lumi.screen.ready', params: { n } }, mood: 'success', target, level: 'info' };
-  }
-  if (pr.checks.some((c) => c.status !== 'completed')) {
-    return { key: 'running', text: { key: 'lumi.screen.running', params: { n } }, mood: 'working', target, level: 'detail' };
-  }
-  return undefined;
+  const green = isGreen(pr);
+  if (!pr.isDraft && pr.reviewDecision === 'APPROVED' && pr.mergeable === 'MERGEABLE' && green) return info('ready', 'success', 'lumi.screen.ready');
+  if (pr.reviewDecision === 'CHANGES_REQUESTED') return info('changes', 'idle', 'lumi.screen.changes');
+  if (pr.checks.some((c) => c.status !== 'completed')) return info('running', 'working', 'lumi.screen.running');
+  if (pr.isDraft) return info('draft', 'idle', 'lumi.screen.draft');
+  if (pr.reviewDecision === 'APPROVED' && pr.mergeable === 'UNKNOWN' && green) return info('checking', 'working', 'lumi.screen.checking');
+  return info('review', 'idle', pr.checks.length === 0 ? 'lumi.screen.awaitingReview' : 'lumi.screen.awaitingGreen');
 }
 
 /** `repo|number|head|state`: a new commit or another state gives a new key. Falls back to `updatedAt` without a head SHA. */

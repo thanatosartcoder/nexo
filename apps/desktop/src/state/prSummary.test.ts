@@ -41,32 +41,41 @@ describe('prOpenSummary', () => {
   });
   it('ready: open, not draft, approved, mergeable and all checks green; info with no action', () => {
     expect(prOpenSummary(pr({ reviewDecision: 'APPROVED' }))).toEqual({ key: 'ready', text: { key: 'lumi.screen.ready', params: { n: 7 } }, mood: 'success', target: { type: 'pr', number: 7 }, level: 'info' });
-    expect(prOpenSummary(pr({ reviewDecision: 'APPROVED', isDraft: true }))).toBeUndefined();
-    expect(prOpenSummary(pr({ reviewDecision: 'APPROVED', mergeable: 'UNKNOWN' }))).toBeUndefined();
-    expect(prOpenSummary(pr({ reviewDecision: 'REVIEW_REQUIRED' }))).toBeUndefined();
   });
-  it('checks still running are a detail sentence', () => {
-    const s = prOpenSummary(pr({ reviewDecision: 'APPROVED', checks: [check('lint', 'success'), check('test', 'pending', { status: 'in_progress' })] as never }));
-    expect(s).toMatchObject({ key: 'running', text: { key: 'lumi.screen.running', params: { n: 7 } }, level: 'detail' });
-    expect(s?.action).toBeUndefined();
-  });
-  it('nothing for a closed or merged PR, or nothing notable', () => {
-    expect(prOpenSummary(red({ state: 'CLOSED' }))).toBeUndefined();
-    expect(prOpenSummary(pr({ state: 'MERGED', mergeable: 'CONFLICTING' }))).toBeUndefined();
-    expect(prOpenSummary(pr())).toBeUndefined();
+  it('truth table: every state says one info sentence', () => {
+    const run = [check('lint', 'success'), check('test', 'pending', { status: 'in_progress' })] as never;
+    const t = (p: PrSummary) => {
+      const s = prOpenSummary(p);
+      return [s.key, (s.text as { key: string }).key, s.level, s.mood];
+    };
+    expect(t(pr({ reviewDecision: 'CHANGES_REQUESTED' }))).toEqual(['changes', 'lumi.screen.changes', 'info', 'idle']);
+    expect(t(pr({ reviewDecision: 'APPROVED', checks: run }))).toEqual(['running', 'lumi.screen.running', 'info', 'working']);
+    expect(t(pr({ isDraft: true }))).toEqual(['draft', 'lumi.screen.draft', 'info', 'idle']);
+    expect(t(pr({ isDraft: true, reviewDecision: 'APPROVED' }))[0]).toBe('draft');
+    expect(t(pr())).toEqual(['review', 'lumi.screen.awaitingGreen', 'info', 'idle']);
+    expect(t(pr({ reviewDecision: 'REVIEW_REQUIRED' }))[1]).toBe('lumi.screen.awaitingGreen');
+    expect(t(pr({ checks: [] }))).toEqual(['review', 'lumi.screen.awaitingReview', 'info', 'idle']);
+    expect(t(pr({ reviewDecision: 'APPROVED', mergeable: 'UNKNOWN' }))).toEqual(['checking', 'lumi.screen.checking', 'info', 'working']);
+    expect(t(pr({ state: 'MERGED' }))).toEqual(['merged', 'lumi.screen.merged', 'info', 'idle']);
+    expect(t(pr({ state: 'CLOSED' }))).toEqual(['closed', 'lumi.screen.closed', 'info', 'idle']);
+    expect(prOpenSummary(pr({ state: 'CLOSED', checks: [check('x', 'failure')] as never })).key).toBe('closed');
+    expect(prOpenSummary(pr({ state: 'MERGED', mergeable: 'CONFLICTING' })).key).toBe('merged');
+    expect(prOpenSummary(pr({ reviewDecision: 'CHANGES_REQUESTED' })).action).toBeUndefined();
   });
 });
 
 describe('prOpenKey', () => {
   it('is repo, number, head and state; a new head or another CI state changes it', () => {
-    const k = (p: PrSummary) => prOpenKey('/r', p, prOpenSummary(p)!);
+    const k = (p: PrSummary) => prOpenKey('/r', p, prOpenSummary(p));
     expect(k(red())).toBe('/r|7|aaa|ci:test');
     expect(k(red({ headRefOid: 'bbb' }))).not.toBe(k(red()));
     expect(k(pr({ checks: [check('lint', 'failure')] as never }))).not.toBe(k(red()));
     expect(k(pr({ mergeable: 'CONFLICTING' }))).toBe('/r|7|aaa|conflict');
+    expect(k(pr())).toBe('/r|7|aaa|review');
+    expect(k(pr({ state: 'MERGED' }))).toBe('/r|7|aaa|merged');
   });
   it('falls back to updatedAt without a head SHA', () => {
-    expect(prOpenKey('/r', red({ headRefOid: '' }), prOpenSummary(red())!)).toBe('/r|7|u1|ci:test');
+    expect(prOpenKey('/r', red({ headRefOid: '' }), prOpenSummary(red()))).toBe('/r|7|u1|ci:test');
   });
 });
 
