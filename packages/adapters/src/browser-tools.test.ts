@@ -46,6 +46,11 @@ describe('browser tools', () => {
       expect(oc(tool)).toBe(false);
     }
   });
+  it('lets the agent search the page', () => {
+    expect(agy('browser_find', true)).toBe(true);
+    expect(oc('browser_find', true)).toBe(true);
+    expect(new ClaudeCodeAdapter({ usageFile: null }).buildArgs({ ...input, browser: true })).toContain('mcp__browser__browser_find');
+  });
   it('never allows code execution, uploads, closing or request headers', () => {
     for (const tool of DENIED) {
       expect(BROWSER_TOOLS).not.toContain(tool);

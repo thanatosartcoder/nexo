@@ -9,6 +9,7 @@ export const BROWSER_TOOLS: readonly string[] = [
   'browser_navigate',
   'browser_navigate_back',
   'browser_snapshot',
+  'browser_find',
   'browser_click',
   'browser_hover',
   'browser_type',

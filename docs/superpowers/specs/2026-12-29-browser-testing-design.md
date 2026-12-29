@@ -99,7 +99,7 @@ Consecuencia: si la página usa un CDN o un servidor de Vite en otro host, hay q
 
 ### 5.3 Permisos
 
-- Herramientas permitidas: navegar, volver, instantánea, clic, escribir, rellenar formularios, seleccionar, teclas, pasar el cursor, esperar, diálogos, pestañas, tamaño, consola, lista de peticiones y captura.
+- Herramientas permitidas: navegar, volver, instantánea, buscar en la página, clic, escribir, rellenar formularios, seleccionar, teclas, pasar el cursor, esperar, diálogos, pestañas, tamaño, consola, lista de peticiones y captura.
 - Denegadas: `browser_run_code_unsafe`, `browser_evaluate`, `browser_file_upload`, `browser_drop`, `browser_close` y `browser_network_request`. Esta última muestra las cabeceras de una petición, que pueden llevar el token de la sesión.
 - **Claude:** cada herramienta permitida va en `--allowedTools`. **Antigravity y OpenCode:** `decidePermission` y `decideOpencode` aceptan esa misma lista. La lista vive en un solo sitio de `@hub/adapters`.
 - Sin `browser: true`, el servidor no existe y las herramientas se niegan.
