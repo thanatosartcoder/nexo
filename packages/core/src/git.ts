@@ -613,9 +613,9 @@ export interface WorktreeFacts {
   path: string;
   branch?: string;
   head?: string;
-  /** Commits on the worktree branch that the repo's HEAD doesn't have. */
+  /** Commits on the worktree branch that its base (the task's base branch, else the repo's HEAD) doesn't have. */
   ahead: number;
-  /** Changes against where the branch forked from HEAD, uncommitted work included. */
+  /** Changes against where the branch forked from its base, uncommitted work included. */
   files: number;
   additions: number;
   deletions: number;
@@ -626,8 +626,11 @@ export interface WorktreeFacts {
   modifiedAt: string;
 }
 
-/** Hub IA's worktrees (`.hub/worktrees/*`), with what each one holds. */
-export async function listHubWorktrees(repo: string): Promise<WorktreeFacts[]> {
+/**
+ * Hub IA's worktrees (`.hub/worktrees/*`), with what each one holds. `baseBranchOf` gives the base branch of a
+ * worktree's task, so its numbers match `taskDiff` whatever branch the main repo has checked out.
+ */
+export async function listHubWorktrees(repo: string, baseBranchOf: (key: string) => string | undefined = () => undefined): Promise<WorktreeFacts[]> {
   const root = join(repo, '.hub', 'worktrees');
   const porcelain = await git(repo, ['worktree', 'list', '--porcelain']);
   const entries: { path: string; branch?: string; head?: string }[] = [];
@@ -651,7 +654,9 @@ export async function listHubWorktrees(repo: string): Promise<WorktreeFacts[]> {
       const facts: WorktreeFacts = { key, path: e.path, branch: e.branch, head: e.head, ahead: 0, files: 0, additions: 0, deletions: 0, untracked: 0, dirty: false, modifiedAt: '' };
       try {
         facts.modifiedAt = statSync(e.path).mtime.toISOString();
-        const base = (await git(e.path, ['merge-base', 'HEAD', await mainHead(repo)])).trim();
+        // A base branch that no longer exists falls back to the repo's HEAD.
+        const baseRef = (await resolveStartRef(repo, baseBranchOf(key)).catch(() => undefined)) ?? (await mainHead(repo));
+        const base = (await git(e.path, ['merge-base', 'HEAD', baseRef])).trim();
         facts.ahead = Number((await git(e.path, ['rev-list', '--count', `${base}..HEAD`])).trim()) || 0;
         const stat = await git(e.path, ['diff', '--numstat', base]);
         for (const line of stat.split('\n').filter(Boolean)) {
@@ -671,7 +676,7 @@ export async function listHubWorktrees(repo: string): Promise<WorktreeFacts[]> {
   );
 }
 
-/** The commit checked out in the main repo (what tasks branch from). */
+/** The commit checked out in the main repo (what tasks without a base branch start from). */
 async function mainHead(repo: string): Promise<string> {
   return (await git(repo, ['rev-parse', 'HEAD'])).trim();
 }

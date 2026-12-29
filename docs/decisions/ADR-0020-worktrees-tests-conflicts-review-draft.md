@@ -9,7 +9,7 @@ Plan 2, Fase 7 (7.1–7.5). Hub IA ya aislaba cada tarea en un worktree (`.hub/w
   - En la pantalla Worktrees, las filas de tareas fusionadas o huérfanas llevan casilla de selección; los worktrees con cambios sin confirmar quedan sin marcar al usar «Seleccionar limpiables» y muestran aviso rojo en el diálogo de confirmación.
 - **Abrir worktree en editor o terminal (7.2):**
   - Comando Tauri `open_path { path, app }` en `apps/desktop/src-tauri/src/lib.rs`, restringido con `canonicalize` estrictamente a subdirectorios de `<repo>/.hub/worktrees/*`.
-  - El editor se configura en Ajustes (`settings.editor`, vacío = autodetecta `cursor`, `code`, `zed`, `phpstorm`, `subl`). La terminal abre `Terminal.app` en macOS. En navegador de desarrollo (sin Tauri) copia la ruta al portapapeles.
+  - El editor se configura en Ajustes (`settings.editor`, vacío = autodetecta `cursor`, `code`, `antigravity-ide`, `windsurf`, `zed`, `phpstorm`, `subl`). En macOS busca primero la app instalada (`/Applications`, `~/Applications`) y después el comando del PATH; si no hay ninguno muestra un error, nunca abre Finder. La terminal abre `Terminal.app` en macOS. En navegador de desarrollo (sin Tauri) copia la ruta al portapapeles.
 - **Tests del proyecto como semáforo (7.3):**
   - `detectTestCommand` sugiere un comando desde `package.json` o `composer.json` (`pnpm test`, `php artisan test`, `vendor/bin/phpunit`…), pero **nunca se ejecuta** hasta que el usuario lo confirma en Ajustes (`settings.testCommand`). Tiempo máximo de 5 min.
   - Corre en el worktree tras cada paso `tester` o tras cualquier paso con cambios cuando el flujo activa `options.runTests: true`.
