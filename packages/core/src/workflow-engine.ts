@@ -250,6 +250,16 @@ export class WorkflowEngine {
     return row.status === 'paused' && row.note === 'browser_login';
   }
 
+  private onBrowserStep(row: Record<string, any>): boolean {
+    const step = this.def(row).steps[row.step];
+    return !!step && !isParallelStep(step) && !!step.browser;
+  }
+
+  /** The model of a step's last run, to go on with it, if its provider still has quota. */
+  private sameModel(id: string, auto: boolean): string | undefined {
+    return this.h.routing.hasQuota(this.h.modelRef(id).provider, { auto }) ? id : undefined;
+  }
+
   private isWaitingApproval(row: Record<string, any>, flow: Flow): boolean {
     if (this.isCheckpoint(row)) return true;
     const step = flow.steps[row.step];
@@ -608,35 +618,41 @@ export class WorkflowEngine {
     this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'running', noteMsg: null, waitUntil: null });
     // Tell the UI now: the snapshot, worktree and agent launch below can take a second or more.
     this.emitView(wfId);
-    if (!(await this.recordBase(wfId, i, !!opts.keepBase))) return;
-    const ctx = this.contextFor(row, flow, i);
-    if (step.browser) ctx.browserReady = true;
-    const task = this.h.repo.taskRow(row.task_id)!;
-    const intro = WorkflowEngine.withPrompt(
-      AGENT.stepHeader({ n: i + 1, total: flow.steps.length, flowName: flow.name, label: agentStepLabel(step), note: opts.note }),
-      await this.stepPromptText(row.task_id, step),
-    );
-
-    let handoff: Handoff | undefined;
-    let prompt: string;
-    if (i === 0 && !opts.note) {
-      prompt = [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n');
-    } else {
-      handoff = await this.h.handoffFor(row.task_id);
-      prompt = await this.h.handoffPrompt(row.task_id, handoff, intro);
-    }
-    // Paused, cancelled or launched again while preparing: a confirmed login is only good for its own launch.
+    // Paused, cancelled or launched again meanwhile: a confirmed login is only good for its own launch.
     const current = () => {
       const now = this.h.repo.workflowRun(wfId);
       return this.launches.get(wfId) === launch && now?.status === 'running' && now.step === i;
     };
-    if (!current()) return;
-    const run = await this.h.startRun(row.task_id, { model, handoff, prompt, step: ctx }).catch((err) => {
+    const task = this.h.repo.taskRow(row.task_id)!;
+    let run: Run;
+    try {
+      if (!(await this.recordBase(wfId, i, !!opts.keepBase))) return;
+      const ctx = this.contextFor(row, flow, i);
+      if (step.browser) ctx.browserReady = true;
+      const intro = WorkflowEngine.withPrompt(
+        AGENT.stepHeader({ n: i + 1, total: flow.steps.length, flowName: flow.name, label: agentStepLabel(step), note: opts.note }),
+        await this.stepPromptText(row.task_id, step),
+      );
+
+      let handoff: Handoff | undefined;
+      let prompt: string;
+      if (i === 0 && !opts.note) {
+        prompt = [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n');
+      } else {
+        handoff = await this.h.handoffFor(row.task_id);
+        prompt = await this.h.handoffPrompt(row.task_id, handoff, intro);
+      }
+      if (!current()) return;
+      run = await this.h.startRun(row.task_id, { model, handoff, prompt, step: ctx });
+    } catch (err) {
+      // A replaced launch must not fail the flow that replaced it.
       if (current()) throw err;
-      return undefined;
-    });
-    if (!run) return;
-    if (!current() && this.h.activeRunIds(row.task_id).includes(run.id)) return this.dropRun(wfId, row.task_id, run.id);
+      return;
+    }
+    if (current()) {
+      // Really started: the next resume continues the step instead of repeating this launch.
+      if (step.browser) this.h.repo.updateWorkflowRun(wfId, { browserLaunch: null });
+    } else if (this.h.activeRunIds(row.task_id).includes(run.id)) return this.dropRun(wfId, row.task_id, run.id);
     this.h.emit({ t: 'workflow.step', taskId: row.task_id, module: task.module ?? '', step: i + 1, total: flow.steps.length, role: step.role });
     this.emitView(wfId);
   }
@@ -913,8 +929,12 @@ export class WorkflowEngine {
     try {
       // Always fails asynchronously: onRunFinished's caller sets the task's status right after this returns.
       const target = await (this.h.browser?.open(taskId) ?? Promise.reject(new HubError(msg('browser.noBrowser'))));
-      // Cancelled while it was opening.
-      if (!waiting()) return void (await this.h.browser?.close(taskId));
+      if (!waiting()) {
+        // Cancelled while it was opening. The window belongs to the task: another flow of it may be using it by now.
+        const other = this.h.repo.openWorkflowFor(taskId);
+        if (!other || !this.onBrowserStep(other)) await this.h.browser?.close(taskId);
+        return;
+      }
       this.h.repo.updateWorkflowRun(wfId, { browserWait: { ...target, ...extra } });
     } catch (err) {
       if (waiting()) this.finish(wfId, 'paused', toErrorMsg(err));
@@ -957,7 +977,8 @@ export class WorkflowEngine {
     // A second click, a cancel or a reopen may have won while the window was being checked.
     const row = check();
     const launch = parseJson<BrowserLaunch>(row.browser_launch) ?? {};
-    this.h.repo.updateWorkflowRun(wfId, { status: 'running', noteMsg: null, browserLaunch: null, browserWait: null });
+    // browser_launch stays until the agent starts: a quota or manual pause before that must not lose its note.
+    this.h.repo.updateWorkflowRun(wfId, { status: 'running', noteMsg: null, browserWait: null });
     this.h.repo.updateTask(row.task_id, { status: 'running' });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
     await this.startStep(wfId, row.step, { ...launch, browserReady: true }).catch((err) => {
@@ -969,9 +990,7 @@ export class WorkflowEngine {
   /** A run launched outside the engine (provider switch, undo) on a browser step also waits. */
   async holdForLogin(taskId: string, launch: BrowserLaunch): Promise<boolean> {
     const row = this.h.repo.openWorkflowFor(taskId);
-    if (!row || row.status !== 'running') return false;
-    const step = this.def(row).steps[row.step];
-    if (!step || isParallelStep(step) || !step.browser) return false;
+    if (!row || row.status !== 'running' || !this.onBrowserStep(row)) return false;
     await this.waitForLogin(row.id, row.step, { ...launch, keepBase: true });
     return true;
   }
@@ -1007,7 +1026,8 @@ export class WorkflowEngine {
     this.emitView(wfId);
     if (status !== 'paused') {
       this.launches.delete(wfId);
-      void this.h.browser?.close(row.task_id).catch(() => undefined);
+      // Still opening: waitForLogin closes it, unless another flow of the task needs it.
+      if (!this.openingLogin.has(wfId)) void this.h.browser?.close(row.task_id).catch(() => undefined);
     }
   }
 
@@ -1110,11 +1130,11 @@ export class WorkflowEngine {
     }
     const stepRuns = this.h.repo.workflowStepRuns(row.id);
     const last = stepRuns.filter((r) => r.step === row.step).at(-1);
-    const model = last && this.h.routing.hasQuota(this.h.modelRef(last.model).provider, { auto: !!row.auto }) ? last.model : undefined;
+    const model = last && this.sameModel(last.model, !!row.auto);
     // Stopped mid-step: the step's earlier work is in the worktree, so its base stays the original one.
     const sameStep = stepRuns.at(-1)?.step === row.step;
     this.h.emit(noticeEvent('info', msg(budgetStop ? 'flow.resumedBoost' : 'flow.resumed', { flow: flow.name })));
-    // The window could not open, so the step never started: keep what it was going to start with (note, model).
+    // The browser step never started (no window, no quota, paused before): keep what it was going to start with (note, model).
     const held = parseJson<BrowserLaunch>(row.browser_launch);
     await this.startStep(row.id, row.step, held ?? { model, note: AGENT.stepNotes.resumed(budgetStop), keepBase: sameStep });
   }
@@ -1305,6 +1325,9 @@ export class WorkflowEngine {
       return true;
     }
 
+    // It did run, even if it ended before startStep noticed: its launch is spent.
+    if (row.browser_launch && i === row.step && !outcome.cancelled && !this.isBrowserLogin(row)) this.h.repo.updateWorkflowRun(wfId, { browserLaunch: null });
+
     // Paused (budget, user) while the step was finishing well: resume goes to the next step.
     if (row.status === 'paused' && outcome.ok && !outcome.browserBlocked && i === row.step) {
       if (i + 1 < flow.steps.length) this.h.repo.updateWorkflowRun(wfId, { step: i + 1 });
@@ -1318,7 +1341,8 @@ export class WorkflowEngine {
     if (outcome.browserBlocked) {
       // Not a failure of the change: never goes to onFail or the fallback model.
       const reason = outcome.browserBlocked;
-      this.h.track(this.waitForLogin(wfId, i, { note: AGENT.stepNotes.browserBlocked(reason), keepBase: true }, reason));
+      const model = this.sameModel(run.model.model, !!row.auto);
+      this.h.track(this.waitForLogin(wfId, i, { model, note: AGENT.stepNotes.browserBlocked(reason), keepBase: true }, reason));
       return true;
     }
     if (outcome.ok) {

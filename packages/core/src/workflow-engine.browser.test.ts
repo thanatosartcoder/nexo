@@ -1,12 +1,16 @@
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
-import type { RunInput } from '@hub/shared';
+import { msg, type RunInput } from '@hub/shared';
 import { describe, expect, it } from 'vitest';
 import { Orchestrator } from './orchestrator';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 import type { BrowserHost, EngineHost } from './workflow-engine';
 
+type Outcome = Parameters<Orchestrator['workflows']['onRunFinished']>[1];
+
 const WEB = 'name: Web\nsteps:\n  - { role: tester, model: claude-haiku-5-5, browser: true }\n';
+const FALLBACK = WEB.replace('browser: true', 'fallback: claude-sonnet-5-5, browser: true');
+const PROMPT = WEB.replace('browser: true', 'prompt: check, browser: true');
 
 function gate() {
   let release!: () => void;
@@ -15,9 +19,13 @@ function gate() {
 }
 
 /** The engine with a fake window; the real one is wired in the orchestrator. */
-async function setup() {
+async function setup(yaml = WEB) {
   const runs: RunInput[] = [];
-  const base = fakeAdapter('claude', [{ id: 'claude-haiku-5-5', label: 'Haiku', provider: 'claude' }], { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl') });
+  const models = [
+    { id: 'claude-haiku-5-5', label: 'Haiku', provider: 'claude' as const },
+    { id: 'claude-sonnet-5-5', label: 'Sonnet', provider: 'claude' as const },
+  ];
+  const base = fakeAdapter('claude', models, { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl') });
   const orch = new Orchestrator({
     watchCity: false, repoPath: gitRepo(), db: openDb(':memory:'), dbPath: ':memory:', contextHubEntry: '/dev/null/context-hub.mjs', embedder: new HashEmbedder(),
     quotaPollMs: 0, prPollMs: 0, adapters: [{ ...base, run: (input) => (runs.push(input), base.run(input)) }],
@@ -32,7 +40,7 @@ async function setup() {
   host.browser = browser;
   await orch.init();
   orch.routing.updateSettings({ llmClassifier: false });
-  await orch.handle({ c: 'flow.save', yaml: WEB });
+  await orch.handle({ c: 'flow.save', yaml });
   const task = orch.createTask('Check the page');
   const wf = () => orch.snapshot().workflows!.find((w) => w.taskId === task.id)!;
   const until = async (ok: () => boolean) => {
@@ -43,7 +51,12 @@ async function setup() {
     }
   };
   const status = () => orch.snapshot().tasks.find((t) => t.id === task.id)!.status;
-  return { orch, engine: orch.workflows, host, browser, runs, task, wf, until, status, isOpen: () => open };
+  /** Changes how the engine sees the end of each run, in order. */
+  const outcomes = (...list: ((o: Outcome) => Partial<Outcome>)[]) => {
+    const real = orch.workflows.onRunFinished.bind(orch.workflows);
+    orch.workflows.onRunFinished = (run, o) => real(run, { ...o, ...list.shift()?.(o) });
+  };
+  return { outcomes, orch, engine: orch.workflows, host, browser, runs, task, wf, until, status, isOpen: () => open };
 }
 
 describe('login wait of browser steps (Fase 27)', () => {
@@ -132,10 +145,10 @@ describe('login wait of browser steps (Fase 27)', () => {
     const { id } = await s.engine.apply(s.task.id, 'web');
     const g = gate();
     const real = s.host.startRun;
-    s.host.startRun = async (taskId, opts) => (await g.wait, real(taskId, opts));
+    let entered = false;
+    s.host.startRun = async (taskId, opts) => ((entered = true), await g.wait, real(taskId, opts));
     const ready = s.engine.browserReady(id!);
-    await s.until(() => s.wf().status === 'running');
-    await new Promise((r) => setTimeout(r, 100));
+    await s.until(() => entered);
     await s.engine.pause(s.task.id);
     await s.engine.resume(s.task.id);
     g.release();
@@ -168,17 +181,93 @@ describe('login wait of browser steps (Fase 27)', () => {
   it('a blocked check waits for the person instead of failing or finishing', async () => {
     const s = await setup();
     const { id } = await s.engine.apply(s.task.id, 'web');
-    const finished = s.engine.onRunFinished.bind(s.engine);
-    let first = true;
-    s.engine.onRunFinished = (run, outcome) => {
-      const browserBlocked = first ? 'c1: session expired' : undefined;
-      first = false;
-      return finished(run, { ...outcome, browserBlocked });
-    };
+    s.outcomes(() => ({ browserBlocked: 'c1: session expired' }));
     await s.engine.browserReady(id!);
     await s.until(() => s.wf().browserLogin?.reason === 'c1: session expired' && !s.wf().browserLogin!.opening);
     expect(s.runs).toHaveLength(1);
     expect(s.status()).toBe('review');
+    await s.engine.browserReady(id!);
+    await s.until(() => s.wf().status === 'done');
+    expect(s.runs).toHaveLength(2);
+    expect(s.runs[1]!.prompt).toContain('session expired');
+    s.orch.close();
+  });
+
+  it('a blocked fallback runs again on the fallback, not on the model that failed', async () => {
+    const s = await setup(FALLBACK);
+    s.outcomes(() => ({ ok: false, error: 'boom' }), () => ({ browserBlocked: 'session expired' }));
+    const { id } = await s.engine.apply(s.task.id, 'web');
+    const waiting = () => s.wf().browserLogin?.opening === false && !s.host.isRunning(s.task.id);
+    for (const n of [1, 2, 3]) {
+      await s.until(waiting);
+      await s.engine.browserReady(id!);
+      await s.until(() => s.runs.length === n);
+    }
+    await s.until(() => s.wf().status === 'done');
+    expect(s.runs.map((r) => r.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5']);
+    s.orch.close();
+  });
+
+  it('cancelling while the window opens leaves the window of the next flow alone', async () => {
+    const s = await setup();
+    const g = gate();
+    const { open, close } = s.browser;
+    // Like the real one: concurrent opens share a launch and a close waits for it.
+    s.browser.open = async (id) => (await g.wait, open(id));
+    s.browser.close = async (id) => (await g.wait, close(id));
+    const first = s.engine.apply(s.task.id, 'web');
+    await s.until(() => s.wf()?.browserLogin?.opening === true);
+    await s.engine.cancel(s.task.id);
+    const second = s.engine.apply(s.task.id, 'web');
+    g.release();
+    const [, { id }] = await Promise.all([first, second]);
+    expect(s.isOpen()).toBe(true);
+    await s.engine.browserReady(id!);
+    await s.until(() => s.wf().status === 'done');
+    s.orch.close();
+  });
+
+  it.each(['paused', 'cancelled'])('a launch that fails to prepare after the flow was %s changes nothing', async (how) => {
+    const s = await setup(PROMPT);
+    const { id } = await s.engine.apply(s.task.id, 'web');
+    const g = gate();
+    let entered = false;
+    s.host.resolveStepPrompt = async () => {
+      entered = true;
+      await g.wait;
+      throw new Error('gone');
+    };
+    const ready = s.engine.browserReady(id!);
+    await s.until(() => entered);
+    if (how === 'cancelled') await s.engine.cancel(s.task.id);
+    else {
+      await s.engine.pause(s.task.id);
+      await s.engine.resume(s.task.id);
+    }
+    g.release();
+    await ready;
+    expect(s.wf().status).toBe(how === 'cancelled' ? 'cancelled' : 'waiting_approval');
+    expect(s.runs).toHaveLength(0);
+    s.orch.close();
+  });
+
+  it('a quota pause after confirming keeps the note for the next login', async () => {
+    const s = await setup();
+    const { routing } = s.host;
+    const { hasQuota, block } = routing;
+    s.outcomes(() => {
+      routing.hasQuota = () => false;
+      routing.block = () => ({ reason: msg('error.raw', { detail: 'full' }), until: new Date(Date.now() + 3_600_000).toISOString() }) as never;
+      return { browserBlocked: 'session expired' };
+    });
+    const { id } = await s.engine.apply(s.task.id, 'web');
+    await s.engine.browserReady(id!);
+    await s.until(() => s.wf().browserLogin?.opening === false && s.runs.length === 1);
+    await s.engine.browserReady(id!);
+    expect(s.wf().noteMsg?.code).toBe('flow.waitingQuota');
+    Object.assign(routing, { hasQuota, block });
+    await s.engine.resumeWaiting();
+    expect(s.wf().browserLogin?.opening).toBe(false);
     await s.engine.browserReady(id!);
     await s.until(() => s.wf().status === 'done');
     expect(s.runs).toHaveLength(2);
