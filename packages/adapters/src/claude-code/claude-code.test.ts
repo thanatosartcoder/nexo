@@ -47,6 +47,9 @@ describe('ClaudeStreamParser', () => {
     const files = events.filter((e) => e.type === 'file_changed').map((e) => (e as { path: string }).path);
     expect(files).toEqual(['src/reportes/export-csv.ts', 'src/reportes/csv.spec.ts']);
     expect(events.filter((e) => e.type === 'tool')).toHaveLength(3);
+    // The end carries the id its start had.
+    expect(events.find((e) => e.type === 'tool')).toMatchObject({ id: 'toolu_1' });
+    expect(events).toContainEqual({ type: 'tool_end', id: 'toolu_1' });
     // Only the final result's usage is reported, so tokens are not double counted.
     expect(events.filter((e) => e.type === 'usage')).toHaveLength(1);
     expect(events.find((e) => e.type === 'usage')).toMatchObject({ reasoning: 120, costUsd: 0.0421 });

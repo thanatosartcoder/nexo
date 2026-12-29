@@ -8,6 +8,7 @@ const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const LIMIT_TEXT = /usage limit|rate limit|limit reached|limit will reset/i;
 
 interface ContentBlock {
+  id?: string;
   type: string;
   text?: string;
   name?: string;
@@ -54,7 +55,7 @@ export class ClaudeStreamParser {
       case 'assistant':
         return this.assistant(e.message?.content ?? []);
       case 'user':
-        return this.toolErrors(e.message?.content);
+        return this.toolResults(e.message?.content);
       case 'rate_limit_event':
         return this.rateLimit(e.rate_limit_info ?? {});
       case 'result':
@@ -70,7 +71,7 @@ export class ClaudeStreamParser {
       if (block.type === 'text' && block.text) {
         out.push({ type: 'text', chunk: block.text });
       } else if (block.type === 'tool_use' && block.name) {
-        out.push({ type: 'tool', name: block.name, input: block.input });
+        out.push({ type: 'tool', name: block.name, input: block.input, ...(block.id ? { id: block.id } : {}) });
         const file = block.input?.file_path ?? block.input?.notebook_path;
         if (WRITE_TOOLS.has(block.name) && typeof file === 'string') {
           out.push({ type: 'file_changed', path: this.rel(file) });
@@ -80,14 +81,16 @@ export class ClaudeStreamParser {
     return out;
   }
 
-  /** Failed tool calls (denied permissions, MCP errors) would otherwise go unnoticed. */
-  private toolErrors(content: unknown): AdapterEvent[] {
+  /** The end of each tool, and its error if any: denied permissions and MCP errors would otherwise go unnoticed. */
+  private toolResults(content: unknown): AdapterEvent[] {
     if (!Array.isArray(content)) return [];
     return content
-      .filter((b) => b?.type === 'tool_result' && b.is_error)
-      .map((b) => {
+      .filter((b) => b?.type === 'tool_result')
+      .flatMap((b): AdapterEvent[] => {
+        const end: AdapterEvent[] = typeof b.tool_use_id === 'string' ? [{ type: 'tool_end', id: b.tool_use_id }] : [];
+        if (!b.is_error) return end;
         const raw = typeof b.content === 'string' ? b.content : JSON.stringify(b.content);
-        return { type: 'text' as const, chunk: `${RUN_LINES.toolFailed(raw.slice(0, 300))}\n` };
+        return [...end, { type: 'text', chunk: `${RUN_LINES.toolFailed(raw.slice(0, 300))}\n` }];
       });
   }
 

@@ -70,7 +70,7 @@ import type {
   CodeGraphStats,
   CodeIndexStatus,
   BuildingPlan,
-  RoutePreview,
+  RoutePreview, RunningCommand,
 } from '@hub/shared';
 
 /** Max output chunks kept per run in memory (the core keeps the full log). */
@@ -194,9 +194,15 @@ interface HubState {
   organizingCity: boolean;
   /** Task whose diff view is open, and the last diff received per task. */
   diffTaskId?: string;
+  /** File the changes view starts on. */
+  diffFile?: string;
+  /** File shown in the preview: `data` is base64, undefined while it loads and null when it could not be read. */
+  filePreview?: { taskId: string; file: string; changed: boolean; data?: string | null };
   diffs: Record<string, TaskDiff>;
   /** Fase 27: report screenshots by `runId/file`, base64; null when one could not be read. Kept only for the open drawer. */
   browserShots: Record<string, string | null>;
+  /** Shell commands running now, by run. */
+  runningCommands: Record<string, RunningCommand[]>;
   /** Fase 4: Arenas, the task whose Arena view is open and diffs per contender run. */
   arenas: ArenaView[];
   /** Worktrees screen (ADR-0016); undefined until listed. */
@@ -292,7 +298,10 @@ interface HubState {
   dismissToast: (id: number) => void;
   showToast: (t: Omit<Toast, 'id'>) => void;
   setDraft: (d?: FlowDraft) => void;
-  openDiff: (taskId?: string) => void;
+  openDiff: (taskId?: string, file?: string) => void;
+  /** `changed`: the task changed it, so the preview offers its changes. */
+  openPreview: (taskId: string, file: string, changed?: boolean) => void;
+  closePreview: () => void;
   openMemory: (opts?: { module?: string; entryId?: string }) => void;
   apply: (e: HubEvent) => void;
 
@@ -478,6 +487,7 @@ export const useHub = create<HubState>((set, get) => ({
   organizingCity: false,
   diffs: {},
   browserShots: {},
+  runningCommands: {},
   arenas: [],
   arenaDiffs: {},
   prs: [],
@@ -607,8 +617,13 @@ export const useHub = create<HubState>((set, get) => ({
   showToast: (toast) => set({ toasts: [...get().toasts, { ...toast, id: ++toastSeq }] }),
   setDraft: (draft) => set({ draft }),
   openArena: (arenaTaskId) => set({ arenaTaskId }),
-  openDiff: (diffTaskId) => {
-    set({ diffTaskId });
+  openPreview: (taskId, file, changed = false) => {
+    set({ filePreview: { taskId, file, changed } });
+    get().send({ c: 'task.file', taskId, file });
+  },
+  closePreview: () => set({ filePreview: undefined }),
+  openDiff: (diffTaskId, diffFile) => {
+    set({ diffTaskId, diffFile });
     if (diffTaskId) get().send({ c: 'task.diff', taskId: diffTaskId });
   },
   openPlan: (module, opts = {}) => {
@@ -857,6 +872,9 @@ export const useHub = create<HubState>((set, get) => ({
                 browserShots: {},
                 arenaDiffs: {},
                 diffTaskId: undefined,
+                diffFile: undefined,
+                runningCommands: {},
+                filePreview: undefined,
                 arenaTaskId: undefined,
                 worktrees: undefined,
                 similar: {},
@@ -944,6 +962,9 @@ export const useHub = create<HubState>((set, get) => ({
         set({ output: { ...get().output, [e.runId]: e.chunks.slice(-OUTPUT_CAP) } });
         break;
       }
+      case 'run.commands':
+        set({ runningCommands: { ...get().runningCommands, [e.runId]: e.commands } });
+        break;
       case 'run.output': {
         let queue = pendingOutput.get(e.runId);
         if (!queue) {
@@ -1072,6 +1093,11 @@ export const useHub = create<HubState>((set, get) => ({
       case 'task.diff':
         set({ diffs: { ...get().diffs, [e.diff.taskId]: e.diff } });
         break;
+      case 'task.file': {
+        const p = get().filePreview;
+        if (p?.taskId === e.taskId && p.file === e.file) set({ filePreview: { ...p, data: e.data ?? null } });
+        break;
+      }
       case 'browser.shot':
         set({ browserShots: { ...get().browserShots, [`${e.runId}/${e.file}`]: e.data ?? null } });
         break;

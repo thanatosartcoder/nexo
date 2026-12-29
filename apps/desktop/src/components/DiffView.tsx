@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import {
+import { Eye,
   AlertTriangle,
   ChevronDown,
   ChevronRight,
@@ -18,6 +18,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { previewKind } from '@hub/shared';
 import type { FileDiff } from '@hub/shared';
 import { useHub } from '../state/store';
 import { describeMsg, useT } from '../i18n';
@@ -220,6 +221,7 @@ export function DiffView() {
   const running = useHub((s) => s.runs.some((r) => r.taskId === s.diffTaskId && r.status === 'running'));
   const stepCp = useHub((s) => (s.diffs[s.diffTaskId ?? '']?.scope ? s.workflows.find((w) => w.id === s.diffs[s.diffTaskId ?? '']?.scope?.workflowRunId)?.checkpoint : undefined));
   const openDiff = useHub((s) => s.openDiff);
+  const openPreview = useHub((s) => s.openPreview);
   const openTask = useHub((s) => s.openTask);
   const send = useHub((s) => s.send);
   const [file, setFile] = useState<string>();
@@ -241,7 +243,7 @@ export function DiffView() {
   useEffect(() => setBusy(false), [lastToast]);
 
   useEffect(() => {
-    setFile(undefined);
+    setFile(useHub.getState().diffFile);
     setConfirmDiscard(false);
     setBusy(false);
     setComposing(undefined);
@@ -282,6 +284,7 @@ export function DiffView() {
   const splitRows = useMemo(() => (viewMode === 'split' ? toSplitRows(parsedLines) : []), [viewMode, parsedLines]);
 
   if (!taskId) return null;
+  const gone = file && diff?.available && !diff.files.some((f) => f.path === file) ? file : undefined;
 
   const adds = diff?.files.reduce((a, f) => a + f.additions, 0) ?? 0;
   const dels = diff?.files.reduce((a, f) => a + f.deletions, 0) ?? 0;
@@ -518,12 +521,18 @@ export function DiffView() {
               {shown && (
                 <div className="flex items-center justify-between gap-3 border-b border-line bg-surface/50 px-4 py-2 font-mono text-[12px]">
                   <span className="min-w-0 truncate text-text">{shown.path}</span>
+                  {previewKind(shown.path) && (
+                    <button type="button" onClick={() => openPreview(taskId, shown.path)} className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-line px-3 text-[11px] text-text-2 hover:text-text">
+                      <Eye size={12} /> {t('preview.open')}
+                    </button>
+                  )}
                   <span className="shrink-0 text-[11px] text-text-muted">
                     {t('diff.hintBefore')}<span className="text-blueprint">+</span>{t('diff.hintAfter')}
                   </span>
                 </div>
               )}
 
+              {gone && <p className="break-words border-b border-line px-5 py-2 text-[12px] text-warning">{t('diff.fileGone', { file: gone })}</p>}
               <div className="min-h-0 flex-1 overflow-auto py-2">
                 {shown?.binary ? (
                   <p className="p-6 text-sm text-text-muted">{t('diff.binary')}</p>

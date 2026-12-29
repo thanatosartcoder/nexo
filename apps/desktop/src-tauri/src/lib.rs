@@ -154,7 +154,8 @@ async fn open_path(path: String, app: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-fn open_worktree(path: &str, app: &str) -> Result<(), String> {
+/// The canonical path of a Nexo worktree, or an error when `path` is anything else.
+fn worktree_dir(path: &str) -> Result<PathBuf, String> {
   let target = std::fs::canonicalize(path).map_err(|_| i18n::tr().worktree_missing.to_string())?;
   let worktrees_dir = target
     .parent()
@@ -167,6 +168,29 @@ fn open_worktree(path: &str, app: &str) -> Result<(), String> {
   if !target.is_dir() || !hub_dir.join("hub.sqlite").exists() {
     return Err(i18n::tr().worktree_outside.to_string());
   }
+  Ok(target)
+}
+
+/// A file inside a Nexo worktree. Both paths are canonical, so `..` and symlinks can't lead out of it.
+fn worktree_file(worktree: &str, file: &str) -> Result<PathBuf, String> {
+  let dir = worktree_dir(worktree)?;
+  let target = std::fs::canonicalize(dir.join(file)).map_err(|_| i18n::tr().file_missing.to_string())?;
+  if !target.starts_with(&dir) || !target.is_file() {
+    return Err(i18n::tr().file_outside.to_string());
+  }
+  Ok(target)
+}
+
+/// Opens one file of a worktree in the user's editor.
+#[tauri::command]
+async fn open_worktree_file(worktree: String, file: String, app: String) -> Result<(), String> {
+  tauri::async_runtime::spawn_blocking(move || editor::open(app.trim(), &worktree_file(&worktree, &file)?))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn open_worktree(path: &str, app: &str) -> Result<(), String> {
+  let target = worktree_dir(path)?;
   let target_str = target.to_string_lossy().to_string();
 
   if app == "terminal" {
@@ -372,6 +396,7 @@ pub fn run() {
       core_restart,
       core_token,
       open_path,
+      open_worktree_file,
       tray_update,
       tray_set_minimize,
       shortcut_set,
@@ -468,4 +493,29 @@ pub fn run() {
         core.stop();
       }
     });
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn only_files_inside_the_worktree_open() {
+    let repo = std::env::temp_dir().join(format!("nexo-open-{}", std::process::id()));
+    let wt = repo.join(".hub/worktrees/t1");
+    std::fs::create_dir_all(wt.join("src")).unwrap();
+    std::fs::write(repo.join(".hub/hub.sqlite"), "").unwrap();
+    std::fs::write(repo.join("secret.txt"), "").unwrap();
+    std::fs::write(wt.join("src/a.ts"), "").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(repo.join("secret.txt"), wt.join("link.txt")).unwrap();
+    let dir = wt.to_string_lossy().to_string();
+
+    assert!(worktree_file(&dir, "src/a.ts").unwrap().ends_with("src/a.ts"));
+    for bad in ["../../../secret.txt", "link.txt", "/etc/hosts", "src", "missing.ts"] {
+      assert!(worktree_file(&dir, bad).is_err(), "{bad}");
+    }
+    assert!(worktree_file(&repo.to_string_lossy(), "secret.txt").is_err());
+    std::fs::remove_dir_all(&repo).unwrap();
+  }
 }

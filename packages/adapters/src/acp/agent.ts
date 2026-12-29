@@ -44,6 +44,13 @@ export function toolPaths(update: Json): string[] {
     .map(([, v]) => v as string);
 }
 
+/** Agents often name the file only in `locations` or in the title ("File src/a.ts"): put it where `toolLine` looks. */
+export function inputWithFile(info: ToolInfo, raw: Json): Json {
+  if (info.kind !== 'read' && info.kind !== 'edit') return raw;
+  const file = info.paths[0] ?? /^(?:File|Read|Write|Edit|Create) (\S.*)$/.exec(info.title ?? '')?.[1];
+  return file && !raw.file_path ? { ...raw, file_path: file } : raw;
+}
+
 /** Minimal push/pull queue bridging ACP callbacks into an async iterator. */
 class Queue<T> {
   private items: T[] = [];
@@ -181,13 +188,14 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
             paths: toolPaths(u),
           };
           tools.set(String(u.toolCallId), info);
-          q.push({ type: 'tool', name: this.toolLabel(info, raw), input: raw });
+          q.push({ type: 'tool', name: this.toolLabel(info, raw), input: inputWithFile(info, raw), id: String(u.toolCallId) });
           break;
         }
         case 'tool_call_update': {
           const info = tools.get(String(u.toolCallId));
           if (!info) break;
           if (u.locations) info.paths = toolPaths(u);
+          if (u.status === 'completed' || u.status === 'failed') q.push({ type: 'tool_end', id: String(u.toolCallId) });
           if (u.status === 'completed' && info.kind === 'edit') {
             for (const p of info.paths) {
               const rel = relative(input.cwd, resolve(input.cwd, p));

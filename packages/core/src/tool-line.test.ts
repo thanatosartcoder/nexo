@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toolLine } from './tool-line';
+import { shellCommand, toolLine } from './tool-line';
 
 // eslint-disable-next-line no-control-regex
 const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
@@ -29,9 +29,21 @@ describe('toolLine', () => {
 
   it('shows shell commands on one clipped line', () => {
     expect(plain(toolLine('Bash', { command: 'pnpm test\n--filter core' }))).toBe('$ pnpm test ⏎ --filter core\n');
-    const long = plain(toolLine('Bash', { command: 'x'.repeat(300) }));
-    expect(long.length).toBeLessThan(150);
+    const long = plain(toolLine('Bash', { command: 'x'.repeat(900) }));
+    expect(long.length).toBeLessThan(610);
     expect(long).toContain('…');
+  });
+
+  it('gives the running command written as in its line', () => {
+    for (const command of ['pnpm test\n--filter core', 'x'.repeat(900)]) {
+      expect(plain(toolLine('Bash', { command }))).toBe(`$ ${shellCommand('Bash', { command })}\n`);
+    }
+    expect(shellCommand('Read', { command: 'x' })).toBeUndefined();
+  });
+
+  it("names the file of Gemini's own tools", () => {
+    expect(plain(toolLine('read_file', { file_path: '/w/src/a.ts' }, '/w'))).toBe('◦ read_file  src/a.ts\n');
+    expect(plain(toolLine('edit_file', { file_path: '/w/src/a.ts' }, '/w'))).toBe('✎ edit_file  src/a.ts\n');
   });
 
   it('dims reads and searches', () => {

@@ -16,10 +16,13 @@ const CYAN = `${ESC}36m`;
 const BOLD = `${ESC}1m`;
 
 const MAX = 140;
+/** Commands and paths are what the person opens or copies from the console: cut only when absurdly long. */
+const COMMAND_MAX = 600;
+const PATH_MAX = 300;
 
 type Input = Record<string, unknown>;
 
-const EDIT = new Set(['edit', 'multiedit', 'str_replace', 'replace', 'apply_patch', 'patch']);
+const EDIT = new Set(['edit', 'multiedit', 'str_replace', 'replace', 'apply_patch', 'patch', 'edit_file']);
 const WRITE = new Set(['write', 'create', 'notebookedit', 'write_file', 'write_to_file']);
 const SHELL = new Set(['bash', 'shell', 'run_shell_command', 'run_command', 'exec', 'execute']);
 const READ = new Set(['read', 'read_file', 'view', 'ls', 'list', 'list_directory', 'glob', 'grep', 'search', 'find', 'websearch', 'webfetch', 'fetch']);
@@ -58,7 +61,7 @@ function displayPath(p: string, cwd: string | undefined): string {
 
 function filePath(input: Input, cwd: string | undefined): string | undefined {
   const p = str(input, 'file_path', 'filePath', 'notebook_path', 'path', 'TargetFile', 'AbsolutePath');
-  return p ? clip(displayPath(p, cwd), 100) : undefined;
+  return p ? clip(displayPath(p, cwd), PATH_MAX) : undefined;
 }
 
 function counts(input: Input, write: boolean): { add: number; del: number } | undefined {
@@ -96,6 +99,13 @@ function anySummary(input: Input): string | undefined {
   return undefined;
 }
 
+/** The command a shell tool runs, written as in its line; undefined for any other tool. */
+export function shellCommand(name: string, input: unknown): string | undefined {
+  if (!SHELL.has(name.toLowerCase()) || !input || typeof input !== 'object') return undefined;
+  const cmd = str(input as Input, 'command', 'cmd', 'CommandLine');
+  return cmd && clip(cmd, COMMAND_MAX);
+}
+
 export function toolLine(name: string, rawInput: unknown, cwd?: string): string {
   const input: Input = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? (rawInput as Input) : {};
   const key = name.toLowerCase();
@@ -112,7 +122,7 @@ export function toolLine(name: string, rawInput: unknown, cwd?: string): string 
 
   if (SHELL.has(key)) {
     const cmd = str(input, 'command', 'cmd', 'CommandLine');
-    return cmd ? `${YELLOW}$ ${clip(cmd)}${RESET}\n` : `${YELLOW}$ ${label}${RESET}\n`;
+    return cmd ? `${YELLOW}$ ${clip(cmd, COMMAND_MAX)}${RESET}\n` : `${YELLOW}$ ${label}${RESET}\n`;
   }
 
   if (READ.has(key)) {

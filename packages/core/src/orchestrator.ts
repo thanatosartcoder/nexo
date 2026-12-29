@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, sep } from 'node:path';
 import { newId, now, type GlobalDb, type HubDb } from '@hub/db';
 import { ContextStore, Memory, buildHandoffPrompt, syncInstructionFiles, type Embedder, type Handoff } from '@hub/context-hub';
 import type {
@@ -46,7 +46,7 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg, type MsgParams } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, previewKind, renderPromptTemplate, toErrorMsg, type MsgParams, type RunningCommand } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
 import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey, withServerContext } from '@hub/router';
 import { readMachine } from './machine';
@@ -107,7 +107,7 @@ import { checkAddress, cleanHosts, parseTestUrl } from './browser-target';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
 import { AGENT, RUN_LINES } from './agent-text';
-import { toolLine } from './tool-line';
+import { shellCommand, toolLine } from './tool-line';
 import { inferTaskModule } from './task-module';
 
 export interface OrchestratorConfig {
@@ -178,6 +178,8 @@ interface ActiveRun {
   module?: string;
   lastFile?: string;
   metrics?: RunMetricsTracker;
+  /** Shell commands running now, by tool id. */
+  commands?: Map<string, RunningCommand>;
   /** Building of the task at start; run_metrics must not follow later edits. */
   metricsModule?: string;
   finished: Promise<void>;
@@ -697,6 +699,7 @@ export class Orchestrator {
           break;
         case 'run.backlog':
           this.emit({ t: 'run.backlog', runId: cmd.runId, chunks: this.repo.output(cmd.runId) });
+          this.emitCommands(cmd.runId, this.active.get(cmd.runId)?.commands);
           break;
         case 'handoff.pass':
           await this.passBaton(cmd.taskId, cmd.toModel, cmd.note);
@@ -855,6 +858,9 @@ export class Orchestrator {
           break;
         case 'browser.shot':
           this.browserShot(cmd.runId, cmd.file);
+          break;
+        case 'task.file':
+          this.taskFile(cmd.taskId, cmd.file);
           break;
         case 'task.diff':
           this.emit({ t: 'task.diff', diff: await this.diff(cmd.taskId) });
@@ -1459,6 +1465,23 @@ export class Orchestrator {
     return join(this.cfg.repoPath, '.hub', 'runs', runId, 'browser');
   }
 
+  /** A Markdown file or image of a task's worktree, for its preview. */
+  private taskFile(taskId: string, file: string): void {
+    let data: string | undefined;
+    try {
+      // A known task: its id can't point to another folder. Real paths: neither can `..` or a link.
+      if (this.repo.task(taskId)) {
+        const root = realpathSync(join(this.cfg.repoPath, '.hub', 'worktrees', taskId));
+        const path = realpathSync(join(root, file));
+        const info = statSync(path);
+        if (path.startsWith(root + sep) && previewKind(path) && info.isFile() && info.size <= 8 * 1024 * 1024) data = readFileSync(path).toString('base64');
+      }
+    } catch {
+      /* gone: the answer has no data */
+    }
+    this.emit({ t: 'task.file', taskId, file, ...(data !== undefined ? { data } : {}) });
+  }
+
   /** A screenshot of a run, for the report card. */
   private browserShot(runId: string, file: string): void {
     let data: string | undefined;
@@ -1778,6 +1801,7 @@ export class Orchestrator {
     }
 
     const finished = this.repo.run(run.id)!;
+    if (entry.commands?.size) this.emitCommands(run.id);
     this.emit({ t: 'run.updated', run: finished });
     const budget = this.repo.runRow(run.id)?.budget_tokens as number | null;
     this.emit({ t: 'run.finished', runId: run.id, ok, underBudget: !budget || finished.tokens <= budget });
@@ -1788,6 +1812,10 @@ export class Orchestrator {
     } else if (quotaExhausted && !run.arenaId) this.proposeSwitch(run.taskId, run.model, msg('quota.switch.exhausted', { model: run.model.label }));
     // The automatic mode sees it once the run is settled. A test failure is the `tests.failed` notice's error, not the run's.
     if (autoFailure) this.track(testsFailed ? this.automation.onTestsFailed(run.taskId) : this.automation.onRunFailed(run.taskId));
+  }
+
+  private emitCommands(runId: string, commands?: Map<string, RunningCommand>): void {
+    this.emit({ t: 'run.commands', runId, commands: [...(commands?.values() ?? [])] });
   }
 
   private onAdapterEvent(entry: ActiveRun, ev: AdapterEvent, out: (chunk: string) => void, cwd?: string): void {
@@ -1803,6 +1831,16 @@ export class Orchestrator {
       case 'tool':
         entry.metrics?.onTool(ev.name, ev.input);
         out(toolLine(ev.name, ev.input, cwd));
+        {
+          const command = ev.id && shellCommand(ev.name, ev.input);
+          if (command) {
+            (entry.commands ??= new Map()).set(ev.id!, { command, startedAt: new Date().toISOString() });
+            this.emitCommands(run.id, entry.commands);
+          }
+        }
+        break;
+      case 'tool_end':
+        if (entry.commands?.delete(ev.id)) this.emitCommands(run.id, entry.commands);
         break;
       case 'file_changed': {
         entry.metrics?.onEdit();

@@ -67,6 +67,8 @@ export interface RoutePreview {
 /** `table: null` asks the core to restore the built-in table (the desktop does not import the router). */
 export type SettingsPatch = Omit<Partial<HubSettings>, 'table' | 'automation'> & { table?: AssignmentTable | null; automation?: AutomationPatch };
 
+export type RunningCommand = { command: string; startedAt: string };
+
 export type HubEvent =
   | { t: 'snapshot'; snapshot: Snapshot }
   | { t: 'task.created'; task: Task }
@@ -76,6 +78,8 @@ export type HubEvent =
   | { t: 'run.updated'; run: Run }
   | { t: 'run.output'; runId: string; chunk: string }
   | { t: 'run.backlog'; runId: string; chunks: string[] }
+  /** Shell commands the agent has running right now, written as in the run output. Empty when they end. */
+  | { t: 'run.commands'; runId: string; commands: RunningCommand[] }
   | { t: 'run.file_changed'; runId: string; path: string; module: string }
   | { t: 'run.usage'; runId: string; usage: Usage }
   | { t: 'run.finished'; runId: string; ok: boolean; underBudget: boolean }
@@ -214,6 +218,8 @@ export type HubEvent =
   | { t: 'automation.skipped'; fix: FixRef; reason: AutomationSkipReason; repoPath?: string }
   /** Answer to `browser.shot`: `data` is base64, absent when the screenshot could not be read (Fase 27). */
   | { t: 'browser.shot'; runId: string; file: string; data?: string }
+  /** Answer to `task.file`: `data` is base64, absent when the file could not be read. */
+  | { t: 'task.file'; taskId: string; file: string; data?: string }
   | { t: 'error'; msg: Msg };
 
 /** Commands from UI to core. */
@@ -272,6 +278,8 @@ export type HubCommand =
   | { c: 'workflow.browserOpen'; workflowRunId: string }
   /** Read one screenshot of a run's browser report; answers with the `browser.shot` event. */
   | { c: 'browser.shot'; runId: string; file: string }
+  /** Read a Markdown file or image of the task's worktree for its preview; answers with the `task.file` event. */
+  | { c: 'task.file'; taskId: string; file: string }
   | { c: 'workflow.reject'; workflowRunId: string; note: string }
   | { c: 'task.diff'; taskId: string }
   | { c: 'game.claim'; goalId: string; week: string }

@@ -1,3 +1,4 @@
+import { inputWithFile } from '../acp/agent.js';
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,6 +69,19 @@ describe('parseAgyUsage', () => {
   });
 });
 
+describe('inputWithFile', () => {
+  const info = (over: object) => ({ name: 'read_file', kind: 'read', title: undefined, paths: [], ...over }) as never;
+  it('takes the file from the locations, then from the title', () => {
+    expect(inputWithFile(info({ paths: ['/w/a.ts'], title: 'File b.ts' }), {})).toEqual({ file_path: '/w/a.ts' });
+    expect(inputWithFile(info({ title: 'File src/b.ts' }), {})).toEqual({ file_path: 'src/b.ts' });
+    expect(inputWithFile(info({ title: 'Thinking' }), {})).toEqual({});
+  });
+  it('leaves commands and searches alone', () => {
+    const raw = { CommandLine: 'ls' };
+    expect(inputWithFile(info({ kind: 'execute', paths: ['/w'] }), raw)).toBe(raw);
+  });
+});
+
 describe('AntigravityAdapter (fake agy acp)', () => {
   it('runs a full session: MCP per session, permissions, files, usage', async () => {
     const { cwd, mcp, adapter, sent } = setup({ FAKE_ACP_FIXTURE: fixture('acp-edit.jsonl') });
@@ -81,6 +95,8 @@ describe('AntigravityAdapter (fake agy acp)', () => {
     expect(events.some((e) => e.type === 'text' && e.chunk.includes('pensando'))).toBe(false);
     expect(events).toContainEqual(expect.objectContaining({ type: 'tool', name: 'mcp__context-hub__get_project_context' }));
     expect(events).toContainEqual({ type: 'file_changed', path: 'src/reportes/pdf.ts' });
+    // Finished and failed tools both end.
+    expect(events.filter((e) => e.type === 'tool_end').map((e) => e.id)).toEqual(expect.arrayContaining(['c1', 'c2', 'c3']));
     expect(events.filter((e) => e.type === 'file_changed')).toHaveLength(1);
     expect(events.some((e) => e.type === 'text' && e.chunk.includes('permission denied (Run npm test)'))).toBe(true);
     expect(events.some((e) => e.type === 'text' && e.chunk.includes("path outside the task's worktree"))).toBe(true);
