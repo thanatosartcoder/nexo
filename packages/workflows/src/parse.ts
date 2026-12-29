@@ -191,9 +191,9 @@ export function flowToYaml(flow: Flow | FlowInput): string {
     ...(f.budget ? { budget: f.budget.onExceed === 'pause' ? { tokens: f.budget.tokens } : f.budget } : {}),
     ...(options ? { options } : {}),
     steps: f.steps.map((s) => {
-      if (!('pause' in s) || s.pause) return s;
-      const { pause: _pause, ...rest } = s;
-      return rest;
+      const out: Record<string, unknown> = { ...s };
+      for (const key of ['pause', 'browser']) if (out[key] === false) delete out[key];
+      return out;
     }),
   };
   return stringify(out, { lineWidth: 100 });

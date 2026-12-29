@@ -59,6 +59,8 @@ export const StepSchema = z
     onFail: OnFailSchema.optional(),
     /** Supervised flows (Fase 26): always stop after this step for review. */
     pause: z.boolean({ error: 'flow.issue.pauseBoolean' }).optional(),
+    /** Checks the app in a browser window the person logs in to first (Fase 27). */
+    browser: z.boolean({ error: 'flow.issue.browserBoolean' }).optional(),
   })
   .strict()
   .superRefine((s, ctx) => {
@@ -73,6 +75,9 @@ export const StepSchema = z
     }
     if (s.fallback && s.model && s.fallback === s.model) {
       ctx.addIssue({ code: 'custom', path: ['fallback'], message: 'flow.issue.fallbackSame' });
+    }
+    if (s.browser && s.role !== 'tester' && s.role !== 'custom') {
+      ctx.addIssue({ code: 'custom', path: ['browser'], message: 'flow.issue.browserRole' });
     }
   });
 
@@ -93,6 +98,9 @@ export const ParallelStepSchema = z
       }
       if (s.onFail) {
         ctx.addIssue({ code: 'custom', path: ['parallel', j, 'onFail'], message: 'flow.issue.parallelOnFail' });
+      }
+      if (s.browser) {
+        ctx.addIssue({ code: 'custom', path: ['parallel', j, 'browser'], message: 'flow.issue.parallelBrowser' });
       }
     });
   });

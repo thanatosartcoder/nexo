@@ -1,6 +1,6 @@
 import { msg, type Msg } from '@hub/shared';
 import { Cron } from 'croner';
-import { agentStepLabel, ROLE_GUIDE_EN, STEP_PROMPT_EN } from './agent-text';
+import { agentStepLabel, BROWSER_GUIDE_EN, ROLE_GUIDE_EN, STEP_PROMPT_EN } from './agent-text';
 import { isParallelStep, type Flow, type FlowRole, type FlowStep, type FlowStepItem, type FlowTrigger } from './schema';
 
 /** Typical tokens a role spends on a level-3 task; scaled by the task level. */
@@ -42,7 +42,11 @@ export const stepLabel = agentStepLabel;
 export function stepSystemPrompt(flow: Pick<Flow, 'name' | 'steps'>, index: number, branchIndex?: number): string {
   const item = flow.steps[index]!;
   const step = isParallelStep(item) ? item.parallel[branchIndex ?? 0]! : item;
-  const lines = [STEP_PROMPT_EN.header(flow.name, index + 1, flow.steps.length, agentStepLabel(step)), ROLE_GUIDE_EN[step.role]];
+  const lines = [
+    STEP_PROMPT_EN.header(flow.name, index + 1, flow.steps.length, agentStepLabel(step)),
+    ...(step.browser && step.role === 'tester' ? [] : [ROLE_GUIDE_EN[step.role]]),
+    ...(step.browser ? [BROWSER_GUIDE_EN] : []),
+  ];
   if (isParallelStep(item)) {
     const others = item.parallel
       .filter((_, j) => j !== (branchIndex ?? 0))

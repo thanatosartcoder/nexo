@@ -420,3 +420,35 @@ describe('onFail goto by role name', () => {
     expect(stepLabel({ role: 'approval' })).toBe('Approval');
   });
 });
+
+describe('browser steps (Fase 27)', () => {
+  const yaml = (steps: string) => `name: Web\nversion: 1\ntrigger: { type: manual }\nsteps:\n${steps}`;
+  const issues = (steps: string) => {
+    const r = parseFlowYaml(yaml(steps));
+    return r.ok ? [] : r.issues.map((i) => i.msg?.code);
+  };
+  it('keeps browser: true through YAML and drops false', () => {
+    const on = parseFlowYaml(yaml('  - { role: tester, model: m, browser: true }\n'));
+    expect(on.ok && flowToYaml(on.flow)).toContain('browser: true');
+    const off = parseFlowYaml(yaml('  - { role: tester, model: m, browser: false }\n'));
+    expect(off.ok && flowToYaml(off.flow)).not.toContain('browser');
+  });
+  it('accepts it in tester and custom steps only, never in parallel', () => {
+    expect(issues('  - { role: custom, model: m, instructions: Check it, browser: true }\n')).toEqual([]);
+    expect(issues('  - { role: implementer, model: m, browser: true }\n')).toContain('flow.issue.browserRole');
+    expect(issues('  - parallel:\n      - { role: tester, model: m, browser: true }\n      - { role: docs, model: m }\n')).toContain('flow.issue.parallelBrowser');
+  });
+  it('tells the tester to report instead of writing tests', () => {
+    const r = parseFlowYaml(yaml('  - { role: tester, model: m, browser: true }\n'));
+    const prompt = r.ok ? stepSystemPrompt(r.flow, 0) : '';
+    expect(prompt).toContain('write_browser_report');
+    expect(prompt).toContain('browser_snapshot');
+    expect(prompt).not.toContain('Write or adjust the tests');
+  });
+  it('adds the browser guide to a custom step’s own guide', () => {
+    const r = parseFlowYaml(yaml('  - { role: custom, model: m, instructions: Check it, browser: true }\n'));
+    const prompt = r.ok ? stepSystemPrompt(r.flow, 0) : '';
+    expect(prompt).toContain('Follow the instructions of this step.');
+    expect(prompt).toContain('write_browser_report');
+  });
+});
