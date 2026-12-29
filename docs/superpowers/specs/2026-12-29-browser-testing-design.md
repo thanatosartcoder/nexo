@@ -136,7 +136,7 @@ Con `@playwright/mcp` 0.0.88 y Google Chrome en la máquina de desarrollo:
 
 ## 7. Riesgos
 
-- **La prueba toca datos reales de la base local.** El agente crea y edita registros. Ajustes lo advierte y recomienda un usuario y un tenant de prueba. Una aplicación local también puede hablar con servicios externos (en Esa aplicación, NetSuite) desde su propio servidor: la regla de hosts solo limita al navegador.
+- **La prueba toca datos reales de la base local.** El agente crea y edita registros. Ajustes lo advierte y recomienda un usuario y un tenant de prueba. Una aplicación local también puede hablar con servicios externos desde su propio servidor: la regla de hosts solo limita al navegador.
 - **El agente actúa con la sesión de la persona**, con todos sus permisos. No ve la contraseña, pero puede hacer lo que haga ese usuario: conviene una cuenta de prueba.
 - **«No iniciar sesión» es una instrucción al agente**, no un bloqueo técnico. Lo que sí está garantizado es que Nexo no le da ninguna credencial.
 - **El puerto de control del navegador** lo podría usar otro programa de la misma máquina mientras la ventana está abierta. Es local, aleatorio y temporal.
@@ -161,4 +161,4 @@ Con `@playwright/mcp` 0.0.88 y Google Chrome en la máquina de desarrollo:
 ## 9. Después
 
 1. Nexo prepara, arranca y cierra la aplicación de cada worktree con los comandos que dé la persona.
-2. El agente convierte lo probado en tests de Playwright del repositorio (Esa aplicación ya tiene `test:e2e`).
+2. El agente convierte lo probado en tests de Playwright del repositorio (si ya tiene su `test:e2e`, allí).
