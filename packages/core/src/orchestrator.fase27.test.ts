@@ -199,6 +199,21 @@ describe('browser steps (Fase 27)', () => {
     s.orch.close();
   });
 
+  it('cancelling after the retries run out ends the flow and closes its window', async () => {
+    const s = await setup(RETRY.replace('max: 2', 'max: 1'), [['fail'], ['fail']]);
+    await s.orch.handle({ c: 'flow.apply', taskId: s.task.id, slug: 'retry', supervised: false });
+    await s.waiting();
+    await s.ready();
+    await s.until(() => s.runs.length === 3);
+    await s.waiting();
+    await s.ready();
+    await s.until(() => s.wf().status === 'paused' && s.wf().noteMsg?.code === 'flow.failedTimes');
+    expect(s.windows.open_.size).toBe(1);
+    await s.orch.handle({ c: 'workflow.cancel', taskId: s.task.id });
+    expect(s.wf().status).toBe('cancelled');
+    expect(s.windows.open_.size).toBe(0);
+    s.orch.close();
+  });
   it('a provider switch in the middle of the step waits too', async () => {
     // The first agent never ends on its own, so the switch always happens mid-step.
     const s = await setup(WEB, [], { FAKE_CLI_HANG: '1' });

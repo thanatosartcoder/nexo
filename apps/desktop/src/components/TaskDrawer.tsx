@@ -15,7 +15,7 @@ import { CheckpointCard } from './CheckpointCard';
 import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptContext } from './PromptPicker';
 import { RuleChipsPicker } from './RuleChipsPicker';
 import { StatusBadge } from './TaskCard';
-import { Terminal } from './Terminal';
+import { AgentOutput, OutputToggle, useRawOutput } from './AgentOutput';
 import { ConsoleOverlay } from './ConsoleOverlay';
 import { WorktreeTerminal } from './WorktreeTerminal';
 import { quotaBlock, whenShort } from '../state/quotaBlock';
@@ -433,6 +433,7 @@ export function TaskDrawer() {
   const needsYou = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && w.status === 'waiting_approval'));
   const waitingLogin = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && !!w.browserLogin));
   const [consoleExpanded, setConsoleExpanded] = useState(false);
+  const [rawOutput, setRawOutput] = useRawOutput();
   const [editingDetails, setEditingDetails] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDesc, setDraftDesc] = useState('');
@@ -1048,22 +1049,27 @@ export function TaskDrawer() {
             <WorktreeTerminal taskId={task.id} />
           ) : shown ? (
             <div className="relative h-full">
-              <Terminal runKey={shown.id} chunks={output[shown.id] ?? EMPTY} />
-              <button
-                type="button"
-                onClick={() => setConsoleExpanded(true)}
-                aria-label={t('tasks.drawer.expandConsole')}
-                title={t('tasks.drawer.expandConsole')}
-                className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface/80 text-text-2 hover:text-text"
-              >
-                <Maximize2 size={13} />
-              </button>
+              <AgentOutput runKey={shown.id} chunks={output[shown.id] ?? EMPTY} raw={rawOutput} />
+              <div className="absolute right-2 top-2 flex items-center gap-1.5">
+                <OutputToggle raw={rawOutput} onChange={setRawOutput} />
+                <button
+                  type="button"
+                  onClick={() => setConsoleExpanded(true)}
+                  aria-label={t('tasks.drawer.expandConsole')}
+                  title={t('tasks.drawer.expandConsole')}
+                  className="grid h-7 w-7 place-items-center rounded-full border border-line bg-surface/80 text-text-2 hover:text-text"
+                >
+                  <Maximize2 size={13} />
+                </button>
+              </div>
               {consoleExpanded && (
                 <ConsoleOverlay
                   title={task.title}
                   subtitle={shown.model.label}
                   runKey={shown.id}
                   chunks={output[shown.id] ?? EMPTY}
+                  raw={rawOutput}
+                  onRawChange={setRawOutput}
                   onClose={() => setConsoleExpanded(false)}
                 />
               )}

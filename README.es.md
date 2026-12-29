@@ -178,6 +178,7 @@ Antes de usarlo:
 
 ### Una consola del agente legible
 
+- **Qué está haciendo, en palabras claras**: «Lee 7 archivos», «Ejecuta los tests», «Mira la página» o por qué no se permitió un comando, en el idioma de la app. **Ver detalles** muestra los comandos y mensajes exactos. También vale para ejecuciones antiguas.
 - **Cada herramienta en su propia línea con estilo**: las ediciones de archivos en verde con la ruta y el conteo `+añadidas −quitadas`, los comandos en ámbar, las lecturas y búsquedas atenuadas, y además el progreso de la lista de tareas, los subagentes y las herramientas MCP.
 - **El markdown del agente, con formato**: títulos en el color de acento, negritas, código en línea, viñetas, citas y bloques de código, en vez de asteriscos en crudo.
 - **Vista ampliada**: un botón en la salida del agente la abre casi a pantalla completa con letra más grande; Esc la cierra.
