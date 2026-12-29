@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import { Color, type Group, type Mesh, type MeshStandardMaterial } from 'three';
 import type { ActiveAgent } from '@hub/shared';
 import { color } from '@hub/ui';
+import { MapLabel } from './MapLabel';
 import { useBuildingTones } from './buildingTones';
 import { prefersReducedMotion, tint } from './constants';
 
@@ -105,12 +105,12 @@ export function Robot({ agent, index, w, d, h, golden }: { agent: ActiveAgent; i
       </group>
 
       {hover && (
-        <Html position={[0, 0.8, 0]} center zIndexRange={[30, 20]}>
+        <MapLabel position={[0, 0.8, 0]} center zIndexRange={[30, 20]}>
           <div className="glass whitespace-nowrap rounded-[10px] px-3 py-2 text-left">
             <div className="text-xs font-medium text-text">{agent.model}</div>
             <div className="mt-0.5 font-mono text-[11px] text-text-muted">{agent.file ?? '—'}</div>
           </div>
-        </Html>
+        </MapLabel>
       )}
     </group>
   );

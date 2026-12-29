@@ -1,10 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Html, Line, RoundedBox } from '@react-three/drei';
+import { Line, RoundedBox } from '@react-three/drei';
 import { Color, InstancedMesh, MeshStandardMaterial, Object3D, type Group } from 'three';
 import type { Building } from '@hub/shared';
 import type { Celebration } from '../state/store';
 import { THEMES, color } from '@hub/ui';
+import { MapLabel } from './MapLabel';
 import { buildingTones } from './buildingTones';
 import { useHub } from '../state/store';
 import { WINDOW_ROW, activeProvider, buildingHeight, hash, tint } from './constants';
@@ -327,7 +328,7 @@ export const BuildingMesh = memo(function BuildingMesh({
         <Robot key={`${agent.runId}-${agent.provider}`} agent={agent} index={i} w={w} d={d} h={h} golden={golden} />
       ))}
 
-      <Html position={[0, h + 0.9, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+      <MapLabel position={[0, h + 0.9, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
         <div className="flex flex-col items-center gap-1 whitespace-nowrap">
           {celebration && (
             // "+120 XP" rises and fades over the building that earned it (SPEC §10.4).
@@ -384,7 +385,7 @@ export const BuildingMesh = memo(function BuildingMesh({
             )}
           </span>
         </div>
-      </Html>
+      </MapLabel>
     </group>
   );
 });

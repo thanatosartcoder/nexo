@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -21,6 +20,7 @@ import { useHub } from '../state/store';
 import { MANTLE } from '../components/lumi/Lumi';
 import { LumiPanel } from '../components/lumi/LumiPanel';
 import { useLumiState } from '../components/lumi/useLumiState';
+import { MapLabel } from './MapLabel';
 import { useBuildingTones } from './buildingTones';
 import { buildingHeight, hash, prefersReducedMotion, tint } from './constants';
 import { lumiSpot, POND_RADIUS } from './lumiSpot';
@@ -362,11 +362,11 @@ export default function Lumi3D({ buildings, roads, lowGpu, animate }: Lumi3DProp
         )}
 
         {open && (
-          <Html position={[0.9, 1.5, 0]} zIndexRange={[30, 20]}>
+          <MapLabel position={[0.9, 1.5, 0]} zIndexRange={[30, 20]}>
             <div style={{ position: 'relative' }}>
               <LumiPanel onClose={close} />
             </div>
-          </Html>
+          </MapLabel>
         )}
       </group>
 
