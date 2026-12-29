@@ -95,6 +95,8 @@ describe('AntigravityAdapter (fake agy acp)', () => {
     expect(events.some((e) => e.type === 'text' && e.chunk.includes('pensando'))).toBe(false);
     expect(events).toContainEqual(expect.objectContaining({ type: 'tool', name: 'mcp__context-hub__get_project_context' }));
     expect(events).toContainEqual({ type: 'file_changed', path: 'src/reportes/pdf.ts' });
+    // Finished and failed tools both end.
+    expect(events.filter((e) => e.type === 'tool_end').map((e) => e.id)).toEqual(expect.arrayContaining(['c1', 'c2', 'c3']));
     expect(events.filter((e) => e.type === 'file_changed')).toHaveLength(1);
     expect(events.some((e) => e.type === 'text' && e.chunk.includes('permission denied (Run npm test)'))).toBe(true);
     expect(events.some((e) => e.type === 'text' && e.chunk.includes("path outside the task's worktree"))).toBe(true);

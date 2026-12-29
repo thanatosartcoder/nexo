@@ -180,6 +180,7 @@ Know before using it:
 
 - **What it is doing, in plain words**: “Reads 7 files”, “Runs the tests”, “Looks at the page”, or why a command was not allowed, in the app's language. **Show details** prints the exact commands and messages. Works for older runs too.
 - **Click a row to see more**: the files it read (each opens in your editor), the files it changed with their `+` and `−` (each opens in the changes view), the full command to copy, or the exact reason of an error. Older Gemini runs did not save the names of the files read.
+- **A bar while a command runs**: with its elapsed time; on a commit it says git may be running the project's checks. There is no percentage because agents don't report one.
 - **Large preview**: the task's `.md` files and images open inside Nexo when clicked, from the changes view too.
 - **Summary and filters**: how many files it read and changed, how many commands it ran and what did not work, with **All**, **Changes** and **Problems** to go straight there.
 - **Every tool call on its own styled line**: file edits in green with the path and a `+added −removed` line count, shell commands in amber, reads and searches dimmed, plus to-do progress, subagents and MCP tools.

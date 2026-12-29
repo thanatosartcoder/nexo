@@ -188,13 +188,14 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
             paths: toolPaths(u),
           };
           tools.set(String(u.toolCallId), info);
-          q.push({ type: 'tool', name: this.toolLabel(info, raw), input: inputWithFile(info, raw) });
+          q.push({ type: 'tool', name: this.toolLabel(info, raw), input: inputWithFile(info, raw), id: String(u.toolCallId) });
           break;
         }
         case 'tool_call_update': {
           const info = tools.get(String(u.toolCallId));
           if (!info) break;
           if (u.locations) info.paths = toolPaths(u);
+          if (u.status === 'completed' || u.status === 'failed') q.push({ type: 'tool_end', id: String(u.toolCallId) });
           if (u.status === 'completed' && info.kind === 'edit') {
             for (const p of info.paths) {
               const rel = relative(input.cwd, resolve(input.cwd, p));

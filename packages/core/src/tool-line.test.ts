@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toolLine } from './tool-line';
+import { shellCommand, toolLine } from './tool-line';
 
 // eslint-disable-next-line no-control-regex
 const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
@@ -32,6 +32,13 @@ describe('toolLine', () => {
     const long = plain(toolLine('Bash', { command: 'x'.repeat(900) }));
     expect(long.length).toBeLessThan(610);
     expect(long).toContain('…');
+  });
+
+  it('gives the running command written as in its line', () => {
+    for (const command of ['pnpm test\n--filter core', 'x'.repeat(900)]) {
+      expect(plain(toolLine('Bash', { command }))).toBe(`$ ${shellCommand('Bash', { command })}\n`);
+    }
+    expect(shellCommand('Read', { command: 'x' })).toBeUndefined();
   });
 
   it("names the file of Gemini's own tools", () => {

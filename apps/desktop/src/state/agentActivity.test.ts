@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandPhrase, isChange, isProblem, readActivity, summarize, type ActivityItem } from './agentActivity';
+import { commandPhrase, isChange, isProblem, readActivity, runningSteps, summarize, type ActivityItem } from './agentActivity';
 
 const tool = (line: string) => `\x1b[36m${line}\x1b[0m\n`;
 const steps = (chunks: string[]) => readActivity(chunks).map((i) => (i.kind === 'text' ? `text:${i.text.trim()}` : [i.phrase, i.count && i.count > 1 ? `x${i.count}` : '', i.command ?? i.detail ?? i.files?.map((f) => f.path).join(', ') ?? '', i.permission ? `[${i.permission}]` : '', i.failed ? '[failed]' : ''].filter(Boolean).join(' ')));
@@ -159,6 +159,13 @@ describe('agent activity', () => {
     expect(items.filter(isProblem)).toHaveLength(3);
   });
 
+  it('finds the steps that are running', () => {
+    const items = readActivity([tool('$ npm test'), tool('$ npm test'), tool('$ make'), '⏸ waiting for your approval to run: make\n', tool('◦ Read  a.ts')]);
+    const run = (command: string) => ({ command, startedAt: command });
+    expect([...runningSteps(items, [run('npm test'), run('make'), run('gone')])]).toEqual([[1, 'npm test']]);
+    expect([...runningSteps(items, [run('npm test'), run('npm test')]).keys()]).toEqual([1, 0]);
+  });
+
   it('never takes what the agent writes for a step', () => {
     expect(steps(['$ rm -rf is dangerous\n▸ not a tool\n✓ done\n'])).toEqual(['text:$ rm -rf is dangerous\n▸ not a tool\n✓ done']);
   });
@@ -173,6 +180,9 @@ describe('command phrases', () => {
     ['git status --short', 'gitLook'],
     ['git diff --stat origin/main...HEAD', 'gitLook'],
     ['git push', 'git'],
+    ['APP_ENV=testing git commit -m "feat(x): a; b" -m "cut (here…', 'commit'],
+    ['git commit -m x; rm -rf y', 'command'],
+    ['git commit -m "$(rm x)…', 'command'],
     ['git branch -D x', 'git'],
     ['rg -n "a|b" docs | head -5', 'search'],
     ['cd /x && ls -la', 'folder'],

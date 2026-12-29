@@ -99,6 +99,13 @@ function anySummary(input: Input): string | undefined {
   return undefined;
 }
 
+/** The command a shell tool runs, written as in its line; undefined for any other tool. */
+export function shellCommand(name: string, input: unknown): string | undefined {
+  if (!SHELL.has(name.toLowerCase()) || !input || typeof input !== 'object') return undefined;
+  const cmd = str(input as Input, 'command', 'cmd', 'CommandLine');
+  return cmd && clip(cmd, COMMAND_MAX);
+}
+
 export function toolLine(name: string, rawInput: unknown, cwd?: string): string {
   const input: Input = rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput) ? (rawInput as Input) : {};
   const key = name.toLowerCase();

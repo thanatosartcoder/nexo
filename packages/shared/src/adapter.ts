@@ -46,7 +46,9 @@ export interface RunInput {
 export type AdapterEvent =
   | { type: 'session'; sessionId: string; model: string; cliVersion?: string }
   | { type: 'text'; chunk: string }
-  | { type: 'tool'; name: string; input: unknown }
+  /** `id` pairs it with its `tool_end`, when the CLI gives one. */
+  | { type: 'tool'; name: string; input: unknown; id?: string }
+  | { type: 'tool_end'; id: string }
   | { type: 'file_changed'; path: string }
   | {
       type: 'usage';

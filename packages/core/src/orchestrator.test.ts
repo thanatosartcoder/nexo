@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
-import type { HubEvent } from '@hub/shared';
+import type { HubEvent, ProviderAdapter } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 
@@ -125,6 +125,36 @@ describe('Orchestrator (Fase 1)', () => {
     expect(orch.snapshot().runs[0]?.status).toBe('cancelled');
     await expect(orch.startRun(task.id)).resolves.toBeDefined();
     await orch.cancelRun(orch.snapshot().runs[0]!.id);
+  });
+
+  it('tells which commands are running, also to a window that opens later', async () => {
+    let finish!: () => void;
+    const held = new Promise<void>((r) => (finish = r));
+    const base = fakeAdapter('claude', [{ id: 'claude-sonnet-5-5', label: 'Sonnet', provider: 'claude' }], {});
+    const adapter: ProviderAdapter = {
+      ...base,
+      async *run() {
+        yield { type: 'tool', name: 'Read', input: { file_path: 'a' }, id: '0' };
+        yield { type: 'tool', name: 'Bash', input: { command: 'npm test' }, id: '1' };
+        yield { type: 'tool', name: 'Bash', input: { command: 'make' }, id: '2' };
+        await held;
+        yield { type: 'tool_end', id: '1' };
+        yield { type: 'done', ok: true, summary: 's' };
+      },
+    };
+    const orch = new Orchestrator({ watchCity: false, repoPath: gitRepo(), db: openDb(':memory:'), dbPath: ':memory:', contextHubEntry: '/dev/null/x.mjs', adapters: [adapter] });
+    await orch.init();
+    const seen: string[][] = [];
+    orch.subscribe((e: HubEvent) => void (e.t === 'run.commands' && seen.push(e.commands.map((c) => c.command))));
+    const run = await orch.startRun(orch.createTask('T', undefined, 'claude-sonnet-5-5').id);
+    await expect.poll(() => seen.at(-1)).toEqual(['npm test', 'make']);
+    await orch.handle({ c: 'run.backlog', runId: run.id });
+    expect(seen.at(-1)).toEqual(['npm test', 'make']);
+    finish();
+    // The run ends with `make` still open: nothing stays running.
+    await expect.poll(() => seen.at(-1)).toEqual([]);
+    expect(seen).toContainEqual(['make']);
+    orch.close();
   });
 
   it('initializes cleanly when the repo folder is a linked git worktree (.git is a file)', async () => {

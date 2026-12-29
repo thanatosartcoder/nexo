@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Bot,
@@ -25,9 +25,9 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
-import { previewKind } from '@hub/shared';
+import { previewKind, type RunningCommand } from '@hub/shared';
 import { useT } from '../i18n';
-import { isChange, isProblem, readActivity, summarize, type ActivityItem, type FileRef, type Phrase, type Step } from '../state/agentActivity';
+import { isChange, isProblem, readActivity, runningSteps, summarize, type ActivityItem, type FileRef, type Phrase, type Step } from '../state/agentActivity';
 import { MarkdownView } from './MarkdownView';
 import { cx } from './primitives';
 
@@ -41,7 +41,7 @@ const ICON: Partial<Record<Phrase, LucideIcon>> = {
   start: Play, done: Check, doneErrors: CircleAlert, error: CircleAlert,
   read: FileText, folder: Folder, search: Search, edit: Pencil, write: Pencil, plan: ListChecks, helper: Bot, web: Globe,
   runTests: FlaskConical, tests: FlaskConical, testsPassed: Check, testsFailed: CircleAlert, check: ClipboardCheck,
-  gitLook: GitBranch, git: GitBranch, github: GitBranch,
+  gitLook: GitBranch, commit: GitBranch, git: GitBranch, github: GitBranch,
   pageOpen: Globe, pageBack: Globe, pageLook: Eye, pageFind: Search, pageShot: Camera, pageLogs: FileText,
   pageClick: MousePointer2, pageType: Pencil, pageWait: Eye, pageSize: Eye, pageOther: Globe,
   projectNotes: BookOpen, memorySearch: BookOpen, handoffRead: BookOpen, handoffWrite: BookOpen, decision: BookOpen,
@@ -120,7 +120,43 @@ function CommandBox({ command }: { command: string }) {
   );
 }
 
-const Row = memo(function Row({ item, active, links }: { item: ActivityItem; active: boolean; links?: FileLinks }) {
+/** Commands shorter than this don't get a bar: it would only flash. */
+const BAR_AFTER = 2;
+
+/** A command that is running. CLIs don't say how much is left, so the bar moves without a percentage. */
+function RunningBar({ startedAt, command }: { startedAt: string; command: string }) {
+  const t = useT();
+  const bar = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const shown = now - Date.parse(startedAt) >= BAR_AFTER * 1000;
+  useEffect(() => {
+    if (!shown || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const move = bar.current?.animate([{ transform: 'translateX(-100%)' }, { transform: 'translateX(250%)' }], { duration: 1600, iterations: Infinity, easing: 'ease-in-out' });
+    return () => move?.cancel();
+  }, [shown]);
+  const s = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000));
+  if (!shown) return null;
+  const time = s >= 60 ? t('common.duration.minSec', { min: Math.floor(s / 60), sec: s % 60 }) : t('common.duration.sec', { sec: s });
+  return (
+    <div className="flex flex-col gap-1 py-1" style={{ paddingLeft: 21 }}>
+      <div role="progressbar" aria-label={t('activity.running')} className="h-1 overflow-hidden rounded-full bg-surface-raised">
+        <div ref={bar} className="h-full rounded-full bg-gemini" style={{ width: '40%' }} />
+      </div>
+      <p className="text-[11px] text-text-muted">
+        {t('activity.runningFor', { time })}
+        {/\bgit commit\b/.test(command) && ` ${t('activity.commitChecks')}`}
+      </p>
+    </div>
+  );
+}
+
+const NONE: RunningCommand[] = [];
+
+const Row = memo(function Row({ item, active, links, since }: { item: ActivityItem; active: boolean; links?: FileLinks; since?: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   if (item.kind === 'text') return <MarkdownView content={item.text} compact className="min-w-0 break-words py-0.5 text-text" />;
@@ -166,6 +202,7 @@ const Row = memo(function Row({ item, active, links }: { item: ActivityItem; act
         {line}
         <ChevronRight size={13} className={cx('mt-1 shrink-0 text-text-muted transition-transform', open && 'rotate-90')} />
       </button>
+      {since && command && <RunningBar startedAt={since} command={command} />}
       {open && (
         <div className="flex flex-col gap-1.5 py-1 text-[12px]" style={{ paddingLeft: 21 }}>
           {files?.map((f) => <FileRow key={f.path} file={f} change={change} links={links} />)}
@@ -212,7 +249,7 @@ function SummaryLine({ items, onFilter }: { items: ActivityItem[]; onFilter: (f:
 }
 
 /** What the agent is doing, in plain words. Same chunks as `Terminal`, which shows them raw. */
-export function AgentActivity({ chunks, active = false, links }: { chunks: string[]; active?: boolean; links?: FileLinks }) {
+export function AgentActivity({ chunks, active = false, running = NONE, links }: { chunks: string[]; active?: boolean; running?: RunningCommand[]; links?: FileLinks }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -229,6 +266,7 @@ export function AgentActivity({ chunks, active = false, links }: { chunks: strin
   // The index in the whole run is the key, so an open row stays open when the filter changes or steps arrive.
   const kept = useMemo(() => items.map((item, key) => ({ item, key })).filter(({ item }) => KEEP[filter](item)), [items, filter]);
   const from = Math.max(0, kept.length - SHOWN);
+  const since = useMemo(() => runningSteps(items, active ? running : NONE), [items, active, running]);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -267,7 +305,7 @@ export function AgentActivity({ chunks, active = false, links }: { chunks: strin
           {from > 0 && <p className="text-[11px] text-text-muted">{t('activity.earlier', { count: from })}</p>}
           {kept.length === 0 && filter !== 'all' && <p className="text-[12px] text-text-muted">{t(filter === 'changes' ? 'activity.noChanges' : 'activity.noProblems')}</p>}
           {kept.slice(from).map(({ item, key }) => (
-            <Row key={key} item={item} active={active} links={links} />
+            <Row key={key} item={item} active={active} links={links} since={since.get(key)} />
           ))}
         </div>
       </div>

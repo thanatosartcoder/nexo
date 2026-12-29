@@ -39,6 +39,15 @@ describe('AgentActivity', () => {
     expect(renderToString(<AgentActivity chunks={run} active />)).toContain('espera tu permiso');
     expect(renderToString(<AgentActivity chunks={run} />)).toContain('sin respuesta');
   });
+  it('shows a bar with the time only on a command that is running', () => {
+    const run = [tool('$ npm test'), tool('$ git commit -m x')];
+    const at = (command: string, s: number) => ({ command, startedAt: new Date(Date.now() - s * 1000).toISOString() });
+    const html = (running: ReturnType<typeof at>[], active = true) => renderToString(<AgentActivity chunks={run} active={active} running={running} />).replace(/<!-- -->/g, '');
+    expect(html([at('npm test', 130)])).toContain('En marcha desde hace 2 min 10 s');
+    expect(html([at('npm test', 130)])).not.toContain('comprobaciones');
+    expect(html([at('git commit -m x', 30)])).toContain('comprobaciones del proyecto');
+    for (const none of [html([]), html([at('npm test', 0)]), html([at('npm test', 130)], false)]) expect(none).not.toContain('progressbar');
+  });
   it("links only files of the task's own folder", () => {
     expect(taskPath('src/a.ts', 't1')).toBe('src/a.ts');
     expect(taskPath('/r/.hub/worktrees/t1/src/a.ts', 't1')).toBe('src/a.ts');

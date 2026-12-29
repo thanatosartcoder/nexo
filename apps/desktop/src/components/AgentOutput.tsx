@@ -48,6 +48,7 @@ export type OutputProps = {
 export function AgentOutput({ runKey, chunks, raw, active, taskId, worktreePath, canSeeChanges, fontSize }: OutputProps & { fontSize?: number }) {
   const openDiff = useHub((s) => s.openDiff);
   const openPreview = useHub((s) => s.openPreview);
+  const running = useHub((s) => s.runningCommands[runKey]);
   const links = useMemo<FileLinks>(
     () => ({
       taskId,
@@ -57,5 +58,5 @@ export function AgentOutput({ runKey, chunks, raw, active, taskId, worktreePath,
     }),
     [taskId, worktreePath, canSeeChanges, openDiff, openPreview],
   );
-  return raw ? <Terminal runKey={runKey} chunks={chunks} fontSize={fontSize} /> : <AgentActivity key={runKey} chunks={chunks} active={active} links={links} />;
+  return raw ? <Terminal runKey={runKey} chunks={chunks} fontSize={fontSize} /> : <AgentActivity key={runKey} chunks={chunks} active={active} running={running} links={links} />;
 }

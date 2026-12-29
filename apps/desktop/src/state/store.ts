@@ -70,7 +70,7 @@ import type {
   CodeGraphStats,
   CodeIndexStatus,
   BuildingPlan,
-  RoutePreview,
+  RoutePreview, RunningCommand,
 } from '@hub/shared';
 
 /** Max output chunks kept per run in memory (the core keeps the full log). */
@@ -201,6 +201,8 @@ interface HubState {
   diffs: Record<string, TaskDiff>;
   /** Fase 27: report screenshots by `runId/file`, base64; null when one could not be read. Kept only for the open drawer. */
   browserShots: Record<string, string | null>;
+  /** Shell commands running now, by run. */
+  runningCommands: Record<string, RunningCommand[]>;
   /** Fase 4: Arenas, the task whose Arena view is open and diffs per contender run. */
   arenas: ArenaView[];
   /** Worktrees screen (ADR-0016); undefined until listed. */
@@ -485,6 +487,7 @@ export const useHub = create<HubState>((set, get) => ({
   organizingCity: false,
   diffs: {},
   browserShots: {},
+  runningCommands: {},
   arenas: [],
   arenaDiffs: {},
   prs: [],
@@ -870,6 +873,7 @@ export const useHub = create<HubState>((set, get) => ({
                 arenaDiffs: {},
                 diffTaskId: undefined,
                 diffFile: undefined,
+                runningCommands: {},
                 filePreview: undefined,
                 arenaTaskId: undefined,
                 worktrees: undefined,
@@ -958,6 +962,9 @@ export const useHub = create<HubState>((set, get) => ({
         set({ output: { ...get().output, [e.runId]: e.chunks.slice(-OUTPUT_CAP) } });
         break;
       }
+      case 'run.commands':
+        set({ runningCommands: { ...get().runningCommands, [e.runId]: e.commands } });
+        break;
       case 'run.output': {
         let queue = pendingOutput.get(e.runId);
         if (!queue) {

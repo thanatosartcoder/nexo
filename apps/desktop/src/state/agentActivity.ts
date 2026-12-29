@@ -4,10 +4,12 @@
  * the Spanish lines of runs saved before Phase 18.
  */
 
+import type { RunningCommand } from '@hub/shared';
+
 export type Phrase =
   | 'start' | 'done' | 'doneErrors' | 'error'
   | 'read' | 'folder' | 'search' | 'edit' | 'write' | 'plan' | 'helper' | 'web'
-  | 'command' | 'runTests' | 'check' | 'build' | 'install' | 'gitLook' | 'git' | 'github'
+  | 'command' | 'runTests' | 'check' | 'build' | 'install' | 'gitLook' | 'commit' | 'git' | 'github'
   | 'pageOpen' | 'pageBack' | 'pageLook' | 'pageFind' | 'pageClick' | 'pageType' | 'pageWait' | 'pageSize' | 'pageLogs' | 'pageShot' | 'pageOther'
   | 'projectNotes' | 'memorySearch' | 'handoffRead' | 'handoffWrite' | 'decision' | 'stepResult' | 'testReport' | 'tool'
   | 'denied' | 'deniedChained' | 'deniedNotListed' | 'failed' | 'commandFailed' | 'continuing'
@@ -66,6 +68,7 @@ const FILES = new Set<Phrase>(['read', 'edit', 'write']);
 const GIT_LOOK = /^git (status|diff|log|show|rev-parse|blame|ls-files|merge-base|branch( (--show-current|--list|-a|-v+))?$)/;
 const COMMANDS: [RegExp, Phrase][] = [
   [GIT_LOOK, 'gitLook'],
+  [/^git commit\b/, 'commit'],
   [/^git\b/, 'git'],
   [/^gh \S+ (view|list|checks|diff|status)\b/, 'github'],
   [/^(\S*\/)?(pest|phpunit|vitest|jest|pytest)\b|^playwright test\b|^(npm|pnpm|yarn) (run )?test\b|^(cargo|go) test\b|^php artisan test\b/, 'runTests'],
@@ -82,7 +85,7 @@ const FILTER = /^(cd|head|tail|wc|sort|uniq|echo)\b/;
 export function commandPhrase(command: string): Phrase {
   const bare = command.replace(/\s*\d?>(&\d|\s*\/dev\/null)/g, '');
   // Quoted text is not syntax, except that double quotes still run $( ) and backticks.
-  const plain = bare.replace(/'[^']*'/g, 'Q').replace(/"(?:[^"\\]|\\.)*"/g, (q) => (/\$\(|`/.test(q) ? q : 'Q'));
+  const plain = bare.replace(/'[^']*'/g, 'Q').replace(/"(?:[^"\\]|\\.)*("|…$)/g, (q) => (/\$\(|`/.test(q) ? q : 'Q'));
   if (/[>`\n⏎]|\$\(|<\(|(^|[^&])&([^&]|$)|\s-(delete|exec\w*|ok\w*|fprint\w*)\b|\bsed\b.*\s(-\w*i|--in-place)|\s--(fix|write|output)\b/.test(plain)) return 'command';
   const parts = plain
     .split(/&&|\|\||[;|]/)
@@ -263,6 +266,21 @@ export function summarize(items: readonly ActivityItem[]): Summary {
   sum.read += read.size;
   sum.edited += edited.size;
   return sum;
+}
+
+/** Which steps are running now: the latest one with each command, and since when. */
+export function runningSteps(items: readonly ActivityItem[], running: readonly RunningCommand[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const { command, startedAt } of running) {
+    for (let i = items.length - 1; i >= 0; i--) {
+      const s = items[i]!;
+      if (s.kind !== 'step' || !s.command || out.has(i) || isProblem(s) || !sameCommand(s.command, command)) continue;
+      // While it waits for the person nothing runs.
+      if (s.permission !== 'waiting') out.set(i, startedAt);
+      break;
+    }
+  }
+  return out;
 }
 
 /** Adds `chunks` to `before` (left untouched) and returns all the steps. */
