@@ -226,7 +226,7 @@ export function ArenaView() {
 
   return (
     <div className="fixed inset-0 z-50 grid grid-rows-[minmax(0,1fr)] place-items-center bg-[rgb(10_8_6/0.6)] p-8 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && openArena(undefined)}>
-      <section role="dialog" aria-modal="true" aria-label={t('arena.dialogLabel', { title: task?.title ?? taskId })} className="glass flex h-full max-h-[880px] w-full max-w-[1400px] flex-col rounded-[var(--radius-canvas)] !bg-[rgb(30_23_18/0.96)]">
+      <section role="dialog" aria-modal="true" aria-label={t('arena.dialogLabel', { title: task?.title ?? taskId })} className="glass flex h-full max-h-[880px] w-full max-w-[1400px] flex-col rounded-[var(--radius-canvas)] !bg-panel-solid/95">
         <header className="flex items-center gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0 flex-1">
             <p className="label-mono">

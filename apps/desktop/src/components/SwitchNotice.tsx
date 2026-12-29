@@ -34,7 +34,7 @@ export function SwitchNotice() {
         role="alertdialog"
         aria-labelledby="switch-title"
         aria-describedby="switch-desc"
-        className="glass pointer-events-auto w-[520px] overflow-hidden rounded-[var(--radius-canvas)] !bg-[rgb(36_27_21/0.85)]"
+        className="glass pointer-events-auto w-[520px] overflow-hidden rounded-[var(--radius-canvas)] !bg-panel-solid/95"
       >
         <div className="flex items-center gap-5 p-5">
           <div className="relative flex w-[132px] shrink-0 items-center justify-between">
