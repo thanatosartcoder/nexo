@@ -22,10 +22,12 @@
     "@hub/router": "workspace:*",
     "@hub/shared": "workspace:*",
     "@hub/workflows": "workspace:*",
+    "@playwright/mcp": "0.0.88",
     "croner": "^11.1.0",
     "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",

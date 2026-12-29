@@ -1,0 +1,247 @@
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import { HubError, msg } from '@hub/shared';
+
+const require = createRequire(import.meta.url);
+const PREFIX = 'nexo-browser-';
+const OWNER_FILE = 'nexo.json';
+const START_MS = 20_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The window of each task whose flow uses the browser (Fase 27). */
+export interface BrowserWindows {
+  open(taskId: string, url: URL, hosts: string[]): Promise<void>;
+  isOpen(taskId: string): Promise<boolean>;
+  endpoint(taskId: string): string | undefined;
+  close(taskId: string): Promise<void>;
+  closeAll(): void;
+}
+
+function playwrightChromium(): string | undefined {
+  const root = process.platform === 'darwin' ? join(homedir(), 'Library/Caches/ms-playwright') : join(homedir(), '.cache/ms-playwright');
+  if (!existsSync(root)) return undefined;
+  const builds = readdirSync(root)
+    .filter((n) => /^chromium-\d+$/.test(n))
+    .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)));
+  const inside = [
+    'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+    'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
+    'chrome-linux64/chrome',
+    'chrome-linux/chrome',
+  ];
+  return builds.flatMap((b) => inside.map((p) => join(root, b, p))).find((p) => existsSync(p));
+}
+
+/** Google Chrome or Chromium if installed, else the Chromium that Playwright downloads. */
+export function findBrowser(): string | undefined {
+  const mac = ['Google Chrome', 'Chromium'].flatMap((n) => ['/Applications', join(homedir(), 'Applications')].map((d) => `${d}/${n}.app/Contents/MacOS/${n}`));
+  const linux = (process.env.PATH ?? '').split(delimiter).flatMap((d) => ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].map((n) => join(d, n)));
+  return (process.platform === 'darwin' ? mac : linux).find((p) => existsSync(p)) ?? playwrightChromium();
+}
+
+const mcpPackage = () => require.resolve('@playwright/mcp/package.json');
+
+/**
+ * MCP entry that drives an open window. It runs from the output folder, with the client's roots ignored, so
+ * screenshots land there even when the agent names them, never in the worktree.
+ */
+export function browserMcpServer(endpoint: string, outputDir: string): { command: string; args: string[] } {
+  mkdirSync(outputDir, { recursive: true });
+  const cli = join(dirname(mcpPackage()), 'cli.js');
+  return {
+    command: '/bin/sh',
+    args: ['-c', 'cd "$0" && exec "$@"', outputDir, process.execPath, cli, '--cdp-endpoint', endpoint, '--output-dir', outputDir, '--ignore-roots'],
+  };
+}
+
+/** Downloads Playwright's Chromium. `--no-remove` keeps the browsers other projects use. */
+export async function installChromium(): Promise<void> {
+  const cli = join(dirname(createRequire(mcpPackage()).resolve('playwright/package.json')), 'cli.js');
+  await promisify(execFile)(process.execPath, [cli, 'install', 'chromium', '--no-shell', '--no-remove'], { timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Removes a throwaway profile. Never throws: it also runs from event handlers and on exit. */
+function discard(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  } catch {
+    // A browser helper still writing: it is in the temp folder, the OS clears it.
+  }
+}
+
+/** Ends a window's process and removes its profile. */
+async function end({ child, dir }: Launch): Promise<void> {
+  // Without a pid the spawn failed and there is no exit to wait for.
+  if (child.pid && child.exitCode === null && !child.signalCode) {
+    const gone = new Promise<void>((r) => child.once('exit', () => r()));
+    child.kill('SIGTERM');
+    await Promise.race([gone, sleep(3_000)]);
+    if (child.exitCode === null && !child.signalCode) {
+      child.kill('SIGKILL');
+      await gone;
+    }
+  }
+  discard(dir);
+}
+
+/** Windows left behind by a core that was killed: closed only if that core is gone and the process is that browser. */
+export function sweepStaleBrowsers(): void {
+  for (const name of readdirSync(tmpdir()).filter((n) => n.startsWith(PREFIX))) {
+    const dir = join(tmpdir(), name);
+    try {
+      const { owner, browser } = JSON.parse(readFileSync(join(dir, OWNER_FILE), 'utf8')) as { owner: number; browser: number };
+      if (alive(owner)) continue;
+      if (alive(browser)) {
+        const cmd = execFileSync('ps', ['-o', 'command=', '-p', String(browser)], { encoding: 'utf8' });
+        if (cmd.includes(dir)) process.kill(browser, 'SIGKILL');
+      }
+      discard(dir);
+    } catch {
+      // Not ours, or already gone.
+    }
+  }
+}
+
+interface Launch {
+  child: ChildProcess;
+  dir: string;
+}
+
+interface Session extends Launch {
+  endpoint: string;
+  rule: string;
+}
+
+export class BrowserSessions implements BrowserWindows {
+  private readonly sessions = new Map<string, Session>();
+  private readonly opening = new Map<string, Promise<void>>();
+  /** Windows still starting: not usable yet, but `closeAll` must reach them. */
+  private readonly launching = new Set<Launch>();
+
+  constructor(private readonly opts: { headless?: boolean } = {}) {}
+
+  endpoint(taskId: string): string | undefined {
+    return this.sessions.get(taskId)?.endpoint;
+  }
+
+  private async pages(s: Session): Promise<number> {
+    try {
+      const res = await fetch(`${s.endpoint}/json/list`, { signal: AbortSignal.timeout(2_000) });
+      return ((await res.json()) as { type: string }[]).filter((t) => t.type === 'page').length;
+    } catch {
+      return 0;
+    }
+  }
+
+  async isOpen(taskId: string): Promise<boolean> {
+    const s = this.sessions.get(taskId);
+    return !!s && (await this.pages(s)) > 0;
+  }
+
+  /** Opens the task's window, or brings back the one it already has. Concurrent calls share one launch. */
+  open(taskId: string, url: URL, hosts: string[]): Promise<void> {
+    const pending = this.opening.get(taskId);
+    if (pending) return pending;
+    const p = this.doOpen(taskId, url, hosts).finally(() => this.opening.delete(taskId));
+    this.opening.set(taskId, p);
+    return p;
+  }
+
+  private async doOpen(taskId: string, url: URL, hosts: string[]): Promise<void> {
+    // The browser itself refuses every other host, whatever the agent tries.
+    const rule = ['MAP * ~NOTFOUND', ...new Set([url.hostname, ...hosts])].map((h, i) => (i ? `EXCLUDE ${h}` : h)).join(' , ');
+    const current = this.sessions.get(taskId);
+    if (current?.rule === rule) {
+      if ((await this.pages(current)) > 0) return;
+      const res = await fetch(`${current.endpoint}/json/new?${encodeURIComponent(url.href)}`, { method: 'PUT' }).catch(() => undefined);
+      if (res?.ok) return;
+    }
+    if (current) await this.stop(taskId);
+
+    const bin = findBrowser();
+    if (!bin) throw new HubError(msg('browser.noBrowser'));
+    const dir = mkdtempSync(join(tmpdir(), PREFIX)); // 0700
+    const child = spawn(
+      bin,
+      [
+        `--user-data-dir=${dir}`,
+        '--remote-debugging-port=0',
+        `--host-resolver-rules=${rule}`,
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-sync',
+        '--use-mock-keychain',
+        ...(this.opts.headless ? ['--headless=new'] : ['--new-window']),
+        url.href,
+      ],
+      { stdio: 'ignore' },
+    );
+    let failure: string | undefined;
+    child.once('error', (err) => (failure = err.message));
+    child.once('exit', (code) => {
+      failure ??= `exit ${code}`;
+      if (this.sessions.get(taskId)?.child === child) this.sessions.delete(taskId);
+      discard(dir);
+    });
+    const launch: Launch = { child, dir };
+    this.launching.add(launch);
+    try {
+      if (child.pid) writeFileSync(join(dir, OWNER_FILE), JSON.stringify({ owner: process.pid, browser: child.pid }));
+      const portFile = join(dir, 'DevToolsActivePort');
+      const deadline = Date.now() + START_MS;
+      while (!failure && Date.now() < deadline) {
+        const port = existsSync(portFile) ? Number(readFileSync(portFile, 'utf8').split('\n')[0]) : 0;
+        if (port) {
+          const s: Session = { child, dir, rule, endpoint: `http://127.0.0.1:${port}` };
+          if ((await this.pages(s)) > 0) {
+            this.sessions.set(taskId, s);
+            return;
+          }
+        }
+        await sleep(150);
+      }
+      throw new HubError(msg('browser.openFailed', { detail: failure ?? 'timeout' }));
+    } catch (err) {
+      await end(launch);
+      throw err;
+    } finally {
+      this.launching.delete(launch);
+    }
+  }
+
+  /** Waits for a window that is still opening, so none appears after the task is closed. */
+  async close(taskId: string): Promise<void> {
+    await this.opening.get(taskId)?.catch(() => {});
+    await this.stop(taskId);
+  }
+
+  private async stop(taskId: string): Promise<void> {
+    const s = this.sessions.get(taskId);
+    if (!s) return;
+    this.sessions.delete(taskId);
+    await end(s);
+  }
+
+  /** Synchronous: the core exits right after. */
+  closeAll(): void {
+    for (const s of [...this.sessions.values(), ...this.launching]) {
+      s.child.kill('SIGKILL');
+      discard(s.dir);
+    }
+    this.sessions.clear();
+  }
+}

@@ -414,6 +414,13 @@ export const MSG_EN = {
   'permission.pathOutside': 'path outside the worktree ({path})',
   'permission.notAllowed': 'command is not in the allowed list (Settings · Allowed commands): {command}',
   'permission.notInList': 'command outside the allowed list',
+  // Browser testing (Fase 27).
+  'browser.noUrl': 'This step uses the browser, but there is no address to test. Set it in the task or in Settings.',
+  'browser.badUrl': '“{url}” is not a valid http or https address.',
+  'browser.unreachable': '{url} does not respond ({detail}). Start your app and resume the flow.',
+  'browser.httpError': '{url} answers with error {status}. Fix it and resume the flow.',
+  'browser.noBrowser': 'Neither Google Chrome nor Chromium was found. Open Doctor to install Chromium.',
+  'browser.openFailed': 'The browser could not be opened: {detail}',
 } as const;
 
 export type MsgCode = keyof typeof MSG_EN;

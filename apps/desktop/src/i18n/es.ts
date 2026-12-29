@@ -2520,6 +2520,14 @@ export const es = {
       notAllowed: 'comando no está en la lista permitida (Ajustes · Comandos permitidos): {command}',
       notInList: 'comando fuera de la lista permitida',
     },
+    browser: {
+      noUrl: 'Este paso usa el navegador, pero no hay dirección para probar. Ponla en la tarea o en Ajustes.',
+      badUrl: '«{url}» no es una dirección http o https válida.',
+      unreachable: '{url} no responde ({detail}). Arranca tu aplicación y reanuda el flujo.',
+      httpError: '{url} responde con el error {status}. Corrígelo y reanuda el flujo.',
+      noBrowser: 'No encontré Google Chrome ni Chromium. Abre Doctor para instalar Chromium.',
+      openFailed: 'No se pudo abrir el navegador: {detail}',
+    },
     ci: {
       triggerUnavailable:
         'Hay flujos con disparador de fallo de CI, pero no puedo leer GitHub Actions: revisa que `gh` esté instalado y con sesión (`gh auth login`).',
