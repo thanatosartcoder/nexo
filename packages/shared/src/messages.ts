@@ -80,6 +80,12 @@ export const MSG_EN = {
   'flow.taskAlreadyRunning': 'The task already has a run in progress.',
   'flow.approveFirst': 'This step is waiting for your approval: approve it or ask for changes.',
   'flow.notWaitingApproval': 'This flow is not waiting for approval.',
+  'flow.browserLoginWaiting': 'Log in to your app in the browser window and confirm to start the check.',
+  'flow.browserLoginPending': 'Flow “{flow}” is waiting for you to log in in the browser.',
+  'flow.browserLoginFirst': 'This step is waiting for you: log in in the browser window and confirm.',
+  'flow.notWaitingLogin': 'This flow is not waiting for you to log in.',
+  'flow.browserOpening': 'The browser window is still opening.',
+  'flow.browserWindowClosed': 'The browser window is closed: open it again and log in.',
   'flow.changesMissing': 'Say which changes are needed.',
   'flow.noPreviousStep': 'There is no previous step to go back to.',
   'flow.generateFailed':

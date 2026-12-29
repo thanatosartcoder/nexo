@@ -8,6 +8,7 @@ import {
   nestMsg,
   noticeEvent,
   toErrorMsg,
+  type BrowserLoginView,
   type CheckpointView,
   type FileDiff,
   type HubEvent,
@@ -59,6 +60,18 @@ export interface StepContext {
   promptSlug?: string;
   /** flow.rules + step.rules, deduplicated. */
   ruleSlugs?: string[];
+  /** The step checks the app in the person's browser window (Fase 27). */
+  browser?: boolean;
+  /** The person confirmed the login for this launch; without it a browser step must not start. */
+  browserReady?: boolean;
+}
+
+/** The browser window of a task (Fase 27). */
+export interface BrowserHost {
+  /** Checks the address and opens the window; throws a HubError when either fails. */
+  open(taskId: string): Promise<{ url: string; fromRepo: boolean; hints?: string }>;
+  isOpen(taskId: string): Promise<boolean>;
+  close(taskId: string): Promise<void>;
 }
 
 export interface EngineHost {
@@ -91,9 +104,19 @@ export interface EngineHost {
   snapshotWorktree?(taskId: string): Promise<string | undefined>;
   /** Files changed in the task's worktree since `fromTree`; undefined when it can't be computed (Fase 26). */
   stepDiff?(taskId: string, fromTree: string): Promise<FileDiff[] | undefined>;
+  /** Window for browser steps; without it they pause instead of starting (Fase 27). */
+  browser?: BrowserHost;
 }
 
-type Outcome = { ok: boolean; cancelled: boolean; quotaExhausted: boolean; error?: string; reportedFailure?: boolean };
+type Outcome = {
+  ok: boolean;
+  cancelled: boolean;
+  quotaExhausted: boolean;
+  error?: string;
+  reportedFailure?: boolean;
+  /** Why a browser step could not check the task: the person has to log in again (Fase 27). */
+  browserBlocked?: string;
+};
 
 function parseAttempts(raw: unknown): Record<string, number> {
   if (typeof raw !== 'string' || !raw) return {};
@@ -124,6 +147,22 @@ function parseCheckpoint(raw: unknown): CheckpointView | undefined {
   if (typeof raw !== 'string' || !raw) return undefined;
   try {
     return JSON.parse(raw) as CheckpointView;
+  } catch {
+    return undefined;
+  }
+}
+
+/** How to start the step once the person confirms (Fase 27). */
+interface BrowserLaunch {
+  model?: string;
+  note?: string;
+  keepBase?: boolean;
+}
+
+function parseJson<T>(raw: unknown): T | undefined {
+  if (typeof raw !== 'string' || !raw) return undefined;
+  try {
+    return JSON.parse(raw) as T;
   } catch {
     return undefined;
   }
@@ -188,6 +227,10 @@ export class WorkflowEngine {
   private readonly alerted = new Set<string>();
   /** In-flight parallel step groups keyed by workflowRunId (Fase 6.4). */
   private readonly parallelRuns = new Map<string, ParallelState>();
+  /** Flows whose window is opening right now. In memory: after a restart the person can simply open it again. */
+  private readonly openingLogin = new Set<string>();
+  /** The latest launch of each flow: an older one still being prepared must not start its agent (Fase 27). */
+  private readonly launches = new Map<string, symbol>();
 
   constructor(private readonly h: EngineHost) {}
 
@@ -200,6 +243,11 @@ export class WorkflowEngine {
   /** A supervised flow stopped after a step that finished well (Fase 26). */
   private isCheckpoint(row: Record<string, any>): boolean {
     return row.status === 'paused' && row.note === 'checkpoint';
+  }
+
+  /** Stopped until the person logs in and confirms (Fase 27). */
+  private isBrowserLogin(row: Record<string, any>): boolean {
+    return row.status === 'paused' && row.note === 'browser_login';
   }
 
   private isWaitingApproval(row: Record<string, any>, flow: Flow): boolean {
@@ -225,6 +273,7 @@ export class WorkflowEngine {
     };
     const waitingApproval = this.isWaitingApproval(row, flow);
     const checkpoint = this.isCheckpoint(row);
+    const browserLogin = this.isBrowserLogin(row);
     const steps: WorkflowStepView[] = flow.steps.map((s, i) => {
       const mine = runs.filter((r) => r.step === i);
       let state: WorkflowStepView['state'] = 'pending';
@@ -317,13 +366,15 @@ export class WorkflowEngine {
     const curStep = flow.steps[row.step];
     // Approval: the person's own message is shown as-is; without one, a coded default.
     const approvalText = waitingApproval && !checkpoint && curStep && !isParallelStep(curStep) ? curStep.message?.trim() || undefined : undefined;
-    const noteMsg = checkpoint && curStep
-      ? msg('flow.checkpointWaiting', stepParams(curStep))
-      : waitingApproval
-        ? approvalText
-          ? undefined
-          : msg('flow.approvalWaiting')
-        : noteMsgOf(row);
+    const noteMsg = browserLogin
+      ? msg('flow.browserLoginWaiting')
+      : checkpoint && curStep
+        ? msg('flow.checkpointWaiting', stepParams(curStep))
+        : waitingApproval
+          ? approvalText
+            ? undefined
+            : msg('flow.approvalWaiting')
+          : noteMsgOf(row);
     const checkpointView = checkpoint ? parseCheckpoint(row.checkpoint) : undefined;
     const note = approvalText ?? noteMsg?.message ?? row.note;
     return {
@@ -332,7 +383,7 @@ export class WorkflowEngine {
       name: row.name,
       module: task?.module ?? '—',
       taskId: row.task_id,
-      status: waitingApproval ? 'waiting_approval' : row.status,
+      status: waitingApproval || browserLogin ? 'waiting_approval' : row.status,
       step: row.step,
       steps,
       tokens: runs.reduce((a, r) => a + r.tokens, 0),
@@ -342,6 +393,9 @@ export class WorkflowEngine {
       startedAt: row.started_at,
       supervised: row.supervised === 1,
       ...(checkpointView ? { checkpoint: checkpointView } : {}),
+      ...(browserLogin
+        ? { browserLogin: { ...parseJson<Omit<BrowserLoginView, 'opening'>>(row.browser_wait), opening: this.openingLogin.has(row.id) } }
+        : {}),
     };
   }
 
@@ -373,8 +427,9 @@ export class WorkflowEngine {
       system: stepSystemPrompt(flow, i, branchIndex) + guide,
       maxTokens: step.maxTokens,
       worktree: flow.options.worktree,
-      contextHub: !step.mcp || step.mcp.includes('context-hub'),
+      contextHub: !!step.browser || !step.mcp || step.mcp.includes('context-hub'),
       ...(step.prompt ? { promptSlug: step.prompt } : {}),
+      ...(step.browser ? { browser: true } : {}),
       ruleSlugs: [...new Set([...(flow.rules ?? []), ...(step.rules ?? [])])],
     };
   }
@@ -509,8 +564,12 @@ export class WorkflowEngine {
     return true;
   }
 
-  private async startStep(wfId: string, i: number, opts: { model?: string; note?: string; keepBase?: boolean } = {}): Promise<void> {
+  private async startStep(wfId: string, i: number, opts: BrowserLaunch & { browserReady?: boolean } = {}): Promise<void> {
     const row = this.h.repo.workflowRun(wfId)!;
+    // Cancelled while the caller was stopping a run or cleaning up: nothing starts.
+    if (row.status === 'cancelled') return;
+    const launch = Symbol();
+    this.launches.set(wfId, launch);
     const flow = this.def(row);
     const step = flow.steps[i]!;
     if (isParallelStep(step)) return this.startParallelStep(wfId, i, step, opts);
@@ -532,6 +591,7 @@ export class WorkflowEngine {
       return;
     }
     if (step.role === 'arena') return this.startArenaStep(wfId, i);
+    if (step.browser && !opts.browserReady) return this.waitForLogin(wfId, i, { model: opts.model, note: opts.note, keepBase: opts.keepBase });
     const model = opts.model ?? this.pickModel(step, undefined, !!row.auto);
     if (!model) {
       if (this.waitForQuota(wfId, i, step, !!row.auto)) return;
@@ -550,21 +610,44 @@ export class WorkflowEngine {
     this.emitView(wfId);
     if (!(await this.recordBase(wfId, i, !!opts.keepBase))) return;
     const ctx = this.contextFor(row, flow, i);
+    if (step.browser) ctx.browserReady = true;
     const task = this.h.repo.taskRow(row.task_id)!;
     const intro = WorkflowEngine.withPrompt(
       AGENT.stepHeader({ n: i + 1, total: flow.steps.length, flowName: flow.name, label: agentStepLabel(step), note: opts.note }),
       await this.stepPromptText(row.task_id, step),
     );
 
+    let handoff: Handoff | undefined;
+    let prompt: string;
     if (i === 0 && !opts.note) {
-      const prompt = [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n');
-      await this.h.startRun(row.task_id, { model, prompt, step: ctx });
+      prompt = [intro, '', task.title, task.description].filter((x) => x !== undefined && x !== null).join('\n');
     } else {
-      const handoff = await this.h.handoffFor(row.task_id);
-      await this.h.startRun(row.task_id, { model, handoff, prompt: await this.h.handoffPrompt(row.task_id, handoff, intro), step: ctx });
+      handoff = await this.h.handoffFor(row.task_id);
+      prompt = await this.h.handoffPrompt(row.task_id, handoff, intro);
     }
+    // Paused, cancelled or launched again while preparing: a confirmed login is only good for its own launch.
+    const current = () => {
+      const now = this.h.repo.workflowRun(wfId);
+      return this.launches.get(wfId) === launch && now?.status === 'running' && now.step === i;
+    };
+    if (!current()) return;
+    const run = await this.h.startRun(row.task_id, { model, handoff, prompt, step: ctx }).catch((err) => {
+      if (current()) throw err;
+      return undefined;
+    });
+    if (!run) return;
+    if (!current() && this.h.activeRunIds(row.task_id).includes(run.id)) return this.dropRun(wfId, row.task_id, run.id);
     this.h.emit({ t: 'workflow.step', taskId: row.task_id, module: task.module ?? '', step: i + 1, total: flow.steps.length, role: step.role });
     this.emitView(wfId);
+  }
+
+  /** The flow stopped while this agent was being launched: it must not keep working. */
+  private async dropRun(wfId: string, taskId: string, runId: string): Promise<void> {
+    await this.h.stopRun(runId);
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row || row.status === 'running' || this.h.isRunning(taskId)) return;
+    this.h.repo.updateTask(taskId, { status: this.isBrowserLogin(row) ? 'review' : 'todo' });
+    this.h.emit({ t: 'task.updated', task: this.h.repo.task(taskId)! });
   }
 
   private async startParallelStep(wfId: string, i: number, group: ParallelFlowStep, opts: { note?: string; keepBase?: boolean } = {}): Promise<void> {
@@ -808,6 +891,95 @@ export class WorkflowEngine {
     return { taskId: row.task_id, available: true, files, scope };
   }
 
+  // ── Browser steps: the person logs in first (Fase 27) ─────────────────────
+
+  /**
+   * Opens the window and stops until the person confirms. Every launch of a browser step goes through here;
+   * no agent runs meanwhile, so waiting costs nothing.
+   */
+  private async waitForLogin(wfId: string, i: number, launch: BrowserLaunch, reason?: string): Promise<void> {
+    const extra = reason ? { reason } : {};
+    // Paused before anything else, so nothing can start the step while the window opens.
+    this.openingLogin.add(wfId);
+    this.launches.delete(wfId);
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'paused', note: 'browser_login', waitUntil: null, browserLaunch: launch, browserWait: extra });
+    this.emitView(wfId);
+    const row = this.h.repo.workflowRun(wfId)!;
+    const taskId: string = row.task_id;
+    const waiting = () => {
+      const now = this.h.repo.workflowRun(wfId);
+      return !!now && this.isBrowserLogin(now) && now.step === i;
+    };
+    try {
+      // Always fails asynchronously: onRunFinished's caller sets the task's status right after this returns.
+      const target = await (this.h.browser?.open(taskId) ?? Promise.reject(new HubError(msg('browser.noBrowser'))));
+      // Cancelled while it was opening.
+      if (!waiting()) return void (await this.h.browser?.close(taskId));
+      this.h.repo.updateWorkflowRun(wfId, { browserWait: { ...target, ...extra } });
+    } catch (err) {
+      if (waiting()) this.finish(wfId, 'paused', toErrorMsg(err));
+      return;
+    } finally {
+      this.openingLogin.delete(wfId);
+    }
+    if (!this.h.isRunning(taskId)) {
+      this.h.repo.updateTask(taskId, { status: 'review' });
+      this.h.emit({ t: 'task.updated', task: this.h.repo.task(taskId)! });
+    }
+    this.h.emit(noticeEvent('warn', msg('flow.browserLoginPending', { flow: this.def(row).name })));
+    this.emitView(wfId);
+  }
+
+  private loginRow(wfId: string): Record<string, any> {
+    const row = this.h.repo.workflowRun(wfId);
+    if (!row) throw new HubError(msg('flow.runGone'));
+    if (!this.isBrowserLogin(row)) throw new HubError(msg('flow.notWaitingLogin'));
+    return row;
+  }
+
+  /** Opens the window again (closed by hand, or Nexo restarted). */
+  async browserOpen(wfId: string): Promise<void> {
+    const row = this.loginRow(wfId);
+    if (this.openingLogin.has(wfId)) return;
+    const reason = parseJson<BrowserLoginView>(row.browser_wait)?.reason;
+    await this.waitForLogin(wfId, row.step, parseJson<BrowserLaunch>(row.browser_launch) ?? {}, reason);
+  }
+
+  /** The person logged in: the only way a browser step starts. Valid for this one launch. */
+  async browserReady(wfId: string): Promise<void> {
+    const check = () => {
+      const row = this.loginRow(wfId);
+      if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
+      if (this.openingLogin.has(wfId)) throw new HubError(msg('flow.browserOpening'));
+      return row;
+    };
+    if (!(await this.h.browser?.isOpen(check().task_id))) throw new HubError(msg('flow.browserWindowClosed'));
+    // A second click, a cancel or a reopen may have won while the window was being checked.
+    const row = check();
+    const launch = parseJson<BrowserLaunch>(row.browser_launch) ?? {};
+    this.h.repo.updateWorkflowRun(wfId, { status: 'running', noteMsg: null, browserLaunch: null, browserWait: null });
+    this.h.repo.updateTask(row.task_id, { status: 'running' });
+    this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+    await this.startStep(wfId, row.step, { ...launch, browserReady: true }).catch((err) => {
+      this.finish(wfId, 'failed', toErrorMsg(err));
+      throw err;
+    });
+  }
+
+  /** A run launched outside the engine (provider switch, undo) on a browser step also waits. */
+  async holdForLogin(taskId: string, launch: BrowserLaunch): Promise<boolean> {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row || row.status !== 'running') return false;
+    const step = this.def(row).steps[row.step];
+    if (!step || isParallelStep(step) || !step.browser) return false;
+    await this.waitForLogin(row.id, row.step, { ...launch, keepBase: true });
+    return true;
+  }
+
+  isBrowserRun(runId: string): boolean {
+    return !!this.h.repo.browserReport(runId);
+  }
+
   /** The user picked the Arena winner: the flow goes on from its work. */
   arenaPicked(wfId: string, i: number): void {
     const row = this.h.repo.workflowRun(wfId);
@@ -833,6 +1005,10 @@ export class WorkflowEngine {
       this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
     }
     this.emitView(wfId);
+    if (status !== 'paused') {
+      this.launches.delete(wfId);
+      void this.h.browser?.close(row.task_id).catch(() => undefined);
+    }
   }
 
   async pause(taskId: string, note: Msg = msg('flow.pausedByUser')): Promise<void> {
@@ -923,6 +1099,7 @@ export class WorkflowEngine {
     // By code; rows paused before Fase 18 have no code and keep their stored Spanish note.
     const budgetStop = noteMsg ? noteMsg.code === 'flow.budgetExhausted' : typeof row.note === 'string' && row.note.startsWith('Presupuesto');
     const flow = this.def(row);
+    if (this.isBrowserLogin(row)) throw new HubError(msg('flow.browserLoginFirst'));
     if (this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.approveFirst'));
     if (budgetStop) {
       // +50 % of the original budget on top of what's already spent, at least +50 % of the limit.
@@ -937,13 +1114,16 @@ export class WorkflowEngine {
     // Stopped mid-step: the step's earlier work is in the worktree, so its base stays the original one.
     const sameStep = stepRuns.at(-1)?.step === row.step;
     this.h.emit(noticeEvent('info', msg(budgetStop ? 'flow.resumedBoost' : 'flow.resumed', { flow: flow.name })));
-    await this.startStep(row.id, row.step, { model, note: AGENT.stepNotes.resumed(budgetStop), keepBase: sameStep });
+    // The window could not open, so the step never started: keep what it was going to start with (note, model).
+    const held = parseJson<BrowserLaunch>(row.browser_launch);
+    await this.startStep(row.id, row.step, held ?? { model, note: AGENT.stepNotes.resumed(budgetStop), keepBase: sameStep });
   }
 
   async approve(wfId: string, note?: string, opts: { nextInstructions?: string; skipNext?: boolean } = {}): Promise<void> {
     const row = this.h.repo.workflowRun(wfId);
     if (!row) throw new HubError(msg('flow.runGone'));
     const flow = this.def(row);
+    if (this.isBrowserLogin(row)) throw new HubError(msg('flow.browserLoginFirst'));
     if (!this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.notWaitingApproval'));
     if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
     if (this.isCheckpoint(row)) return this.approveCheckpoint(wfId, row, flow, note, opts);
@@ -1011,6 +1191,7 @@ export class WorkflowEngine {
     const row = this.h.repo.workflowRun(wfId);
     if (!row) throw new HubError(msg('flow.runGone'));
     const flow = this.def(row);
+    if (this.isBrowserLogin(row)) throw new HubError(msg('flow.browserLoginFirst'));
     if (!this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.notWaitingApproval'));
     if (!note?.trim()) throw new HubError(msg('flow.changesMissing'));
     if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
@@ -1125,7 +1306,7 @@ export class WorkflowEngine {
     }
 
     // Paused (budget, user) while the step was finishing well: resume goes to the next step.
-    if (row.status === 'paused' && outcome.ok && i === row.step) {
+    if (row.status === 'paused' && outcome.ok && !outcome.browserBlocked && i === row.step) {
       if (i + 1 < flow.steps.length) this.h.repo.updateWorkflowRun(wfId, { step: i + 1 });
       else this.finish(wfId, 'done');
       return false;
@@ -1134,6 +1315,12 @@ export class WorkflowEngine {
     if (row.status !== 'running' || outcome.cancelled) return false;
     if (i !== row.step) return false;
 
+    if (outcome.browserBlocked) {
+      // Not a failure of the change: never goes to onFail or the fallback model.
+      const reason = outcome.browserBlocked;
+      this.h.track(this.waitForLogin(wfId, i, { note: AGENT.stepNotes.browserBlocked(reason), keepBase: true }, reason));
+      return true;
+    }
     if (outcome.ok) {
       if (i + 1 < flow.steps.length) {
         if (this.wantsCheckpoint(row, flow, i)) {
