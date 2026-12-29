@@ -214,7 +214,8 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
       };
       const raw = (call.rawInput ?? {}) as Json;
       let verdict = this.decide(info, raw, input);
-      if (!verdict.allow && info.kind === 'execute' && input.approveCommand) {
+      // agy labels MCP calls `execute`: a denied tool is not a shell command the person could approve.
+      if (!verdict.allow && info.kind === 'execute' && info.name !== 'call_mcp_tool' && input.approveCommand) {
         const cmd = String(raw.CommandLine ?? raw.command ?? info.title ?? '').trim();
         if (cmd) {
           const suggestedPrefix = verdict.canAlwaysAllow ? suggestCommandPrefix(cmd) : undefined;
