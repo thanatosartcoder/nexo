@@ -1,4 +1,5 @@
 mod core;
+mod editor;
 mod i18n;
 
 use core::{CoreManager, CoreStatus};
@@ -145,9 +146,16 @@ fn find_cli(bin: &str) -> Option<PathBuf> {
 /// Opens a Hub IA worktree in the user's editor or Terminal (Fase 7.2, 9.4).
 /// Strictly limited to directories directly inside `<repo>/.hub/worktrees/*`
 /// of an initialized Hub IA repository (works across all open repos in the Workspace).
+// Looking up a command may run a login shell: keep it off the IPC thread.
 #[tauri::command]
-fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result<(), String> {
-  let target = std::fs::canonicalize(&path).map_err(|_| i18n::tr().worktree_missing.to_string())?;
+async fn open_path(path: String, app: String) -> Result<(), String> {
+  tauri::async_runtime::spawn_blocking(move || open_worktree(&path, &app))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn open_worktree(path: &str, app: &str) -> Result<(), String> {
+  let target = std::fs::canonicalize(path).map_err(|_| i18n::tr().worktree_missing.to_string())?;
   let worktrees_dir = target
     .parent()
     .filter(|p| p.file_name().and_then(|n| n.to_str()) == Some("worktrees"))
@@ -183,42 +191,7 @@ fn open_path(_core: State<'_, CoreManager>, path: String, app: String) -> Result
   }
 
   let requested = app.trim();
-  if !requested.is_empty() && requested != "editor" {
-    if let Some(bin) = find_cli(requested) {
-      Command::new(bin)
-        .arg(&target_str)
-        .spawn()
-        .map_err(|e| i18n::fill(i18n::tr().open_failed, &[requested, &e.to_string()]))?;
-      return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    {
-      if Command::new("open").args(["-a", requested, &target_str]).spawn().is_ok() {
-        return Ok(());
-      }
-    }
-    return Err(i18n::fill(i18n::tr().editor_not_found, &[requested]));
-  }
-
-  for candidate in ["cursor", "code", "zed", "phpstorm", "subl"] {
-    if let Some(bin) = find_cli(candidate) {
-      Command::new(bin)
-        .arg(&target_str)
-        .spawn()
-        .map_err(|e| i18n::fill(i18n::tr().open_failed, &[candidate, &e.to_string()]))?;
-      return Ok(());
-    }
-  }
-  #[cfg(target_os = "macos")]
-  {
-    Command::new("open")
-      .arg(&target_str)
-      .spawn()
-      .map_err(|e| i18n::fill(i18n::tr().open_folder_failed, &[&e.to_string()]))?;
-    return Ok(());
-  }
-  #[cfg(not(target_os = "macos"))]
-  Err(i18n::tr().no_editor.to_string())
+  editor::open(if requested == "editor" { "" } else { requested }, &target)
 }
 
 /// Label of the menu-bar / tray window with the quota view (SPEC Fase 2 #6).
