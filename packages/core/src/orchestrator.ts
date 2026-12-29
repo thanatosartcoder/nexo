@@ -199,6 +199,12 @@ const FIX_OUTPUT_TAIL = 8000;
 /** One Chromium download at a time, shared by every open repository. */
 let chromiumDownload: Promise<unknown> | undefined;
 
+/** The end of what the installer printed: execFile's message also carries the command line and all of stderr. */
+function installerError(err: unknown): string {
+  const lines = (err instanceof Error ? err.message : String(err)).split(/[\r\n]+/).filter((l) => l.trim() && !l.startsWith('Command failed:'));
+  return lines.slice(-3).join(' ').slice(-300) || 'the installer stopped';
+}
+
 /**
  * Real orchestrator (Fase 1): tasks, runs through the official CLIs, usage and
  * quota tracking, the Context Hub and "Pasar la posta". Speaks the same HubEvent
@@ -2468,7 +2474,8 @@ export class Orchestrator {
       opencodeInstalled: this.cachedCliTools.some((t) => t.id === 'opencode' && t.installed),
       staleSteps,
       // Only for a repository that uses browser tests: a test address, or a saved flow with a browser step.
-      ...(settings.browser?.url || this.library.entries().some((f) => f.source === 'saved' && /\bbrowser: true\b/.test(f.yaml)) ? { browser: { path: findBrowser() } } : {}),
+      // Parallel groups cannot use the browser, so the top-level steps are all there is to look at.
+      ...(settings.browser?.url || this.library.valid().some((f) => f.flow.steps.some((s) => 'browser' in s && s.browser)) ? { browser: { path: findBrowser() } } : {}),
     });
     this.emit({ t: 'doctor.report', report });
   }
@@ -2517,12 +2524,14 @@ export class Orchestrator {
       await chromiumDownload;
       this.emit(noticeEvent('info', msg('doctor.browser.installed')));
     } catch (err) {
-      throw new HubError(msg('doctor.browser.failed', { detail: err instanceof Error ? err.message : String(err) }));
+      // Also after a failure: the desktop waits for a report, and the check stays there to retry.
+      // A report that fails too must not replace the download error.
+      if (!this.closed) await this.runDoctorDiagnostics(false).catch(() => undefined);
+      throw new HubError(msg('doctor.browser.failed', { detail: installerError(err) }));
     } finally {
       this.installingBrowser = false;
-      // Also after a failure: the desktop waits for a report, and the check stays there to retry.
-      await this.runDoctorDiagnostics(false);
     }
+    if (!this.closed) await this.runDoctorDiagnostics(false);
   }
 
   // ── GitHub PRs & CI panel (Plan 5, Fase 15) ────────────────────────────────

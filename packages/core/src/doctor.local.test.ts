@@ -90,7 +90,7 @@ describe('Doctor · local AI and stale steps', () => {
     const find = async (browser?: { path?: string }) => (await checks({ browser })).get('browser');
     expect(await find()).toBeUndefined();
     expect(await find({ path: '/x/chrome' })).toMatchObject({ status: 'ok', detailMsg: { code: 'doctor.browser.ready' } });
-    expect(await find({})).toMatchObject({ status: 'warn', fixAction: 'install-browser', detailMsg: { code: 'doctor.browser.missing' } });
+    expect(await find({})).toMatchObject({ category: 'cli', status: 'warn', fixAction: 'install-browser', detailMsg: { code: 'doctor.browser.missing' } });
   });
 
   it('places the new checks after the CLI checks and before cli:git', async () => {

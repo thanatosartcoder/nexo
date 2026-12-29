@@ -263,7 +263,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     const { path } = opts.browser;
     checks.push({
       id: 'browser',
-      category: 'ai',
+      category: 'cli',
       code: 'browser',
       status: path ? 'ok' : 'warn',
       detailMsg: path ? msg('doctor.browser.ready', { path }) : msg('doctor.browser.missing'),

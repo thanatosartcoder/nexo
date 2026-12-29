@@ -474,6 +474,19 @@ describe('browser check in Doctor (Fase 27)', () => {
     expect(await has()).toBe(true);
   });
 
+  it('reads browser steps from the parsed flows, not the YAML text', async () => {
+    const s = await setup('name: Plain\nsteps:\n  - { role: tester, model: claude-haiku-5-5 }\n');
+    s.orch.routing.updateSettings({ browser: {} });
+    const has = async (step: string) => {
+      writeFileSync(join(s.orch.repoPath, '.hub', 'flujos', 'web.yaml'), `name: Web\nsteps:\n${step}`);
+      s.orch.library.reload();
+      await s.orch.handle({ c: 'doctor.run' });
+      return report(s).report.checks.some((c) => c.code === 'browser');
+    };
+    expect(await has('  # browser: true\n  - { role: tester, model: claude-haiku-5-5 }\n')).toBe(false);
+    expect(await has('  - { role: tester, model: claude-haiku-5-5, browser: True }\n')).toBe(true);
+  });
+
   it('downloads once, even when pressed again while it runs, and checks again after', async () => {
     const i = installer();
     const s = await setup(WEB, [], {}, { installBrowser: i.installBrowser });
@@ -501,6 +514,42 @@ describe('browser check in Doctor (Fase 27)', () => {
     expect(i.calls).toHaveLength(2);
     i.calls[1]!.done();
     await again;
+  });
+
+  it('keeps only the end of what the installer printed', async () => {
+    const i = installer();
+    const s = await setup(WEB, [], {}, { installBrowser: i.installBrowser });
+    const detail = async (message: string) => {
+      const run = press(s);
+      i.calls.at(-1)!.fail(new Error(message));
+      await run;
+      const error = s.events.findLast((e) => e.t === 'error') as Extract<HubEvent, { t: 'error' }>;
+      return String(error.msg.params?.detail);
+    };
+    expect(await detail('Command failed: /x/node cli.js install chromium\none\ntwo\n\nthree\r\nfour\n')).toBe('two three four');
+    expect(await detail('Command failed: /x/node cli.js install chromium\n')).toBe('the installer stopped');
+    expect(await detail(`${'x'.repeat(900)}END`)).toMatch(/^x{297}END$/);
+  });
+
+  it('shows the download error even when checking again fails', async () => {
+    const i = installer();
+    const s = await setup(WEB, [], {}, { installBrowser: i.installBrowser });
+    vi.spyOn(s.orch, 'runDoctorDiagnostics').mockRejectedValue(new Error('report broke'));
+    const run = press(s);
+    i.calls[0]!.fail(new Error('no network'));
+    await run;
+    expect(s.events.findLast((e) => e.t === 'error')).toMatchObject({ msg: { code: 'doctor.browser.failed', params: { detail: 'no network' } } });
+  });
+
+  it('does not check a repository closed during the download', async () => {
+    const i = installer();
+    const s = await setup(WEB, [], {}, { installBrowser: i.installBrowser });
+    const check = vi.spyOn(s.orch, 'runDoctorDiagnostics');
+    const run = press(s);
+    s.orch.close();
+    i.calls[0]!.done();
+    await run;
+    expect(check).not.toHaveBeenCalled();
   });
 
   it('shares one download between repositories', async () => {
