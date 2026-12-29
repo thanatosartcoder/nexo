@@ -335,6 +335,8 @@ export function TestUrlField({ task, worktreePath }: { task: Task; worktreePath?
   const send = useHub((s) => s.send);
   const repoUrl = useHub((s) => s.settings?.browser?.url);
   const [rejected, setRejected] = useState(() => hasCredentials(task.testUrl ?? ''));
+  // The address can change from outside (another window, the core): the warning follows it.
+  useEffect(() => setRejected(hasCredentials(task.testUrl ?? '')), [task.testUrl]);
   return (
     <div className="flex flex-col gap-2 rounded-[14px] border border-line px-3 py-2 text-xs">
       <label className="flex items-center gap-2">
@@ -352,7 +354,13 @@ export function TestUrlField({ task, worktreePath }: { task: Task; worktreePath?
             if (testUrl !== undefined) send({ c: 'task.update', taskId: task.id, testUrl });
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') {
+              // Undo the typing without closing the drawer (its Escape listener is on window).
+              e.stopPropagation();
+              e.currentTarget.value = task.testUrl ?? '';
+              setRejected(hasCredentials(e.currentTarget.value));
+            }
+            if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
           }}
           className="min-w-0 flex-1 bg-transparent font-mono text-xs text-text placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-cta/60"
         />
@@ -363,13 +371,14 @@ export function TestUrlField({ task, worktreePath }: { task: Task; worktreePath?
         </p>
       )}
       {worktreePath && (
-        <div className="flex items-center gap-2 text-text-muted">
-          <span className="min-w-0 flex-1 truncate" title={worktreePath}>
-            {t('tasks.drawer.testUrlHint')} <span className="font-mono">{worktreePath}</span>
-          </span>
-          <button type="button" aria-label={t('tasks.drawer.copyPath')} title={t('tasks.drawer.copyPath')} onClick={() => void navigator.clipboard?.writeText(worktreePath)} className="shrink-0 hover:text-text">
-            <Copy size={12} />
-          </button>
+        <div className="flex flex-col gap-1 text-text-muted">
+          <span>{t('tasks.drawer.testUrlHint')}</span>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 break-all font-mono">{worktreePath}</span>
+            <button type="button" aria-label={t('tasks.drawer.copyPath')} title={t('tasks.drawer.copyPath')} onClick={() => void navigator.clipboard?.writeText(worktreePath)} className="shrink-0 hover:text-text">
+              <Copy size={12} />
+            </button>
+          </div>
         </div>
       )}
     </div>

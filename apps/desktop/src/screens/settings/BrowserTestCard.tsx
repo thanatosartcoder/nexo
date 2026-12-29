@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useT } from '../../i18n';
-import { browserPatch, hasCredentials } from '../../state/browserAddress';
+import { browserPatch, hasCredentials, hostsText } from '../../state/browserAddress';
 import { useHub } from '../../state/store';
 import { cx } from '../../components/primitives';
 import { Section } from './shared';
@@ -14,12 +14,14 @@ export function BrowserTestCard() {
   const saved = useHub((s) => s.settings?.browser);
   const [url, setUrl] = useState(saved?.url ?? '');
   const [hints, setHints] = useState(saved?.hints ?? '');
-  const [hosts, setHosts] = useState((saved?.hosts ?? []).join('\n'));
+  const savedHosts = hostsText(saved);
+  const [hosts, setHosts] = useState(savedHosts);
   // One effect per field: saving the notes must not wipe a rejected address and its warning.
   useEffect(() => setUrl(saved?.url ?? ''), [saved?.url]);
   useEffect(() => setHints(saved?.hints ?? ''), [saved?.hints]);
-  useEffect(() => setHosts((saved?.hosts ?? []).join('\n')), [saved?.hosts]);
+  useEffect(() => setHosts(savedHosts), [savedHosts]);
   const rejected = hasCredentials(url);
+  const hostsRejected = hosts.split('\n').some(hasCredentials);
 
   const save = () => {
     const browser = browserPatch({ url, hints, hosts }, saved);
@@ -50,7 +52,12 @@ export function BrowserTestCard() {
       <textarea aria-label={t('settings.browser.hints')} rows={3} value={hints} onChange={(e) => setHints(e.target.value)} onBlur={save} className={cx(FIELD, 'rounded-[14px] py-2')} />
       <p className="mt-1.5 text-xs text-text-muted">{t('settings.browser.hintsNote')}</p>
       <p className="label-mono mb-2 mt-4">{t('settings.browser.hosts')}</p>
-      <textarea aria-label={t('settings.browser.hosts')} rows={3} spellCheck={false} value={hosts} onChange={(e) => setHosts(e.target.value)} onBlur={save} className={cx(FIELD, 'rounded-[14px] py-2 font-mono')} />
+      <textarea aria-label={t('settings.browser.hosts')} aria-invalid={hostsRejected || undefined} aria-describedby={hostsRejected ? 'browser-hosts-warning' : undefined} rows={3} spellCheck={false} value={hosts} onChange={(e) => setHosts(e.target.value)} onBlur={save} className={cx(FIELD, 'rounded-[14px] py-2 font-mono')} />
+      {hostsRejected && (
+        <p id="browser-hosts-warning" role="alert" className="mt-1.5 text-xs text-warning">
+          {t('settings.browser.credentials')}
+        </p>
+      )}
       <p className="mt-1.5 text-xs text-text-muted">{t('settings.browser.hostsNote')}</p>
       <p className="mt-2 text-xs text-warning">{t('settings.browser.warning')}</p>
     </Section>

@@ -8,6 +8,32 @@ export { roleGuide, roleName, stepLabel } from './roleLabels';
 
 type Obj = Record<string, any>;
 
+/** Step patch for a role change: drops the fields the new role cannot have. */
+export function roleChange(step: Obj, nextRole: string, defaultModel: string): Obj {
+  if (nextRole === 'approval') {
+    return {
+      role: 'approval',
+      model: undefined,
+      fallback: undefined,
+      maxTokens: undefined,
+      mcp: undefined,
+      instructions: undefined,
+      models: undefined,
+      pause: undefined,
+      browser: undefined,
+    };
+  }
+  return {
+    role: nextRole,
+    model: step.model || defaultModel,
+    message: undefined,
+    pause: nextRole === 'arena' ? undefined : step.pause,
+    browser: nextRole === 'tester' || nextRole === 'custom' ? step.browser : undefined,
+    // Arena needs its contenders: start with the step model and its fallback.
+    models: nextRole === 'arena' ? (step.models ?? [step.model || defaultModel, step.fallback].filter(Boolean)) : undefined,
+  };
+}
+
 export function draftFromEntry(entry: FlowEntry): FlowDraft {
   return {
     origin: entry.source,

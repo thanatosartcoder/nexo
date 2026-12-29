@@ -1,6 +1,6 @@
 import { MCP_SERVERS, ROLES, resolveGoto, type FlowRole } from '@hub/workflows';
 import { useHub } from '../state/store';
-import { issueFor, roleGuide, roleName, stepLabel, stepPath, useDraftActions, type DraftCheck } from '../state/flowDraft';
+import { issueFor, roleChange, roleGuide, roleName, stepLabel, stepPath, useDraftActions, type DraftCheck } from '../state/flowDraft';
 import { useT } from '../i18n';
 import { Field, ModelOptions, Select, TextArea, TextInput } from './fields';
 import { Toggle, cx } from './primitives';
@@ -33,32 +33,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
         <Select
           value={step.role ?? ''}
           invalid={!!err('rol')}
-          onChange={(e) => {
-            const nextRole = e.target.value;
-            if (nextRole === 'approval') {
-              setStep(index, {
-                role: 'approval',
-                model: undefined,
-                fallback: undefined,
-                maxTokens: undefined,
-                mcp: undefined,
-                instructions: undefined,
-                models: undefined,
-                pause: undefined,
-                browser: undefined,
-              });
-              return;
-            }
-            setStep(index, {
-              role: nextRole,
-              model: step.model || defaultModel,
-              message: undefined,
-              pause: nextRole === 'arena' ? undefined : step.pause,
-              browser: nextRole === 'tester' || nextRole === 'custom' ? step.browser : undefined,
-              // Arena needs its contenders: start with the step model and its fallback.
-              models: nextRole === 'arena' ? (step.models ?? [step.model || defaultModel, step.fallback].filter(Boolean)) : undefined,
-            });
-          }}
+          onChange={(e) => setStep(index, roleChange(step, e.target.value, defaultModel))}
         >
           {ROLES.map((r) => (
             <option key={r} value={r} className="bg-panel-solid">

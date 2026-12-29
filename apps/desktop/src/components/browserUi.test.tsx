@@ -2,7 +2,8 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../i18n';
 import { BrowserTestCard } from '../screens/settings/BrowserTestCard';
-import { browserPatch, hasCredentials, testUrlPatch } from '../state/browserAddress';
+import { browserPatch, hasCredentials, hostsText, testUrlPatch } from '../state/browserAddress';
+import { roleChange } from '../state/flowDraft';
 import { useHub } from '../state/store';
 import { StepFields } from './StepFields';
 import { TestUrlField } from './TaskDrawer';
@@ -37,6 +38,22 @@ describe('browser testing fields', () => {
     expect(html).toContain('http://a.test/');
     expect(html).toContain('/r/.hub/worktrees/t1');
     expect(html).not.toContain(WARNING);
+    // The task id is at the end of the path: it wraps instead of being cut off.
+    expect(html).toContain('break-all');
+    expect(html).not.toContain('truncate');
+  });
+  it('a step keeps the browser only in roles that can use it', () => {
+    const step = { role: 'tester', model: 'x', browser: true };
+    const after = (role: string) => ({ ...step, ...roleChange(step, role, 'm') }).browser;
+    expect(after('custom')).toBe(true);
+    expect(after('tester')).toBe(true);
+    for (const role of ['implementer', 'reviewer', 'arena', 'approval']) expect(after(role), role).toBeUndefined();
+  });
+  it('settings warn about a password among the allowed sites', () => {
+    Object.assign(initial, { settings: { browser: { hosts: ['a.test', 'https://me:secret@b.test'] } } });
+    const html = renderToString(<BrowserTestCard />);
+    expect(html).toContain(WARNING);
+    expect(html).toContain('aria-invalid="true"');
   });
   it('both address fields say why an address with a username is not accepted', () => {
     setSettings('https://me:secret@a.test/');
@@ -72,5 +89,18 @@ describe('addresses with credentials', () => {
     });
     expect(browserPatch({ url: 'https://me:secret@a.test', hints: 'seed', hosts: '' }, undefined)).toEqual({ hints: 'seed' });
     expect(browserPatch({ url: '', hints: '', hosts: '' }, before)).toEqual({});
+  });
+  it('settings keep the saved sites while one of them carries a password', () => {
+    const hosts = 'cdn.test\nhttps://me:secret@b.test';
+    const before = { hosts: ['a.test'] };
+    expect(browserPatch({ url: '', hints: '', hosts }, before)).toBeUndefined();
+    expect(browserPatch({ url: 'http://a.test', hints: 'seed', hosts }, before)).toEqual({ url: 'http://a.test', hints: 'seed', hosts: ['a.test'] });
+    expect(browserPatch({ url: 'http://a.test', hints: '', hosts }, undefined)).toEqual({ url: 'http://a.test' });
+  });
+  it('an equal list in a new array is the same draft source, so typing survives', () => {
+    // The card resets the sites field only when this value changes; the core rebuilds the array on every event.
+    expect(hostsText({ hosts: ['a.test', 'b.test'] })).toBe(hostsText({ hosts: ['a.test', 'b.test'] }));
+    expect(hostsText({ hosts: ['a.test'] })).not.toBe(hostsText({ hosts: ['b.test'] }));
+    expect(hostsText(undefined)).toBe('');
   });
 });
