@@ -71,6 +71,13 @@ describe('Per-task baseBranch (existing branch worktree, diff & merge without sw
       expect(diff.files.some((f) => f.path === 'src/pagos/app101.ts')).toBe(false);
       expect(diff.files.length).toBeGreaterThan(0);
 
+      // The Worktrees list counts against the same base, not against the branch checked out in the main repo.
+      await orch.handle({ c: 'worktrees.list' });
+      const listed = events.findLast((e): e is Extract<HubEvent, { t: 'worktrees.listed' }> => e.t === 'worktrees.listed')!.worktrees;
+      const mine = listed.find((w) => w.key === task.id)!;
+      expect(mine.ahead).toBe(0);
+      expect(mine.files + mine.untracked).toBe(diff.files.length);
+
       // Merge updates feature/APP-101-audit-owner atomically without touching main!
       await orch.handle({ c: 'task.merge', taskId: task.id });
       expect(orch.snapshot().tasks[0]?.status).toBe('done');

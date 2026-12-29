@@ -2049,11 +2049,12 @@ export class Orchestrator {
   /** Hub IA's worktrees and the task each one belongs to (ADR-0016). */
   async worktrees(): Promise<WorktreeView[]> {
     if (!this.useWorktrees) return [];
-    const facts = await listHubWorktrees(this.cfg.repoPath);
+    const arenaTask = (key: string) => /^(.+)--\d+$/.exec(key)?.[1];
+    const facts = await listHubWorktrees(this.cfg.repoPath, (key) => this.repo.task(arenaTask(key) ?? key)?.baseBranch);
     return facts
       .map((f) => {
-        const arena = /^(.+)--\d+$/.exec(f.key);
-        const taskId = arena ? arena[1]! : f.key;
+        const arena = arenaTask(f.key);
+        const taskId = arena ?? f.key;
         const task = this.repo.task(taskId);
         const last = task ? this.repo.lastRun(taskId) : undefined;
         return {
