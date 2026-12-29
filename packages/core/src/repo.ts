@@ -1,5 +1,6 @@
 import { now, type GlobalDb, type HubDb } from '@hub/db';
-import type { BrowserCheck, BrowserReport, CheckpointView, FixRef, ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import type { BrowserReport, CheckpointView, FixRef, ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import { parseBrowserChecks } from './browser-report';
 
 type Row = Record<string, any>;
 
@@ -644,17 +645,6 @@ function toBrowserReport(r: Row | undefined): BrowserReport | undefined {
     checks: parseBrowserChecks(r.checks),
     at: r.at,
   };
-}
-
-/** Defensive read of `browser_reports.checks`: it runs while loading tasks, so bad JSON or a non-array gives an empty list. */
-function parseBrowserChecks(raw: string | null | undefined): BrowserCheck[] {
-  if (!raw) return [];
-  try {
-    const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? (v as BrowserCheck[]) : [];
-  } catch {
-    return [];
-  }
 }
 
 /** Defensive read of the `route_steps` column: bad JSON or a non-array gives undefined; elements without a string `model` are dropped. */

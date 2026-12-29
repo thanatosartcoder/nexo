@@ -237,6 +237,8 @@ export class Orchestrator {
   private prTimer?: ReturnType<typeof setInterval>;
   private commitTimer?: ReturnType<typeof setInterval>;
   private useWorktrees = false;
+  /** Set by `close()`: a window still being prepared must not open or stay open (Fase 27). */
+  private closed = false;
   readonly routing: Routing;
   private readonly proposals = new Map<string, PendingSwitch>();
   /** Last confirmed switch per task, for "Deshacer". */
@@ -516,6 +518,7 @@ export class Orchestrator {
 
   /** Stops timers (tests and shutdown). */
   close(): void {
+    this.closed = true;
     this.shells.closeAll();
     for (const id of [...this.pendingPermissions.keys()]) this.respondPermission(id, 'deny');
     this.library.close();
@@ -1339,7 +1342,9 @@ export class Orchestrator {
         : worktree
           ? await ensureTaskWorktree(this.cfg.repoPath, taskId, startRef)
           : this.cfg.repoPath;
-    // Paused, cancelled, launched again or closed while the worktree was being prepared. A browser step awaits nothing from here to its agent.
+    // Asked to the browser itself: on macOS it outlives its last window, and the endpoint with it.
+    if (step?.browser && !(await this.cfg.browser?.isOpen(taskId))) throw new HubError(msg('flow.browserWindowClosed'));
+    // Paused, cancelled or launched again while all that was awaited. A browser step awaits nothing from here to its agent.
     const browserEndpoint = this.browserEndpoint(taskId, step);
 
     const runId = newId('run');
@@ -1402,7 +1407,7 @@ export class Orchestrator {
 
   /**
    * The window a browser step drives; undefined for any other run. Last line of defence: it throws unless the
-   * person confirmed the login for this very launch (only WorkflowEngine.browserReady does) and the window is open.
+   * person confirmed the login for this very launch (only WorkflowEngine.browserReady does) and its browser is running.
    */
   private browserEndpoint(taskId: string, step?: StepContext): string | undefined {
     if (!step?.browser) return undefined;
@@ -1423,7 +1428,13 @@ export class Orchestrator {
     if (!url) throw new HubError(msg('browser.badUrl'));
     const down = await checkAddress(url);
     if (down) throw new HubError(down);
+    const gone = () => new HubError(msg('browser.openFailed', { detail: 'the repository was closed' }));
+    if (this.closed) throw gone();
     await this.cfg.browser.open(taskId, url, cleanHosts(hosts ?? []));
+    if (this.closed) {
+      await this.cfg.browser.close(taskId);
+      throw gone();
+    }
     return { url: url.href, fromRepo: !own, ...(hints?.trim() ? { hints: hints.trim() } : {}) };
   }
 

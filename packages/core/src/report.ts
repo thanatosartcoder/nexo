@@ -1,4 +1,5 @@
 import type { HubDb } from '@hub/db';
+import { blockedRuns } from './browser-report';
 import type { DailyUsagePoint, ModelRef, ProjectUsageRow, Provider, ReportTip, RoleStat, WeeklyReport } from '@hub/shared';
 
 const DAY = 86_400_000;
@@ -19,6 +20,10 @@ const ROLE_ES: Record<string, string> = {
 };
 
 type Row = Record<string, any>;
+
+/** Leaves blocked browser checks out of a query (Fase 27); its first parameter is `blockedIds(db)`. */
+const WITH_BLOCKED = 'WITH blocked AS (SELECT value AS id FROM json_each(?))';
+const blockedIds = (db: HubDb) => JSON.stringify([...blockedRuns(db)]);
 
 export type ReportSource = HubDb | { name?: string; db: HubDb };
 
@@ -143,17 +148,17 @@ export function weeklyReportMulti(
     // First-try success rate: tasks whose first completed/failed run in this window succeeded cleanly.
     const firstRuns = db
       .prepare(
-        `SELECT r.task_id, r.status, COALESCE(t.ok, 1) AS test_ok
+        `${WITH_BLOCKED} SELECT r.task_id, r.status, COALESCE(t.ok, 1) AS test_ok
          FROM runs r
          LEFT JOIN test_runs t ON t.run_id = r.id
          WHERE r.arena_id IS NULL AND r.started_at >= ? AND r.status IN ('done', 'failed')
            AND r.id = (
              SELECT r2.id FROM runs r2
-             WHERE r2.task_id = r.task_id AND r2.arena_id IS NULL AND r2.status IN ('done', 'failed')
+             WHERE r2.task_id = r.task_id AND r2.arena_id IS NULL AND r2.status IN ('done', 'failed') AND r2.id NOT IN (SELECT id FROM blocked)
              ORDER BY r2.started_at ASC LIMIT 1
            )`,
       )
-      .all(from) as Row[];
+      .all(blockedIds(db), from) as Row[];
     for (const fr of firstRuns) {
       firstTryTotal++;
       if (fr.status === 'done' && Number(fr.test_ok) === 1) firstTryOk++;
@@ -234,24 +239,24 @@ export function roleStatsMulti(dbs: HubDb[], modelRef: (id: string) => ModelRef,
   for (const db of dbs) {
     const rows = db
       .prepare(
-        `SELECT r.role, r.model,
+        `${WITH_BLOCKED} SELECT r.role, r.model,
                 SUM(r.status = 'done' AND COALESCE(t.ok, 1) = 1) AS done,
                 SUM(r.status = 'failed' OR (r.status = 'done' AND t.ok = 0)) AS failed,
                 SUM(CASE WHEN r.status = 'done' AND COALESCE(t.ok, 1) = 1 AND r.id = (
-                  SELECT r2.id FROM runs r2 WHERE r2.task_id = r.task_id AND r2.role = r.role AND r2.arena_id IS NULL ORDER BY r2.started_at ASC LIMIT 1
+                  SELECT r2.id FROM runs r2 WHERE r2.task_id = r.task_id AND r2.role = r.role AND r2.arena_id IS NULL AND r2.id NOT IN (SELECT id FROM blocked) ORDER BY r2.started_at ASC LIMIT 1
                 ) THEN 1 ELSE 0 END) AS first_ok,
                 SUM(CASE WHEN r.status IN ('done', 'failed') AND r.id = (
-                  SELECT r2.id FROM runs r2 WHERE r2.task_id = r.task_id AND r2.role = r.role AND r2.arena_id IS NULL ORDER BY r2.started_at ASC LIMIT 1
+                  SELECT r2.id FROM runs r2 WHERE r2.task_id = r.task_id AND r2.role = r.role AND r2.arena_id IS NULL AND r2.id NOT IN (SELECT id FROM blocked) ORDER BY r2.started_at ASC LIMIT 1
                 ) THEN 1 ELSE 0 END) AS first_total,
                 COALESCE(SUM(CASE WHEN r.status = 'done' AND COALESCE(t.ok, 1) = 1 THEN u.tokens END), 0) AS tokens,
                 SUM(CASE WHEN r.status = 'done' AND COALESCE(t.ok, 1) = 1 THEN u.usd END) AS usd
          FROM runs r
          LEFT JOIN test_runs t ON t.run_id = r.id
          LEFT JOIN (SELECT run_id, SUM(input_tokens + output_tokens) AS tokens, SUM(equiv_cost_usd) AS usd FROM usage_events GROUP BY run_id) u ON u.run_id = r.id
-         WHERE r.role IS NOT NULL AND r.started_at >= ? AND r.arena_id IS NULL
+         WHERE r.role IS NOT NULL AND r.started_at >= ? AND r.arena_id IS NULL AND r.id NOT IN (SELECT id FROM blocked)
          GROUP BY r.role, r.model`,
       )
-      .all(since) as Row[];
+      .all(blockedIds(db), since) as Row[];
     for (const r of rows) {
       const key = `${r.role}\0${r.model}`;
       const cur = acc.get(key) ?? {

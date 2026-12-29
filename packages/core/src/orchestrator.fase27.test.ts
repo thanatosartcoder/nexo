@@ -8,6 +8,7 @@ import { msg, type BrowserCheck, type HubEvent, type ProviderAdapter, type RunIn
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { BrowserWindows } from './browser-session';
 import { Orchestrator, type OrchestratorConfig } from './orchestrator';
+import { roleStats } from './report';
 import { coded } from './test-coded-events';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 
@@ -38,8 +39,15 @@ function holdWorktree(): () => void {
 
 let app: Server;
 let url: string;
+/** Delays the answer of the app under test while a test sets it. */
+let answer: Promise<void> | undefined;
+let asked = 0;
 beforeAll(async () => {
-  app = createServer((_q, r) => r.end('ok'));
+  app = createServer(async (_q, r) => {
+    asked++;
+    await answer;
+    r.end('ok');
+  });
   await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${(app.address() as AddressInfo).port}/`;
 });
@@ -47,9 +55,11 @@ afterAll(() => new Promise((r) => app.close(r)));
 
 class FakeWindows implements BrowserWindows {
   open_ = new Set<string>();
+  /** Closed by hand: on macOS the browser outlives its last window, so the endpoint stays. */
+  shut = new Set<string>();
   log: string[] = [];
-  async open(id: string, u: URL) { this.open_.add(id); this.log.push(`open ${u.href}`); }
-  async isOpen(id: string) { return this.open_.has(id); }
+  async open(id: string, u: URL) { this.open_.add(id); this.shut.delete(id); this.log.push(`open ${u.href}`); }
+  async isOpen(id: string) { return this.open_.has(id) && !this.shut.has(id); }
   endpoint(id: string) { return this.open_.has(id) ? 'http://127.0.0.1:9' : undefined; }
   async close(id: string) { if (this.open_.delete(id)) this.log.push('close'); }
   closeAll() { this.open_.clear(); }
@@ -243,22 +253,23 @@ describe('browser steps (Fase 27)', () => {
     s.orch.close();
   });
 
-  it.each(['pause', 'cancel', 'window closed'] as const)('%s while the worktree is being prepared: no agent', async (how) => {
+  it.each(['pause', 'cancel', 'window closed', 'browser closed'] as const)('%s while the worktree is being prepared: no agent', async (how) => {
     const s = await setup(WEB, [['pass']]);
     await s.orch.handle({ c: 'flow.apply', taskId: s.task.id, slug: 'web' });
     await s.waiting();
     const release = holdWorktree();
     const ready = s.ready();
     await s.until(() => worktree.entered === 1);
-    if (how === 'window closed') s.windows.open_.clear();
+    if (how === 'browser closed') s.windows.open_.clear();
+    else if (how === 'window closed') s.windows.shut.add(s.task.id);
     else await s.orch.handle({ c: `workflow.${how}`, taskId: s.task.id });
     release();
     await ready;
     await s.orch.idle();
     expect(s.runs).toHaveLength(0);
     expect(s.orch.snapshot().runs).toHaveLength(0);
-    expect(s.wf().status).toBe({ pause: 'paused', cancel: 'cancelled', 'window closed': 'waiting_approval' }[how]);
-    expect(s.lastError()).toBe(how === 'window closed' ? 'flow.browserWindowClosed' : undefined);
+    expect(s.wf().status).toBe({ pause: 'paused', cancel: 'cancelled', 'window closed': 'waiting_approval', 'browser closed': 'waiting_approval' }[how]);
+    expect(s.lastError()).toBe(how.endsWith('closed') ? 'flow.browserWindowClosed' : undefined);
     if (how !== 'cancel') {
       // Nothing was lost: the person logs in and confirms again.
       if (how === 'pause') await s.orch.handle({ c: 'workflow.resume', taskId: s.task.id });
@@ -354,10 +365,13 @@ describe('browser steps (Fase 27)', () => {
     const graded = () => (s.db.prepare('SELECT COUNT(*) AS n FROM handoffs WHERE ok IS NOT NULL').get() as { n: number }).n;
     const rewards = () => (s.db.prepare("SELECT COUNT(*) AS n FROM xp_events WHERE kind = 'handoff_ok'").get() as { n: number }).n;
     expect([graded(), rewards(), s.orch.game.stats().greenDays]).toEqual([0, 0, 0]);
+    const tester = () => roleStats(s.db, (id) => s.orch.modelRef(id), '2000').find((r) => r.role === 'tester');
+    expect(tester()?.runs ?? 0).toBe(0);
     await s.ready();
     await s.until(() => s.wf().status === 'done');
     await s.orch.idle();
     expect([graded(), rewards(), s.orch.game.stats().greenDays]).toEqual([1, 1, 1]);
+    expect(tester()).toMatchObject({ runs: 1, firstTryPct: 100 });
     s.orch.close();
   });
 
@@ -399,6 +413,30 @@ describe('browser steps (Fase 27)', () => {
     await s.waiting();
     s.orch.close();
     expect(s.windows.log.at(-1)).toBe('close');
+  });
+
+  it.each(['the address is checked', 'the window opens'])('closing the repository while %s leaves no window', async (moment) => {
+    const s = await setup(WEB);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let opening = false;
+    if (moment === 'the window opens') {
+      const open = s.windows.open.bind(s.windows);
+      s.windows.open = async (id, u) => ((opening = true), await held, open(id, u));
+    } else answer = held;
+    const before = asked;
+    const applied = s.orch.handle({ c: 'flow.apply', taskId: s.task.id, slug: 'web' });
+    await s.until(() => (moment === 'the window opens' ? opening : asked > before));
+    // As the workspace does when it removes a repository.
+    s.orch.close();
+    s.db.close();
+    answer = undefined;
+    release();
+    await applied; // An unhandled error here would fail the whole file.
+    await s.orch.idle();
+    expect(s.windows.open_.size).toBe(0);
+    expect(s.windows.log).toEqual(moment === 'the window opens' ? [`open ${url}`, 'close'] : []);
+    expect(s.runs).toHaveLength(0);
   });
 
   it('an address with a password is refused without repeating it', async () => {
