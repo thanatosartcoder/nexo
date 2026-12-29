@@ -1075,7 +1075,7 @@ export function TaskDrawer() {
 
         <FlowSection taskId={task.id} busy={!!running} />
         {task.reviewDraft && <ReviewDraftCard draft={task.reviewDraft} />}
-        {task.browserReport && <BrowserReportCard report={task.browserReport} />}
+        {task.browserReport && <BrowserReportCard report={task.browserReport} active={running?.id === task.browserReport.runId} />}
 
         {running ? (
           <Pill onClick={() => send({ c: 'run.cancel', runId: running.id })} disabled={!live}>

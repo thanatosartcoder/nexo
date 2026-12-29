@@ -74,8 +74,9 @@ const prune = (dir) => {
 prune(join(out, 'node_modules'));
 console.log('· comprobación');
 // The bundle must load: without a Context Hub it exits right after evaluating its modules, before touching anything.
-const boot = spawnSync(process.execPath, [join(out, 'hub-core.mjs')], { env: { ...process.env, HUB_CONTEXT_HUB: join(out, 'missing') }, encoding: 'utf8' });
-if (!boot.stderr.includes('Context Hub not found')) throw new Error(`hub-core.mjs does not load:\n${boot.stderr}`);
+// Killed if it does not: a core that really started would never exit.
+const boot = spawnSync(process.execPath, [join(out, 'hub-core.mjs')], { env: { ...process.env, HUB_CONTEXT_HUB: join(out, 'missing') }, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' });
+if (!boot.stderr.includes('Context Hub not found')) throw new Error(`hub-core.mjs does not load:\n${boot.error ?? ''}\n${boot.stderr}`);
 // The browser MCP server and Playwright's installer, resolved as browser-session.ts does from the bundle.
 const mcp = createRequire(join(out, 'hub-core.mjs')).resolve('@playwright/mcp/package.json');
 const playwright = createRequire(mcp).resolve('playwright/package.json');

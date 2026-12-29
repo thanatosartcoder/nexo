@@ -847,6 +847,7 @@ export const en: EnMessages = {
       reopen: 'Open the window again',
       fromRepo: "Repository address: it may not include this task's changes.",
       reportTitle: 'Browser tests',
+      checking: 'Checking…',
       noReport: 'No report',
       pass: 'Pass',
       fail: 'Fail',

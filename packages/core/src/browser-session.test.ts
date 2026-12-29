@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { browserMcpServer, BrowserSessions, findBrowser, sweepStaleBrowsers } from './browser-session';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { browserMcpServer, BrowserSessions, findBrowser, playwrightChromium, sweepStaleBrowsers } from './browser-session';
 import { checkAddress, cleanHosts, parseTestUrl } from './browser-target';
 
 let srv: Server;
@@ -40,6 +40,16 @@ describe('address to test', () => {
       'fonts.googleapis.com', '*.cdn.test', 'localhost', 'a.test',
     ]);
   });
+  it('accepts wildcards written as an address and IPv6 hosts, as the browser rule wants them', () => {
+    expect(cleanHosts(['https://*.cdn.test', 'http://*.b.test:8443/x', '[::1]:5173', 'http://[2001:DB8::1]:80/', '::1', 'fe80::2'])).toEqual([
+      '*.cdn.test', '*.b.test', '::1', '2001:db8::1', 'fe80::2',
+    ]);
+    for (const bad of [
+      'https://*', 'https://*.', 'https://*./com', 'https://*.*', 'https://*.*.test', 'https://a.*.test', 'https://%2a.test', 'https://*.%2a',
+      'https://*.a,b', 'https://*.a%2cb', 'https://*.a.test, MAP * 1.2.3.4', 'https://me:pw@*.a.test', 'https://*.me:pw@a.test', 'https://*.[::1]',
+      '[::1], MAP * 1.2.3.4', '::1, MAP * 1.2.3.4', '[*]', '[a.test]', 'fe80::1%en0', '*.::1', 'ftp://*.a.test',
+    ]) expect(cleanHosts([bad]), bad).toEqual([]);
+  });
   it('tells a working app from a broken or stopped one', async () => {
     expect(await checkAddress(new URL(base))).toBeUndefined();
     expect((await checkAddress(new URL(`${base}/broken`)))?.code).toBe('browser.httpError');
@@ -47,7 +57,75 @@ describe('address to test', () => {
   });
 });
 
+describe('Playwright browsers folder', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it('is the one PLAYWRIGHT_BROWSERS_PATH names, as for the installer', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nexo-pw-'));
+    try {
+      const inside = process.platform === 'darwin' ? 'chrome-mac/Chromium.app/Contents/MacOS' : 'chrome-linux';
+      const bin = join(root, 'chromium-7', inside, process.platform === 'darwin' ? 'Chromium' : 'chrome');
+      mkdirSync(join(bin, '..'), { recursive: true });
+      writeFileSync(bin, '');
+      vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', root);
+      expect(playwrightChromium()).toBe(bin);
+      vi.stubEnv('INIT_CWD', join(root, '..'));
+      vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', basename(root));
+      expect(playwrightChromium()).toBe(bin);
+      vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', join(root, 'missing'));
+      expect(playwrightChromium()).toBeUndefined();
+      // Inside Playwright's own package, where nothing is downloaded here.
+      vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', '0');
+      expect(playwrightChromium()).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.skipIf(!findBrowser())('BrowserSessions (real browser)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('replaces the window when the app moves to another port, and keeps it within the same origin', async () => {
+    const other = createServer((_req, res) => res.end('<title>OTHER</title>'));
+    await new Promise<void>((r) => other.listen(0, '127.0.0.1', r));
+    const moved = `http://127.0.0.1:${(other.address() as AddressInfo).port}/`;
+    const s = new BrowserSessions({ headless: true });
+    const urls = async () =>
+      ((await (await fetch(`${s.endpoint('t1')}/json/list`)).json()) as { type: string; url: string }[]).filter((t) => t.type === 'page').map((t) => t.url);
+    try {
+      await s.open('t1', new URL(`${base}/login`), []);
+      const first = s.endpoint('t1');
+      await expect.poll(urls).toEqual([`${base}/login`]);
+      // A half-done login survives a change of path.
+      await s.open('t1', new URL(`${base}/panel`), []);
+      expect(s.endpoint('t1')).toBe(first);
+      expect(await urls()).toEqual([`${base}/login`]);
+
+      await s.open('t1', new URL(moved), []);
+      await expect.poll(urls).toEqual([moved]);
+    } finally {
+      await s.close('t1');
+      other.closeAllConnections();
+      await new Promise((r) => other.close(r));
+    }
+  }, 60_000);
+
+  it('brings an open window to the front when asked for it again', async () => {
+    const s = new BrowserSessions({ headless: true });
+    try {
+      await s.open('t1', new URL(base), []);
+      const endpoint = s.endpoint('t1')!;
+      const [page] = ((await (await fetch(`${endpoint}/json/list`)).json()) as { id: string; type: string }[]).filter((t) => t.type === 'page');
+      const calls = vi.spyOn(globalThis, 'fetch');
+      await s.open('t1', new URL(base), []);
+      const i = calls.mock.calls.findIndex(([u]) => u === `${endpoint}/json/activate/${page!.id}`);
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect((await (calls.mock.results[i]!.value as Promise<Response>)).ok).toBe(true);
+    } finally {
+      await s.close('t1');
+    }
+  }, 60_000);
+
   it('shares the session the person opened, blocks other hosts and cleans up', async () => {
     const before = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith('nexo-browser-')));
     const out = mkdtempSync(join(tmpdir(), 'nexo-shots-'));

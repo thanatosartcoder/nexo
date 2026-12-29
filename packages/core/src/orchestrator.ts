@@ -46,7 +46,7 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg, type MsgParams } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
 import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey, withServerContext } from '@hub/router';
 import { readMachine } from './machine';
@@ -200,9 +200,10 @@ const FIX_OUTPUT_TAIL = 8000;
 let chromiumDownload: Promise<unknown> | undefined;
 
 /** The end of what the installer printed: execFile's message also carries the command line and all of stderr. */
-function installerError(err: unknown): string {
+function installerError(err: unknown): MsgParams {
   const lines = (err instanceof Error ? err.message : String(err)).split(/[\r\n]+/).filter((l) => l.trim() && !l.startsWith('Command failed:'));
-  return lines.slice(-3).join(' ').slice(-300) || 'the installer stopped';
+  const detail = lines.slice(-3).join(' ').slice(-300);
+  return detail ? { detail } : nestMsg('detail', msg('doctor.browser.stopped'));
 }
 
 /**
@@ -1305,7 +1306,10 @@ export class Orchestrator {
     }
     if (status && status !== 'running' && !this.runningFor(taskId)) {
       this.repo.updateTask(taskId, { status });
-      if (status === 'done') this.onTaskDone(taskId);
+      if (status === 'done') {
+        this.onTaskDone(taskId);
+        this.workflows.closeWaitingWindow(taskId);
+      }
     }
     if (model === null) {
       const r = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined });
@@ -1693,7 +1697,7 @@ export class Orchestrator {
 
     const verdict = ok && !cancelled && this.workflows.isBrowserRun(run.id) ? browserVerdict(this.repo.browserReport(run.id)) : undefined;
     // Nothing could be checked: neither a success nor a failure, the person has to log in again (Fase 27).
-    const browserBlocked = verdict?.kind === 'blocked' ? verdict.reason : undefined;
+    const browserBlocked = verdict?.kind === 'blocked' ? { reason: verdict.reason, reasonMsg: verdict.reasonMsg } : undefined;
     const stepResult = this.repo.runStepResult(run.id);
     let reportedFailure = ok && !browserBlocked && (verdict?.kind === 'fail' || (!!stepResult && !stepResult.ok));
     if (reportedFailure) {
@@ -2527,7 +2531,7 @@ export class Orchestrator {
       // Also after a failure: the desktop waits for a report, and the check stays there to retry.
       // A report that fails too must not replace the download error.
       if (!this.closed) await this.runDoctorDiagnostics(false).catch(() => undefined);
-      throw new HubError(msg('doctor.browser.failed', { detail: installerError(err) }));
+      throw new HubError(msg('doctor.browser.failed', installerError(err)));
     } finally {
       this.installingBrowser = false;
     }

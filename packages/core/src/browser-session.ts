@@ -2,7 +2,7 @@ import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_pro
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { HubError, msg } from '@hub/shared';
 
@@ -21,8 +21,19 @@ export interface BrowserWindows {
   closeAll(): void;
 }
 
-function playwrightChromium(): string | undefined {
-  const root = process.platform === 'darwin' ? join(homedir(), 'Library/Caches/ms-playwright') : join(homedir(), '.cache/ms-playwright');
+/** Where Playwright keeps its browsers, read as its installer does: `0` means inside its own package. */
+function playwrightRoot(): string {
+  const set = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (set === '0') {
+    const playwright = createRequire(mcpPackage()).resolve('playwright/package.json');
+    return join(dirname(createRequire(playwright).resolve('playwright-core/package.json')), '.local-browsers');
+  }
+  if (set) return resolve(process.env.INIT_CWD || process.cwd(), set);
+  return join(homedir(), process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright');
+}
+
+export function playwrightChromium(): string | undefined {
+  const root = playwrightRoot();
   if (!existsSync(root)) return undefined;
   const builds = readdirSync(root)
     .filter((n) => /^chromium-\d+$/.test(n))
@@ -125,6 +136,8 @@ interface Launch {
 interface Session extends Launch {
   endpoint: string;
   rule: string;
+  /** Origin it was opened on: another one is another app. */
+  origin: string;
 }
 
 export class BrowserSessions implements BrowserWindows {
@@ -139,21 +152,22 @@ export class BrowserSessions implements BrowserWindows {
     return this.sessions.get(taskId)?.endpoint;
   }
 
-  private async pages(s: Session): Promise<number> {
+  /** Ids of its pages. */
+  private async pages(s: Session): Promise<string[]> {
     try {
       const res = await fetch(`${s.endpoint}/json/list`, { signal: AbortSignal.timeout(2_000) });
-      return ((await res.json()) as { type: string }[]).filter((t) => t.type === 'page').length;
+      return ((await res.json()) as { id: string; type: string }[]).filter((t) => t.type === 'page').map((t) => t.id);
     } catch {
-      return 0;
+      return [];
     }
   }
 
   async isOpen(taskId: string): Promise<boolean> {
     const s = this.sessions.get(taskId);
-    return !!s && (await this.pages(s)) > 0;
+    return !!s && (await this.pages(s)).length > 0;
   }
 
-  /** Opens the task's window, or brings back the one it already has. Concurrent calls share one launch. */
+  /** Opens the task's window, or brings to the front the one it already has on that origin. Concurrent calls share one launch. */
   open(taskId: string, url: URL, hosts: string[]): Promise<void> {
     const pending = this.opening.get(taskId);
     if (pending) return pending;
@@ -168,8 +182,13 @@ export class BrowserSessions implements BrowserWindows {
     const own = url.hostname.replace(/^\[|\]$/g, '');
     const rule = ['MAP * ~NOTFOUND', ...new Set([own, ...hosts])].map((h, i) => (i ? `EXCLUDE ${h}` : h)).join(' , ');
     const current = this.sessions.get(taskId);
-    if (current?.rule === rule) {
-      if ((await this.pages(current)) > 0) return;
+    if (current?.rule === rule && current.origin === url.origin) {
+      const [page] = await this.pages(current);
+      if (page) {
+        // It may be hidden behind others. Not worth failing for: the window is there.
+        await fetch(`${current.endpoint}/json/activate/${page}`, { signal: AbortSignal.timeout(2_000) }).catch(() => undefined);
+        return;
+      }
       const res = await fetch(`${current.endpoint}/json/new?${encodeURIComponent(url.href)}`, { method: 'PUT' }).catch(() => undefined);
       if (res?.ok) return;
     }
@@ -212,8 +231,8 @@ export class BrowserSessions implements BrowserWindows {
       while (!failure && Date.now() < deadline) {
         const port = existsSync(portFile) ? Number(readFileSync(portFile, 'utf8').split('\n')[0]) : 0;
         if (port) {
-          const s: Session = { child, dir, rule, endpoint: `http://127.0.0.1:${port}` };
-          if ((await this.pages(s)) > 0) {
+          const s: Session = { child, dir, rule, origin: url.origin, endpoint: `http://127.0.0.1:${port}` };
+          if ((await this.pages(s)).length > 0) {
             this.sessions.set(taskId, s);
             return;
           }

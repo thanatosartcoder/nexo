@@ -194,6 +194,7 @@ export const MSG_EN = {
   'doctor.browser.installing': 'Downloading Chromium…',
   'doctor.browser.installed': 'Chromium is installed.',
   'doctor.browser.failed': 'Chromium could not be downloaded: {detail}',
+  'doctor.browser.stopped': 'the installer stopped',
   // Doctor checks (Fase 18 §4.2): titles come from `doctor.<code>.title` in the desktop; these are the details.
   'doctor.cli.binaryMissing': 'Binary “{bin}” not found in PATH.',
   'doctor.git.available': 'v{version} available',
@@ -435,6 +436,7 @@ export const MSG_EN = {
   'browser.httpError': '{url} answers with error {status}. Fix it and resume the flow.',
   'browser.noBrowser': 'Neither Google Chrome nor Chromium was found. Open Doctor to install Chromium.',
   'browser.openFailed': 'The browser could not be opened: {detail}',
+  'browser.noReport': 'the agent finished without handing in its report',
 } as const;
 
 export type MsgCode = keyof typeof MSG_EN;

@@ -848,6 +848,7 @@ export const es = {
       reopen: 'Abrir la ventana otra vez',
       fromRepo: 'Dirección del repositorio: puede no incluir los cambios de esta tarea.',
       reportTitle: 'Pruebas en el navegador',
+      checking: 'Comprobando…',
       noReport: 'Sin informe',
       pass: 'Pasa',
       fail: 'Falla',
@@ -2382,6 +2383,7 @@ export const es = {
         installing: 'Descargando Chromium…',
         installed: 'Chromium está instalado.',
         failed: 'No se pudo descargar Chromium: {detail}',
+        stopped: 'el instalador se detuvo',
       },
       statusLineInstalled: 'statusLine de Claude instalado en {path}.',
       statusLineInstalledBackup: 'statusLine de Claude instalado en {path} (respaldo guardado en settings.json.bak).',
@@ -2578,6 +2580,7 @@ export const es = {
       httpError: '{url} responde con el error {status}. Corrígelo y reanuda el flujo.',
       noBrowser: 'No encontré Google Chrome ni Chromium. Abre Doctor para instalar Chromium.',
       openFailed: 'No se pudo abrir el navegador: {detail}',
+      noReport: 'el agente terminó sin entregar el informe',
     },
     ci: {
       triggerUnavailable:

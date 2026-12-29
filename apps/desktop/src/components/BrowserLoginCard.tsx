@@ -1,6 +1,6 @@
 import { Loader2 } from 'lucide-react';
 import type { BrowserLoginView, HubCommand, WorkflowView } from '@hub/shared';
-import { useT } from '../i18n';
+import { describeMsg, useT } from '../i18n';
 import { flowHoldKey, useSendHold } from '../state/sendHold';
 import { useHub } from '../state/store';
 import { Pill } from './primitives';
@@ -25,7 +25,7 @@ export function BrowserLoginCard({ wf, live }: { wf: WorkflowView & { browserLog
       {login.url && <p className="truncate font-mono text-[11.5px] text-text-2" title={login.url}>{login.url}</p>}
       {login.fromRepo && <p className="text-[12px] text-warning">{t('tasks.browser.fromRepo')}</p>}
       {login.hints && <p className="whitespace-pre-wrap break-words rounded-[12px] border border-line px-3 py-2 text-text">{login.hints}</p>}
-      {login.reason && <p className="break-words text-[12px] text-warning">{t('tasks.browser.lastTime', { reason: login.reason })}</p>}
+      {login.reason && <p className="break-words text-[12px] text-warning">{t('tasks.browser.lastTime', { reason: describeMsg(login.reasonMsg, login.reason) })}</p>}
       <p className="text-[12px] text-text-muted">{t('tasks.browser.blockedSites')}</p>
       <Pill variant="cta" className="text-[13px]" disabled={!live || held || login.opening} onClick={() => act({ c: 'workflow.browserReady', workflowRunId: wf.id! })}>
         {(held || login.opening) && <Loader2 size={13} className="animate-spin" />}

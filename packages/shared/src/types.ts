@@ -112,6 +112,8 @@ export interface BrowserLoginView {
   hints?: string;
   /** What the agent could not check last time. */
   reason?: string;
+  /** The same, when Nexo wrote it: shown instead of `reason`. */
+  reasonMsg?: Msg;
 }
 
 export interface Task {

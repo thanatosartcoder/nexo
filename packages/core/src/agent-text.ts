@@ -35,7 +35,7 @@ export const AGENT = {
   /** Browser steps (Fase 27). */
   browserNoReport: 'The agent finished without a browser report.',
   browserTarget: (url: string): string =>
-    `## Browser\nThe app under test is open at ${url}, in a window where the person already logged in. Start from the current tab. Other sites are blocked.`,
+    `## Browser\nThe app under test is at ${url}, in a window where the person already logged in. First load that address with browser_navigate: the open page may be older than the latest changes. Other sites are blocked.`,
 
   autoSwitchNote: (from: string): string => `Automatic provider switch: ${from} ran out of quota. Continue the task.`,
   undoSwitchNote: 'The user undid the provider switch: you continue the task.',

@@ -195,7 +195,7 @@ describe('login wait of browser steps (Fase 27)', () => {
   it('a blocked check waits for the person instead of failing or finishing', async () => {
     const s = await setup();
     const { id } = await s.engine.apply(s.task.id, 'web');
-    s.outcomes(() => ({ browserBlocked: 'c1: session expired' }));
+    s.outcomes(() => ({ browserBlocked: { reason: 'c1: session expired' } }));
     await s.engine.browserReady(id!);
     await s.until(() => s.wf().browserLogin?.reason === 'c1: session expired' && !s.wf().browserLogin!.opening);
     expect(s.runs).toHaveLength(1);
@@ -209,7 +209,7 @@ describe('login wait of browser steps (Fase 27)', () => {
 
   it('a blocked fallback runs again on the fallback, not on the model that failed', async () => {
     const s = await setup(FALLBACK);
-    s.outcomes(() => ({ ok: false, error: 'boom' }), () => ({ browserBlocked: 'session expired' }));
+    s.outcomes(() => ({ ok: false, error: 'boom' }), () => ({ browserBlocked: { reason: 'session expired' } }));
     const { id } = await s.engine.apply(s.task.id, 'web');
     const waiting = () => s.wf().browserLogin?.opening === false && !s.host.isRunning(s.task.id);
     for (const n of [1, 2, 3]) {
@@ -272,7 +272,7 @@ describe('login wait of browser steps (Fase 27)', () => {
     s.outcomes(() => {
       routing.hasQuota = () => false;
       routing.block = () => ({ reason: msg('error.raw', { detail: 'full' }), until: new Date(Date.now() + 3_600_000).toISOString() }) as never;
-      return { browserBlocked: 'session expired' };
+      return { browserBlocked: { reason: 'session expired' } };
     });
     const { id } = await s.engine.apply(s.task.id, 'web');
     await s.engine.browserReady(id!);
@@ -293,7 +293,7 @@ describe('login wait of browser steps (Fase 27)', () => {
     const s = await setup(FALLBACK);
     const { id } = await s.engine.apply(s.task.id, 'web');
     await expect(s.engine.browserOpen('nope')).rejects.toMatchObject({ msg: { code: 'flow.runGone' } });
-    s.outcomes(() => ({ ok: false, error: 'boom' }), () => ({ browserBlocked: 'session expired' }));
+    s.outcomes(() => ({ ok: false, error: 'boom' }), () => ({ browserBlocked: { reason: 'session expired' } }));
     const waiting = () => s.wf().browserLogin?.opening === false && !s.host.isRunning(s.task.id);
     await s.engine.browserReady(id!);
     await s.until(() => s.runs.length === 1 && waiting());

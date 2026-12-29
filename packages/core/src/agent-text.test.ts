@@ -20,6 +20,12 @@ describe('agent text', () => {
     expect(AGENT.fixCiTask({ number: 4, title, head: 'a', base: 'b', url: 'u', checkNames: [] })).toContain(title);
   });
 
+  it('has the browser agent load the address again: the open page may predate a fix', () => {
+    const text = AGENT.browserTarget('http://a.test/');
+    expect(text).toMatch(/http:\/\/a\.test\/[\s\S]*browser_navigate/);
+    expect(text).not.toContain('current tab');
+  });
+
   it('writes the run-output status lines in English', () => {
     expect(RUN_LINES.runningTests('pnpm test')).toBe('▸ Running tests: pnpm test');
     expect(RUN_LINES.testsFailed('1.5')).toBe('✖ Tests failed (1.5 s)');

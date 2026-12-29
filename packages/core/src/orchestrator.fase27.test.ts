@@ -187,8 +187,15 @@ describe('browser steps (Fase 27)', () => {
     await s.waiting();
     expect(s.runs).toHaveLength(1);
     expect(s.orch.snapshot().tasks.find((t) => t.id === s.task.id)?.status).toBe('review');
+    expect(s.wf().browserLogin?.reasonMsg?.code).toBe(first ? undefined : 'browser.noReport');
+    // Reopening keeps what the card says.
+    const { reason, reasonMsg } = s.wf().browserLogin!;
+    await s.orch.handle({ c: 'workflow.browserOpen', workflowRunId: s.wf().id! });
+    await s.waiting();
+    expect(s.wf().browserLogin).toMatchObject({ reason, ...(reasonMsg ? { reasonMsg } : {}) });
     await s.ready();
     await s.until(() => s.wf().status === 'done');
+    expect(s.runs[1]!.prompt).toContain(reason);
     s.orch.close();
   });
 
@@ -337,6 +344,41 @@ describe('browser steps (Fase 27)', () => {
     await s.until(() => s.wf().status === 'done');
     expect(s.runs[1]!.model).toBe('claude-sonnet-5-5');
     expect(s.runs[1]!.prompt).toContain('c0: seen');
+    s.orch.close();
+  });
+
+  it('marking the task done during the wait closes the window; the flow can still be reopened', async () => {
+    const s = await setup(WEB, [['pass']]);
+    await s.orch.handle({ c: 'flow.apply', taskId: s.task.id, slug: 'web' });
+    await s.waiting();
+    await s.orch.handle({ c: 'task.update', taskId: s.task.id, status: 'done' });
+    await s.until(() => s.windows.log.at(-1) === 'close');
+    expect(s.wf()).toMatchObject({ status: 'waiting_approval', browserLogin: { url } });
+    await s.ready();
+    expect(s.lastError()).toBe('flow.browserWindowClosed');
+    expect(s.runs).toHaveLength(0);
+    await s.orch.handle({ c: 'workflow.browserOpen', workflowRunId: s.wf().id! });
+    await s.waiting();
+    await s.ready();
+    await s.until(() => s.wf().status === 'done');
+    s.orch.close();
+  });
+
+  it('marking the task done never closes the window of a confirmed step', async () => {
+    const s = await setup(WEB, [], { FAKE_CLI_HANG: '1' });
+    const markDone = () => s.orch.handle({ c: 'task.update', taskId: s.task.id, status: 'done' });
+    await s.orch.handle({ c: 'flow.apply', taskId: s.task.id, slug: 'web' });
+    await s.waiting();
+    const release = holdWorktree();
+    const ready = s.ready();
+    await s.until(() => worktree.entered === 1);
+    await markDone(); // Confirmed, its agent about to start.
+    release();
+    await s.until(() => s.runs.length === 1);
+    await markDone(); // Its agent running.
+    expect(s.windows.log).not.toContain('close');
+    await s.orch.handle({ c: 'workflow.cancel', taskId: s.task.id });
+    await ready;
     s.orch.close();
   });
 
@@ -524,11 +566,11 @@ describe('browser check in Doctor (Fase 27)', () => {
       i.calls.at(-1)!.fail(new Error(message));
       await run;
       const error = s.events.findLast((e) => e.t === 'error') as Extract<HubEvent, { t: 'error' }>;
-      return String(error.msg.params?.detail);
+      return error.msg.params;
     };
-    expect(await detail('Command failed: /x/node cli.js install chromium\none\ntwo\n\nthree\r\nfour\n')).toBe('two three four');
-    expect(await detail('Command failed: /x/node cli.js install chromium\n')).toBe('the installer stopped');
-    expect(await detail(`${'x'.repeat(900)}END`)).toMatch(/^x{297}END$/);
+    expect(await detail('Command failed: /x/node cli.js install chromium\none\ntwo\n\nthree\r\nfour\n')).toEqual({ detail: 'two three four' });
+    expect(await detail('Command failed: /x/node cli.js install chromium\n')).toEqual({ detail: 'the installer stopped', detailCode: 'doctor.browser.stopped' });
+    expect(String((await detail(`${'x'.repeat(900)}END`))?.detail)).toMatch(/^x{297}END$/);
   });
 
   it('shows the download error even when checking again fails', async () => {

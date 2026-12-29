@@ -443,6 +443,8 @@ describe('browser steps (Fase 27)', () => {
     const prompt = r.ok ? stepSystemPrompt(r.flow, 0) : '';
     expect(prompt).toContain('write_browser_report');
     expect(prompt).toContain('browser_snapshot');
+    // A site missing from the allowed list is not a fault of the change.
+    expect(prompt).toMatch(/another site did not load[^\n]*blocked[^\n]*name/);
     expect(prompt).not.toContain('Write or adjust the tests');
   });
   it('adds the browser guide to a custom step’s own guide', () => {

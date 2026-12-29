@@ -115,6 +115,9 @@ export interface EngineHost {
   browser?: BrowserHost;
 }
 
+/** What the login card says about last time; the agent gets `reason`. */
+type BlockedReason = Pick<BrowserLoginView, 'reason' | 'reasonMsg'>;
+
 type Outcome = {
   ok: boolean;
   cancelled: boolean;
@@ -122,7 +125,7 @@ type Outcome = {
   error?: string;
   reportedFailure?: boolean;
   /** Why a browser step could not check the task: the person has to log in again (Fase 27). */
-  browserBlocked?: string;
+  browserBlocked?: BlockedReason;
 };
 
 function parseAttempts(raw: unknown): Record<string, number> {
@@ -920,8 +923,7 @@ export class WorkflowEngine {
    * Opens the window and stops until the person confirms. Every launch of a browser step goes through here;
    * no agent runs meanwhile, so waiting costs nothing.
    */
-  private async waitForLogin(wfId: string, i: number, launch: BrowserLaunch, reason?: string): Promise<void> {
-    const extra = reason ? { reason } : {};
+  private async waitForLogin(wfId: string, i: number, launch: BrowserLaunch, extra: BlockedReason = {}): Promise<void> {
     // Paused before anything else, so nothing can start the step while the window opens.
     this.openingLogin.add(wfId);
     this.launches.delete(wfId);
@@ -974,8 +976,8 @@ export class WorkflowEngine {
   async browserOpen(wfId: string): Promise<void> {
     const row = this.loginRow(wfId);
     if (this.openingLogin.has(wfId)) return;
-    const reason = parseJson<BrowserLoginView>(row.browser_wait)?.reason;
-    await this.waitForLogin(wfId, row.step, parseJson<BrowserLaunch>(row.browser_launch) ?? {}, reason);
+    const { reason, reasonMsg } = parseJson<BrowserLoginView>(row.browser_wait) ?? {};
+    await this.waitForLogin(wfId, row.step, parseJson<BrowserLaunch>(row.browser_launch) ?? {}, { reason, reasonMsg });
   }
 
   /** The person logged in: the only way a browser step starts. Valid for this one launch. */
@@ -1062,6 +1064,15 @@ export class WorkflowEngine {
     this.launches.delete(wfId);
     // Still opening: waitForLogin closes it, unless another flow of the task needs it.
     if (!this.openingLogin.has(wfId)) void this.h.browser?.close(taskId).catch(() => undefined);
+  }
+
+  /**
+   * The task was marked done during a login wait: a logged-in window must not stay behind. The flow goes on waiting,
+   * and opens it again if asked. One still opening belongs to a wait that puts the task back in review.
+   */
+  closeWaitingWindow(taskId: string): void {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (row && this.isBrowserLogin(row) && !this.openingLogin.has(row.id)) void this.h.browser?.close(taskId).catch(() => undefined);
   }
 
   /** The task was merged: its open flow ends with it. */
@@ -1382,9 +1393,9 @@ export class WorkflowEngine {
 
     if (outcome.browserBlocked) {
       // Not a failure of the change: never goes to onFail or the fallback model.
-      const reason = outcome.browserBlocked;
+      const blocked = outcome.browserBlocked;
       const model = this.sameModel(run.model.model, !!row.auto);
-      this.h.track(this.waitForLogin(wfId, i, { model, note: AGENT.stepNotes.browserBlocked(reason), keepBase: true }, reason));
+      this.h.track(this.waitForLogin(wfId, i, { model, note: AGENT.stepNotes.browserBlocked(blocked.reason ?? ''), keepBase: true }, blocked));
       return true;
     }
     if (outcome.ok) {

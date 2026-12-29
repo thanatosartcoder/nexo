@@ -121,6 +121,12 @@ describe('<BrowserLoginCard>', () => {
     for (const s of ['http://a.test/', 'Entra como Admin', 'La sesión caducó', 'Ya está listo, empezar', 'Abrir la ventana otra vez', 'Cancelar', 'puede no incluir']) expect(html).toContain(s);
     expect(buttonTag(html, 'Ya está listo')).not.toContain('disabled=""');
   });
+  it('says in the UI language why there was nothing to show last time', () => {
+    const login = { ...waiting, reason: 'The agent finished without a browser report.', reasonMsg: { code: 'browser.noReport', message: 'x' } };
+    const html = renderToString(<BrowserLoginCard live wf={flow(login)} />);
+    expect(html).toContain('La vez anterior no pudo comprobar: el agente terminó sin entregar el informe');
+    expect(html).not.toContain('The agent finished');
+  });
   it('cannot be confirmed while the window opens', () => {
     const html = renderToString(<BrowserLoginCard live wf={flow({ opening: true })} />);
     expect(buttonTag(html, 'Ya está listo')).toContain('disabled=""');
@@ -174,7 +180,27 @@ describe('<BrowserReportCard>', () => {
     const html = renderToString(<BrowserReportCard report={{ runId: 'r', url: 'http://a.test/', fromRepo: true, summary: 'Resumen', checks, at: '' } as never} />);
     for (const s of ['Pasa', 'Falla', 'Bloqueado', 'No sale', 'puede no incluir', 'aria-label="Ver captura: A"', 'aria-expanded="false"']) expect(html).toContain(s);
     expect(html).not.toContain('<img');
-    expect(renderToString(<BrowserReportCard report={{ runId: 'r', url: 'u', fromRepo: false, checks: [], at: '' }} />)).toContain('Sin informe');
+  });
+  it('has no report only once its run ends; until then it is checking', () => {
+    const report = { runId: 'r', url: 'u', fromRepo: false, checks: [], at: '' };
+    const drawer = (...runs: [id: string, status: string][]) => {
+      const model = { provider: 'claude', model: 'm', label: 'M' };
+      Object.assign(initial, {
+        mode: 'live',
+        workflows: [],
+        tasks: [{ id: 't', title: 'T', module: 'm', status: 'review', model, browserReport: report }],
+        runs: runs.map(([id, status]) => ({ id, taskId: 't', status, model, startedAt: '2026-01-01T00:00:00Z' })),
+        openTaskId: 't',
+      });
+      return renderToString(<TaskDrawer />);
+    };
+    const active = drawer(['r', 'running']);
+    expect(active).toContain('Comprobando…');
+    expect(active).not.toContain('Sin informe');
+    for (const html of [drawer(['r', 'done']), drawer(['r2', 'running'], ['r', 'failed'])]) {
+      expect(html).toContain('Sin informe');
+      expect(html).not.toContain('Comprobando…');
+    }
   });
 });
 

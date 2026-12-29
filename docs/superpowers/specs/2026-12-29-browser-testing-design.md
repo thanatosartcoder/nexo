@@ -51,17 +51,17 @@ Los pasos `tester` y `custom` tienen una casilla «Usar navegador» (`browser: t
 ## 4. Qué ocurre al ejecutar el paso
 
 1. **Comprobación previa.** La dirección debe ser `http` o `https` y no llevar usuario ni contraseña dentro (Ajustes y la tarea no la guardan así). Nexo pide la dirección con un límite de 10 s. Si no hay dirección o no responde, el flujo queda en pausa con el motivo. Cualquier respuesta HTTP por debajo de 500 vale, incluidas las redirecciones. No se verifica el certificado, porque Node no conoce el de Valet; el navegador sí lo verifica.
-2. **Nexo abre la ventana** del navegador en esa dirección. Si ya estaba abierta para esta tarea, la reutiliza.
+2. **Nexo abre la ventana** del navegador en esa dirección. Si ya estaba abierta para esta tarea en el mismo origen, la reutiliza y la trae al frente; si la dirección cambió de origen (por ejemplo, de puerto), la sustituye por una nueva.
 3. **El flujo se pausa en «Esperando tu inicio de sesión»** y sale un aviso. La tarjeta muestra la dirección, las indicaciones y los botones **Ya está listo, empezar**, **Abrir la ventana otra vez** y **Cancelar**. No hay ningún agente en marcha, así que esperar no gasta tokens, y no hay límite de tiempo.
 4. **La persona inicia sesión** y pulsa «Ya está listo, empezar». Si la aplicación no pide login, solo confirma.
-5. **Entonces se lanza el agente**, conectado a esa ventana. Recibe la dirección y la descripción de la tarea. Se le pide comprobar cada criterio de aceptación, no cambiar código, no iniciar ni cerrar sesión y no escribir contraseñas.
+5. **Entonces se lanza el agente**, conectado a esa ventana. Recibe la dirección, que carga de nuevo antes de nada, y la descripción de la tarea. Se le pide comprobar cada criterio de aceptación, no cambiar código, no iniciar ni cerrar sesión y no escribir contraseñas.
 6. **El agente entrega un informe** con la herramienta `write_browser_report`.
 
 **Si la sesión caduca a mitad**, el agente no intenta entrar: marca lo que falta como `blocked`. El flujo vuelve al punto 3 y repite el paso cuando la persona confirma, con el mismo modelo si aún tiene cuota.
 
 **Si la persona cierra la ventana** mientras espera, la tarjeta ofrece abrirla otra vez. Si la cierra con el agente trabajando, el paso acaba como `blocked`.
 
-**La ventana se cierra** cuando el flujo termina o se cancela, y al salir de Nexo. Al cerrarla se borra su perfil temporal, con la sesión. Entre repeticiones sigue abierta, así que normalmente basta con confirmar.
+**La ventana se cierra** cuando el flujo termina o se cancela, al marcar la tarea como hecha durante la espera (el flujo sigue esperando y puede abrirla otra vez) y al salir de Nexo. Al cerrarla se borra su perfil temporal, con la sesión. Entre repeticiones sigue abierta, así que normalmente basta con confirmar.
 
 ### 4.1 Informe
 

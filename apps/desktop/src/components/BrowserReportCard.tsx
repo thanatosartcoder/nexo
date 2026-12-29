@@ -36,8 +36,8 @@ function Check({ runId, check }: { runId: string; check: BrowserCheck }) {
   );
 }
 
-/** What the agent saw in the app, one line per acceptance criterion (Fase 27). */
-export function BrowserReportCard({ report }: { report: BrowserReport }) {
+/** What the agent saw in the app, one line per acceptance criterion (Fase 27). `active`: its run has not ended. */
+export function BrowserReportCard({ report, active }: { report: BrowserReport; active?: boolean }) {
   const t = useT();
   return (
     <section aria-label={t('tasks.browser.reportTitle')} className="flex flex-col gap-2 rounded-[16px] border border-line p-3.5 text-[12.5px]">
@@ -45,7 +45,7 @@ export function BrowserReportCard({ report }: { report: BrowserReport }) {
       <p className="truncate font-mono text-[11.5px] text-text-muted" title={report.url}>{report.url}</p>
       {report.fromRepo && <p className="text-[12px] text-warning">{t('tasks.browser.fromRepo')}</p>}
       {report.checks.length === 0 ? (
-        <p className="text-text-muted">{t('tasks.browser.noReport')}</p>
+        <p className="text-text-muted">{t(active ? 'tasks.browser.checking' : 'tasks.browser.noReport')}</p>
       ) : (
         <>
           {report.summary && <p className="whitespace-pre-wrap break-words text-text-2">{report.summary}</p>}

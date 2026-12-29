@@ -13,7 +13,7 @@ El paso Tester solo podía ejecutar comandos: no podía abrir la aplicación y c
 1. **La persona arranca la aplicación, inicia sesión y confirma siempre.** Es la única forma de lanzar un paso con navegador (`workflow.browserReady`), también en flujos automáticos, repeticiones, cambios de proveedor y tras reiniciar. Nexo no pide, guarda ni transmite credenciales, y rechaza direcciones que lleven usuario o contraseña dentro.
 2. **La ventana la abre el core**, no el servidor MCP: existe antes que el agente, sobrevive entre repeticiones y usa un perfil temporal propio que se borra al cerrarla. El agente se conecta a ella con `@playwright/mcp` en versión fija, que viaja con la app (ADR-0013).
 3. **El límite de sitios lo pone el navegador** (`--host-resolver-rules`), sin proxy, porque un proxy resuelve los nombres por su cuenta y se saltaría la regla.
-4. **Lista cerrada de herramientas** en `@hub/adapters`: sin ejecutar código en la página, subir archivos, cerrar la ventana ni leer las cabeceras de una petición.
+4. **Lista cerrada de herramientas** en `@hub/adapters`: sin ejecutar código en la página, subir archivos ni leer las cabeceras de una petición. `browser_close` tampoco está, pero no impide cerrar la ventana: `browser_tabs` puede cerrar pestañas. Si ocurre, la persona la abre otra vez.
 5. **`blocked` no pasa por `onFail` ni por el modelo de respaldo.** El flujo vuelve a esperar a la persona y conserva el mismo modelo, si aún tiene cuota. Sin informe, nada se da por probado.
 
 ## Consecuencias

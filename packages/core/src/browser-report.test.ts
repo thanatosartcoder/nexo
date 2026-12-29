@@ -14,6 +14,8 @@ it('fails on any failed check, even with blocked ones, and says which', () => {
 });
 it('is blocked by a blocked check, an empty report or no report', () => {
   expect(browserVerdict(report('pass', 'blocked'))).toEqual({ kind: 'blocked', reason: 'c1: n1' });
-  expect(browserVerdict(report()).kind).toBe('blocked');
-  expect(browserVerdict(undefined).kind).toBe('blocked');
+  // English for the agent, a code for the person's language.
+  const none = { kind: 'blocked', reason: 'The agent finished without a browser report.', reasonMsg: { code: 'browser.noReport' } };
+  expect(browserVerdict(report())).toMatchObject(none);
+  expect(browserVerdict(undefined)).toMatchObject(none);
 });
