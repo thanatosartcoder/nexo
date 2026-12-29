@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { openDb } from '@hub/db';
 import { HashEmbedder } from './embedder';
 import { Memory, ftsQuery } from './memory';
 import { CodeIndex } from './code-index';
-import { createContextHubServer } from './server';
+import { createContextHubServer, type RunContext } from './server';
 import { ContextStore, buildHandoffPrompt } from './store';
 import { syncInstructionFiles } from './sync';
 
@@ -229,5 +229,85 @@ describe('MCP code graph tools', () => {
     await c.connect(b);
     const r = (await c.callTool({ name: 'find_files', arguments: { query: 'x' } })) as { content: { text: string }[] };
     expect(r.content[0]!.text).toBe('Code index not available yet; use grep/glob.');
+  });
+});
+
+describe('write_browser_report (Fase 27)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'hub-shots-'));
+  const dir = join(root, 'run');
+  const elsewhere = join(root, 'other');
+  mkdirSync(join(dir, 'nested.png'), { recursive: true });
+  mkdirSync(elsewhere);
+  writeFileSync(join(dir, 'page-1.png'), 'x');
+  writeFileSync(join(dir, 'nested.png', 'deep.png'), 'x');
+  writeFileSync(join(dir, 'notes.txt'), 'x');
+  writeFileSync(join(elsewhere, 'page-1.png'), 'x');
+  writeFileSync(join(root, 'outside.png'), 'x');
+  symlinkSync(join(root, 'outside.png'), join(dir, 'link.png'));
+  symlinkSync(dir, join(root, 'alias'));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  async function connect(ctx: RunContext) {
+    const { store, memory, db } = setup();
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createContextHubServer(store, memory, ctx).connect(a);
+    const client = new Client({ name: 'test', version: '0' });
+    await client.connect(b);
+    return { client, db };
+  }
+  async function run() {
+    const c = await connect({ runId: 'r1', browserDir: dir });
+    c.db.prepare("INSERT INTO browser_reports (run_id, url, at) VALUES ('r1', 'http://a.test/', 'now')").run();
+    return c;
+  }
+  const report = (client: Client, checks: unknown[]) => client.callTool({ name: 'write_browser_report', arguments: { summary: 'Done', checks } });
+  const shot = (screenshot: string) => [{ criterion: 'c', result: 'pass', screenshot }];
+  const saved = (db: Awaited<ReturnType<typeof run>>['db']) =>
+    JSON.parse((db.prepare("SELECT checks FROM browser_reports WHERE run_id = 'r1'").get() as { checks: string | null }).checks ?? 'null');
+
+  it('exists only in browser steps of a run', async () => {
+    const names = async (ctx: RunContext) => (await (await connect(ctx)).client.listTools()).tools.map((t) => t.name);
+    expect(await names({ runId: 'r1' })).not.toContain('write_browser_report');
+    expect(await names({ browserDir: dir })).not.toContain('write_browser_report');
+    expect(await names({ runId: 'r1', browserDir: dir })).toContain('write_browser_report');
+  });
+
+  it('saves the checks and keeps only the name of a screenshot of this run', async () => {
+    const { client, db } = await run();
+    for (const path of ['page-1.png', './page-1.png', join(dir, 'page-1.png'), join(root, 'alias', 'page-1.png')]) {
+      const res = await report(client, shot(path));
+      expect(res.isError, path).toBeFalsy();
+      expect(saved(db)).toEqual([{ criterion: 'c', result: 'pass', screenshot: 'page-1.png' }]);
+    }
+  });
+
+  it.each([
+    ['a parent path', '../outside.png'],
+    ['a parent path with a name that exists here', '../page-1.png'],
+    ['another folder with a name that exists here', join(elsewhere, 'page-1.png')],
+    ['a symlink pointing elsewhere', 'link.png'],
+    ['a directory', 'nested.png'],
+    ['a file in a subfolder', 'nested.png/deep.png'],
+    ['a file that is not an image', 'notes.txt'],
+    ['a missing file', 'missing.png'],
+    ['a missing folder', '/no/such/folder/page-1.png'],
+  ])('rejects %s and saves nothing', async (_, path) => {
+    const { client, db } = await run();
+    const res = await report(client, shot(path));
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toContain('is not in this run');
+    expect(saved(db)).toEqual(null);
+  });
+
+  it('rejects an empty report', async () => {
+    const { client } = await run();
+    expect((await report(client, [])).isError).toBe(true);
+  });
+
+  it('fails when the run has no report row', async () => {
+    const { client } = await connect({ runId: 'r2', browserDir: dir });
+    const res = await report(client, [{ criterion: 'c', result: 'pass' }]);
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toContain('not saved');
   });
 });

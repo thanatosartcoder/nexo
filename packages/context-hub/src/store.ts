@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { newId, now, type HubDb } from '@hub/db';
 import { AGENT } from './agent-text';
 import type { Memory } from './memory';
-import { HubError, msg } from '@hub/shared';
+import { HubError, msg, type BrowserCheck } from '@hub/shared';
 
 export interface Decision {
   id: string;
@@ -42,6 +42,12 @@ export class ContextStore {
     private readonly memory: Memory,
     private readonly repoPath: string,
   ) {}
+
+  /** Result of a browser step (Fase 27). The orchestrator created the row when the run started. */
+  writeBrowserReport(runId: string, summary: string, checks: BrowserCheck[]): void {
+    const res = this.db.prepare('UPDATE browser_reports SET summary = ?, checks = ?, at = ? WHERE run_id = ?').run(summary.trim(), JSON.stringify(checks), now(), runId);
+    if (res.changes === 0) throw new Error(AGENT.browserReportNoRun);
+  }
 
   async saveDecision(d: Omit<Decision, 'id' | 'at' | 'files'> & { files?: string[] }): Promise<Decision> {
     const decision: Decision = { ...d, files: d.files ?? [], id: newId('dec'), at: now() };

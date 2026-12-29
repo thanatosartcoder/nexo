@@ -1,3 +1,5 @@
+import { lstatSync, realpathSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { AGENT } from './agent-text';
@@ -14,6 +16,8 @@ export interface RunContext {
   workflowRunId?: string;
   /** Present only for Reviewer steps on pull_request tasks (enables write_review_draft). */
   prReview?: boolean;
+  /** Screenshots folder of a browser step (enables write_browser_report, Fase 27). */
+  browserDir?: string;
 }
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
@@ -22,6 +26,22 @@ function requireTask(taskId: string | undefined, ctx: RunContext): string {
   const id = taskId ?? ctx.taskId;
   if (!id) throw new Error(AGENT.missingTaskId);
   return id;
+}
+
+/**
+ * Bare name of a screenshot the agent points at, which must be an image file directly inside `dir`.
+ * The agent is not trusted: the path is resolved (not reduced to its base name) and symlinks are refused.
+ */
+function screenshotName(dir: string, path: string): string {
+  const full = resolve(dir, path);
+  const file = basename(full);
+  try {
+    // Real paths, because the same folder can be spelled through a link (/var on macOS).
+    if (/\.(png|jpe?g)$/i.test(file) && realpathSync(dirname(full)) === realpathSync(dir) && lstatSync(full).isFile()) return file;
+  } catch {
+    // Missing or unreadable: rejected below.
+  }
+  throw new Error(AGENT.browserShotMissing(file));
 }
 
 /** Context Hub as an MCP server (SPEC §6.1). Same tools for every provider. */
@@ -217,6 +237,36 @@ export function createContextHubServer(store: ContextStore, memory: Memory, ctx:
       async ({ summary, comments, taskId }) => {
         store.writeReviewDraft(requireTask(taskId, ctx), summary, comments, ctx.model);
         return text(AGENT.replies.reviewDraftSaved(comments.length));
+      },
+    );
+  }
+
+  if (ctx.browserDir && ctx.runId) {
+    const dir = ctx.browserDir;
+    server.registerTool(
+      'write_browser_report',
+      {
+        description: AGENT.tools.writeBrowserReport,
+        inputSchema: {
+          summary: z.string().max(2000),
+          checks: z
+            .array(
+              z.object({
+                criterion: z.string().min(1).max(300),
+                result: z.enum(['pass', 'fail', 'blocked']),
+                note: z.string().max(1000).optional().describe(AGENT.tools.browserNote),
+                screenshot: z.string().optional().describe(AGENT.tools.browserScreenshot),
+              }),
+            )
+            .min(1)
+            .max(30),
+        },
+      },
+      async ({ summary, checks }) => {
+        // Only the name is kept, and it must be a file of this run.
+        const saved = checks.map((c) => (c.screenshot ? { ...c, screenshot: screenshotName(dir, c.screenshot) } : c));
+        store.writeBrowserReport(ctx.runId!, summary, saved);
+        return text(AGENT.replies.browserReportSaved(saved.length));
       },
     );
   }

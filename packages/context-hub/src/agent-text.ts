@@ -35,6 +35,8 @@ export const AGENT = {
 
   // ---- MCP server ----
   missingTaskId: 'Missing taskId (it is neither in the call nor in the run environment).',
+  browserShotMissing: (file: string): string => `Screenshot "${file}" is not in this run's folder. Use the name browser_take_screenshot returned, or leave it out.`,
+  browserReportNoRun: 'The browser report was not saved: this run has no browser report to fill in.',
   tools: {
     getProjectContext: 'Project summary, conventions and relevant decisions. Call it when you start.',
     getProjectContextTopic: 'Topic to fetch related memory for',
@@ -56,6 +58,9 @@ export const AGENT = {
     reviewPath: 'File path relative to the repo',
     reviewLine: 'Line number',
     reviewBody: 'Review comment',
+    writeBrowserReport: 'Saves the result of checking the task in the browser: one entry per acceptance criterion. Required before finishing a browser step.',
+    browserNote: 'What you saw (fail) or why it could not be checked (blocked)',
+    browserScreenshot: 'File name that browser_take_screenshot returned',
   },
   replies: {
     noResults: 'No results.',
@@ -76,5 +81,6 @@ export const AGENT = {
     stepOk: 'Step result recorded: ok.',
     stepFailed: (reason?: string): string => `Step failure recorded${reason ? `: ${reason}` : '.'}`,
     reviewDraftSaved: (n: number): string => `Local review draft saved (${n} comments). Nothing was published on GitHub.`,
+    browserReportSaved: (n: number): string => `Browser report saved (${n} checks).`,
   },
 } as const;

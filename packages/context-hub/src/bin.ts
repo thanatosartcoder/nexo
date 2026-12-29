@@ -10,7 +10,7 @@ import { ContextStore } from './store';
 /**
  * stdio entry the CLIs launch through their MCP config:
  *   node context-hub.mjs --db <hub.sqlite> --repo <path> [--models <cacheDir>]
- * Env: HUB_TASK_ID, HUB_MODEL (set per run by the orchestrator).
+ * Env: HUB_TASK_ID, HUB_MODEL, HUB_BROWSER_DIR (set per run by the orchestrator).
  */
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -27,6 +27,7 @@ const server = createContextHubServer(store, memory, {
   runId: process.env.HUB_RUN_ID || undefined,
   workflowRunId: process.env.HUB_WORKFLOW_RUN_ID || undefined,
   prReview: process.env.HUB_PR_REVIEW === '1',
+  browserDir: process.env.HUB_BROWSER_DIR || undefined,
 }, new CodeIndex(db));
 
 await server.connect(new StdioServerTransport());
