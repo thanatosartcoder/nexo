@@ -3,7 +3,7 @@ import type { Object3D } from 'three';
 
 export interface LabelEntry {
   obj: Object3D;
-  /** Ref to the label pill; drei Html mounts it asynchronously, so it is read at use time (never cached). */
+  /** Ref to the label pill; MapLabel mounts it asynchronously, so it is read at use time (never cached). */
   el: RefObject<HTMLElement | null>;
   anchorY: number;
   chars: number;
