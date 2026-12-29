@@ -16,7 +16,7 @@ English · [Español](README.es.md)
 
 </div>
 
-> **Language:** the app is available in English and Spanish. It follows your system language, and you can change it at any time in Settings → Language.
+> **Language:** the app is available in English and Spanish. It follows your system language, and you can change it at any time in Settings → Language. Agents write to you in that language; code, documents and commits keep the language of the project.
 
 ## What is Nexo?
 

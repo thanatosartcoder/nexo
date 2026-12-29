@@ -55,7 +55,7 @@ export const es = {
     },
     unavailable: 'Los ajustes están disponibles con el orquestador real (`pnpm core`).',
     language: {
-      hint: 'Se aplica al momento en toda la app y en la bandeja.',
+      hint: 'Se aplica al momento en toda la app y en la bandeja. Los agentes que empieces después te escribirán en este idioma; el código y los commits siguen el del proyecto.',
       loadFailed: 'No se pudo cargar el idioma. Inténtalo de nuevo.',
     },
     theme: {

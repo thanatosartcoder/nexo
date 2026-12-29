@@ -123,6 +123,21 @@ async function setup(yaml: string, reports: (BrowserCheck['result'][] | undefine
 }
 
 describe('browser steps (Fase 27)', () => {
+  it("asks agents to write to the person in the app's language, read when each one starts", async () => {
+    const s = await setup('name: One\nsteps:\n  - { role: implementer, model: claude-haiku-5-5 }\n');
+    await s.orch.handle({ c: 'settings.update', patch: { locale: 'en' } });
+    await s.orch.handle({ c: 'flow.apply', taskId: s.task.id, slug: 'one' });
+    await s.until(() => s.wf()?.status === 'done');
+    await s.orch.idle();
+    expect(s.runs[0]!.systemAppend).toContain('saved decisions in English.');
+    await s.orch.handle({ c: 'settings.update', patch: { locale: 'es' } });
+    await s.orch.startRun(s.task.id);
+    await s.until(() => s.runs.length === 2);
+    expect(s.runs[1]!.systemAppend).toContain('saved decisions in Spanish.');
+    await s.orch.idle();
+    s.orch.close();
+  });
+
   it('starts no agent until the person confirms, not even in automatic flows', async () => {
     const s = await setup(WEB, [['pass']]);
     await s.orch.workflows.apply(s.task.id, 'web', { auto: true });

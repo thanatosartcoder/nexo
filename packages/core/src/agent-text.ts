@@ -14,6 +14,14 @@ export const AGENT = {
     '- Run a single simple command per terminal call (do not chain with &&, ;, | or redirections).',
   ].join('\n'),
 
+  /** The person reads these texts in Nexo; what stays in the repository has its own language. Rules come later and win. */
+  replyLanguage: (locale: 'es' | 'en'): string =>
+    [
+      `Write your messages, step results, browser reports, handoff notes and saved decisions in ${locale === 'es' ? 'Spanish' : 'English'}.`,
+      'What goes into the repository or GitHub (code, comments, documents, commits, pull requests and review drafts) keeps the language of the project.',
+      'Quote commands, errors and interface text as they are. If the task, the step or a rule asks for another language, follow it.',
+    ].join(' '),
+
   reuseMerged: 'Its work is already merged into the main branch: look for it in the code.',
   reuseUnmerged: 'Its work is not merged yet (it lives in its own worktree): use it as a reference, do not copy it blindly.',
   reuseHeader: (title: string, where: string): string => `## Similar previous work\nThe task "${title}" solved something similar. ${where}`,

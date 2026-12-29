@@ -16,7 +16,7 @@
 
 </div>
 
-> **Idioma:** la app está disponible en español e inglés. Sigue el idioma del sistema y puedes cambiarlo cuando quieras en Ajustes → Idioma.
+> **Idioma:** la app está disponible en español e inglés. Sigue el idioma del sistema y puedes cambiarlo cuando quieras en Ajustes → Idioma. Los agentes te escriben en ese idioma; el código, los documentos y los commits siguen el del proyecto.
 
 ## ¿Qué es Nexo?
 
