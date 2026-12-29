@@ -25,6 +25,13 @@ const KIND: Record<WorktreeView['kind'], { label: MessageKey; tone: string }> = 
 const isCleanable = (w: WorktreeView) => w.kind === 'orphan' || w.taskStatus === 'done';
 const hasUncommitted = (w: WorktreeView) => w.dirty || w.untracked > 0;
 
+/**
+ * Shared by the header and every row, each its own grid: the actions column has a fixed width (its widest case, three
+ * icons plus "Cambios") because an `auto` one would size differently in each and shift the other columns.
+ */
+// i18n-ignore: CSS class names
+const COLUMNS = 'grid grid-cols-[28px_minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_90px_110px_260px] gap-4 px-5';
+
 function Row({ w, checked, onToggle }: { w: WorktreeView; checked: boolean; onToggle: () => void }) {
   const t = useT();
   const openTask = useHub((s) => s.openTask);
@@ -32,7 +39,7 @@ function Row({ w, checked, onToggle }: { w: WorktreeView; checked: boolean; onTo
   const changes = w.files + w.untracked;
   const selectable = isCleanable(w);
   return (
-    <li className="grid grid-cols-[28px_minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_90px_110px_auto] items-center gap-4 border-b border-line px-5 py-3.5 last:border-b-0">
+    <li className={cx(COLUMNS, 'items-center border-b border-line py-3.5 last:border-b-0')}>
       <div className="flex items-center justify-center">
         {selectable ? (
           <input
@@ -220,14 +227,14 @@ export function WorktreesScreen() {
           </div>
         ) : (
           <>
-            <div className="label-mono sticky top-0 z-10 grid grid-cols-[28px_minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_90px_110px_auto] gap-4 border-b border-line bg-[rgb(30_23_18/0.92)] px-5 py-2.5 backdrop-blur">
+            <div className={cx(COLUMNS, 'label-mono sticky top-0 z-10 border-b border-line bg-panel-solid py-2.5')}>
               <span />
               <span>{t('worktrees.colTask')}</span>
               <span>{t('common.changes')}</span>
               <span>{t('worktrees.colLastModel')}</span>
               <span>{t('worktrees.colSize')}</span>
               <span>{t('worktrees.colActivity')}</span>
-              <span className="w-[172px]" />
+              <span />
             </div>
             <ul>
               {list.map((w) => (
