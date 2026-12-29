@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useT } from '../../i18n';
 import { useHub } from '../../state/store';
 import { Toggle, cx } from '../../components/primitives';
+import { BrowserTestCard } from './BrowserTestCard';
 import { EDITOR_PRESETS, EditorLogo } from './editorPresets';
 import { Section } from './shared';
 
@@ -92,6 +93,8 @@ export function CodeSection() {
           </p>
         </div>
       </Section>
+
+      <BrowserTestCard />
 
       <Section
         title={t('settings.commands.title')}

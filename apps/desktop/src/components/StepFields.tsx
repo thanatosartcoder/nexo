@@ -45,6 +45,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
                 instructions: undefined,
                 models: undefined,
                 pause: undefined,
+                browser: undefined,
               });
               return;
             }
@@ -53,6 +54,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
               model: step.model || defaultModel,
               message: undefined,
               pause: nextRole === 'arena' ? undefined : step.pause,
+              browser: nextRole === 'tester' || nextRole === 'custom' ? step.browser : undefined,
               // Arena needs its contenders: start with the step model and its fallback.
               models: nextRole === 'arena' ? (step.models ?? [step.model || defaultModel, step.fallback].filter(Boolean)) : undefined,
             });
@@ -221,6 +223,12 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
             <div className={cx('flex flex-col', compact ? '' : 'col-span-2')} title={t('flows.fields.pauseHint')}>
               <Toggle checked={!!step.pause} label={t('flows.fields.pause')} onChange={(v) => setStep(index, { pause: v || undefined })} />
               <span className="text-[12px] text-text-muted">{t('flows.fields.pauseHint')}</span>
+            </div>
+          )}
+          {(step.role === 'tester' || step.role === 'custom') && (
+            <div className={cx('flex flex-col', compact ? '' : 'col-span-2')} title={t('flows.fields.browserHint')}>
+              <Toggle checked={!!step.browser} label={t('flows.fields.browser')} onChange={(v) => setStep(index, { browser: v || undefined })} />
+              <span className="text-[12px] text-text-muted">{t('flows.fields.browserHint')}</span>
             </div>
           )}
           {index > 0 && (

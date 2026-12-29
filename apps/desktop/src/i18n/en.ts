@@ -30,6 +30,17 @@ export const en: EnMessages = {
     status: { todo: 'Queued', running: 'Running', review: 'In review', done: 'Done' },
   },
   settings: {
+    browser: {
+      title: 'Browser testing',
+      hint: 'Used by flow steps with "Use browser". You start your app and log in; the agent waits for your confirmation.',
+      url: 'Address',
+      hints: 'Notes to prepare the test (optional)',
+      hintsNote: 'A reminder for you, shown when it is time to log in. The agent does not see it. Do not write passwords here.',
+      hosts: 'Other allowed sites, one per line',
+      hostsNote: 'Every other site is blocked. Add CDNs, a Vite server or your login provider if the page needs them.',
+      warning: 'The agent acts as your user and can change real data. Use a test account.',
+      credentials: 'Remove the username and password from the address. You log in yourself in the window.',
+    },
     title: 'Settings',
     sections: {
       general: 'General',
@@ -924,6 +935,9 @@ export const en: EnMessages = {
       checklistDone: '{done}/{total} completed',
       quickSubtask: '+ Add subtask / criterion…',
       quickSubtaskAdd: 'Add',
+      testUrl: 'Test address',
+      testUrlHint: 'It must serve this folder, or the test will run on other code:',
+      copyPath: 'Copy folder path',
     },
     checkpoint: {
       title: 'Step {n} of {total} · {step} finished',
@@ -1476,6 +1490,8 @@ export const en: EnMessages = {
       maxRetries: 'Max. retries',
       retries: '{n, plural, one {# retry} other {# retries}}',
       roleGuide: 'Role: {guide}',
+      browser: 'Use browser',
+      browserHint: 'Checks the app in Chrome. Always waits for you to log in and confirm',
     },
     settings: {
       trigger: 'Trigger',

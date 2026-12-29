@@ -30,6 +30,17 @@ export const es = {
     status: { todo: 'En cola', running: 'En curso', review: 'Revisión', done: 'Hecha' },
   },
   settings: {
+    browser: {
+      title: 'Pruebas en el navegador',
+      hint: 'Lo usan los pasos con «Usar navegador». Tú arrancas la aplicación e inicias sesión; el agente espera tu confirmación.',
+      url: 'Dirección',
+      hints: 'Indicaciones para preparar la prueba (opcional)',
+      hintsNote: 'Un recordatorio para ti, que se muestra al pedirte que entres. El agente no lo ve. No escribas contraseñas aquí.',
+      hosts: 'Otros sitios permitidos, uno por línea',
+      hostsNote: 'El resto queda bloqueado. Añade los CDN, el servidor de Vite o tu proveedor de login si la página los necesita.',
+      warning: 'El agente actúa con tu usuario y puede cambiar datos reales. Usa una cuenta de prueba.',
+      credentials: 'Quita el usuario y la contraseña de la dirección. Tú inicias sesión en la ventana.',
+    },
     title: 'Ajustes',
     sections: {
       general: 'General',
@@ -925,6 +936,9 @@ export const es = {
       checklistDone: '{done}/{total} completadas',
       quickSubtask: '+ Añadir subtarea / criterio…',
       quickSubtaskAdd: 'Añadir',
+      testUrl: 'Dirección para probar',
+      testUrlHint: 'Debe servir esta carpeta; si no, se probará otro código:',
+      copyPath: 'Copiar la ruta de la carpeta',
     },
     checkpoint: {
       title: 'Paso {n} de {total} · {step} terminó',
@@ -1477,6 +1491,8 @@ export const es = {
       maxRetries: 'Máx. reintentos',
       retries: '{n, plural, one {# reintento} other {# reintentos}}',
       roleGuide: 'Rol: {guide}',
+      browser: 'Usar navegador',
+      browserHint: 'Comprueba la aplicación en Chrome. Siempre espera a que inicies sesión y confirmes',
     },
     settings: {
       trigger: 'Disparador',

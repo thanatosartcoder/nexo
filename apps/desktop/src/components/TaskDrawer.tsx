@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
-import { appendChecklistItem, parseChecklist, toggleChecklistItem, type HubCommand, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
+import { appendChecklistItem, parseChecklist, toggleChecklistItem, type HubCommand, type ModelRef, type ReviewDraft, type Run, type Task } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
+import { hasCredentials, testUrlPatch } from '../state/browserAddress';
 import { useHub } from '../state/store';
 import { flowHoldKey, useSendHold } from '../state/sendHold';
 import { DRAWER_MIN_LEFT, clampDrawerX, drawerAtRight, escapeAction, modeOnOpen, readDrawerLayout, writeDrawerLayout, type DrawerLayout } from '../state/drawerLayout';
@@ -327,6 +328,53 @@ function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
 }
 
 const EMPTY_SLUGS: string[] = [];
+
+/** Where this task's changes are served, for browser steps (Fase 27). Empty = the repository's address. */
+export function TestUrlField({ task, worktreePath }: { task: Task; worktreePath?: string }) {
+  const t = useT();
+  const send = useHub((s) => s.send);
+  const repoUrl = useHub((s) => s.settings?.browser?.url);
+  const [rejected, setRejected] = useState(() => hasCredentials(task.testUrl ?? ''));
+  return (
+    <div className="flex flex-col gap-2 rounded-[14px] border border-line px-3 py-2 text-xs">
+      <label className="flex items-center gap-2">
+        <span className="label-mono shrink-0">{t('tasks.drawer.testUrl')}</span>
+        <input
+          type="url"
+          key={task.testUrl ?? ''}
+          defaultValue={task.testUrl ?? ''}
+          placeholder={repoUrl}
+          aria-invalid={rejected || undefined}
+          aria-describedby={rejected ? 'task-url-warning' : undefined}
+          onChange={(e) => setRejected(hasCredentials(e.target.value))}
+          onBlur={(e) => {
+            const testUrl = testUrlPatch(task.testUrl, e.target.value);
+            if (testUrl !== undefined) send({ c: 'task.update', taskId: task.id, testUrl });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-text placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-cta/60"
+        />
+      </label>
+      {rejected && (
+        <p id="task-url-warning" role="alert" className="text-warning">
+          {t('settings.browser.credentials')}
+        </p>
+      )}
+      {worktreePath && (
+        <div className="flex items-center gap-2 text-text-muted">
+          <span className="min-w-0 flex-1 truncate" title={worktreePath}>
+            {t('tasks.drawer.testUrlHint')} <span className="font-mono">{worktreePath}</span>
+          </span>
+          <button type="button" aria-label={t('tasks.drawer.copyPath')} title={t('tasks.drawer.copyPath')} onClick={() => void navigator.clipboard?.writeText(worktreePath)} className="shrink-0 hover:text-text">
+            <Copy size={12} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Task detail (SPEC §12.1 #1): live CLI output, tokens, cost, time and "Pasar la posta". */
 export function TaskDrawer() {
@@ -908,6 +956,8 @@ export function TaskDrawer() {
           <Stat label={t('tasks.drawer.cost')} value={`$${totalCost.toFixed(3)}`} />
           <Stat label={t('common.time')} value={shown ? duration(shown, now, t) : '—'} />
         </div>
+
+        {live && <TestUrlField key={task.id} task={task} worktreePath={worktreePath} />}
 
         {worktreePath && (
           <div className="flex gap-2">
