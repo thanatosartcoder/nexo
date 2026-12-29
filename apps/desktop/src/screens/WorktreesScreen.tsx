@@ -30,7 +30,7 @@ const hasUncommitted = (w: WorktreeView) => w.dirty || w.untracked > 0;
  * icons plus "Cambios") because an `auto` one would size differently in each and shift the other columns.
  */
 // i18n-ignore: CSS class names
-const COLUMNS = 'grid grid-cols-[28px_minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_90px_110px_260px] gap-4 px-5';
+const COLUMNS = 'grid grid-cols-[28px_minmax(0,2.4fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_90px_110px_280px] gap-4 px-5';
 
 function Row({ w, checked, onToggle }: { w: WorktreeView; checked: boolean; onToggle: () => void }) {
   const t = useT();
@@ -110,10 +110,10 @@ function Row({ w, checked, onToggle }: { w: WorktreeView; checked: boolean; onTo
       </span>
 
       <div className="flex justify-end gap-1.5">
-        <Pill aria-label={t('common.openEditor')} title={t('common.openEditor')} className="w-10 !px-0" onClick={() => void openWorktree(w.path, 'editor')}>
+        <Pill aria-label={t('common.openEditor')} title={t('common.openEditor')} className="w-11 !px-0" onClick={() => void openWorktree(w.path, 'editor')}>
           <Code2 size={15} />
         </Pill>
-        <Pill aria-label={t('common.openTerminal')} title={t('common.openTerminal')} className="w-10 !px-0" onClick={() => void openWorktree(w.path, 'terminal')}>
+        <Pill aria-label={t('common.openTerminal')} title={t('common.openTerminal')} className="w-11 !px-0" onClick={() => void openWorktree(w.path, 'terminal')}>
           <TerminalIcon size={15} />
         </Pill>
         {w.taskId && w.kind === 'task' && (
@@ -122,7 +122,7 @@ function Row({ w, checked, onToggle }: { w: WorktreeView; checked: boolean; onTo
           </Pill>
         )}
         {w.taskId && (
-          <Pill aria-label={t('worktrees.openTask')} title={t('worktrees.openTask')} className="w-10 !px-0" onClick={() => openTask(w.taskId)}>
+          <Pill aria-label={t('worktrees.openTask')} title={t('worktrees.openTask')} className="w-11 !px-0" onClick={() => openTask(w.taskId)}>
             <SquareArrowOutUpRight size={15} />
           </Pill>
         )}
