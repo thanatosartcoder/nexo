@@ -140,7 +140,7 @@ export const en: EnMessages = {
     },
     unavailable: 'Settings are available with the real orchestrator (`pnpm core`).',
     language: {
-      hint: 'Applies right away across the app and the tray.',
+      hint: 'Applies right away across the app and the tray. Agents you start from now on write to you in this language; code and commits keep the language of the project.',
       loadFailed: 'Could not load the language. Try again.',
     },
     theme: {

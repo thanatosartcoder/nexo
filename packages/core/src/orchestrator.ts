@@ -1417,7 +1417,7 @@ export class Orchestrator {
       model: model.model,
       cwd,
       mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview, browserEndpoint),
-      systemAppend: [baseSystem, login && AGENT.browserTarget(login.url), graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
+      systemAppend: [baseSystem, AGENT.replyLanguage(this.locale()), login && AGENT.browserTarget(login.url), graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
       effort: this.routing.settings().effort,
       browser: !!browserEndpoint,
       allowedCommands: liveAllowed,
