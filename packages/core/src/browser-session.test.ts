@@ -110,6 +110,40 @@ describe.skipIf(!findBrowser())('BrowserSessions (real browser)', () => {
     }
   }, 60_000);
 
+  it('reloads the open page the way the agent is told to, keeping its session', async () => {
+    let loads = 0;
+    const app = createServer((req, res) => {
+      res.setHeader('content-type', 'text/html');
+      if (req.url === '/panel') loads++;
+      res.end("<h1></h1><script>sessionStorage.n = +(sessionStorage.n ?? 0) + 1; document.querySelector('h1').textContent = `VISIT ${sessionStorage.n}`</script>");
+    });
+    await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
+    const page = `http://127.0.0.1:${(app.address() as AddressInfo).port}/panel`;
+    const out = mkdtempSync(join(tmpdir(), 'nexo-shots-'));
+    const s = new BrowserSessions({ headless: true });
+    const client = new Client({ name: 'test', version: '1' });
+    try {
+      await s.open('t1', new URL(page), []);
+      await client.connect(new StdioClientTransport(browserMcpServer(s.endpoint('t1')!, out)));
+      const call = async (name: string, args: Record<string, unknown> = {}) => JSON.stringify(await client.callTool({ name, arguments: args }));
+      expect(await call('browser_snapshot')).toContain(`Page URL: ${page}`);
+      await call('browser_navigate', { url: page });
+      expect(loads).toBe(2);
+      await call('browser_navigate', { url: `${page}#/users` });
+      expect(loads).toBe(2); // Same document: this is why the agent goes through about:blank.
+      await call('browser_navigate', { url: 'about:blank' });
+      await call('browser_navigate', { url: `${page}#/users` });
+      expect(loads).toBe(3);
+      expect(await call('browser_snapshot')).toContain('VISIT 3');
+    } finally {
+      await client.close();
+      await s.close('t1');
+      rmSync(out, { recursive: true, force: true });
+      app.closeAllConnections();
+      await new Promise((r) => app.close(r));
+    }
+  }, 60_000);
+
   it('brings an open window to the front when asked for it again', async () => {
     const s = new BrowserSessions({ headless: true });
     try {

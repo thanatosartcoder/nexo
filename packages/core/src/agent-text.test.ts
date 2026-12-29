@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isBrowserTool } from '@hub/adapters';
 import { describe, expect, it } from 'vitest';
 import { AGENT, COMMIT, RUN_LINES } from './agent-text';
 import { isHubCommit } from './triggers';
@@ -20,10 +21,14 @@ describe('agent text', () => {
     expect(AGENT.fixCiTask({ number: 4, title, head: 'a', base: 'b', url: 'u', checkNames: [] })).toContain(title);
   });
 
-  it('has the browser agent load the address again: the open page may predate a fix', () => {
-    const text = AGENT.browserTarget('http://a.test/');
-    expect(text).toMatch(/http:\/\/a\.test\/[\s\S]*browser_navigate/);
-    expect(text).not.toContain('current tab');
+  it('has the browser agent reload the page the person left open, not the login address', () => {
+    const text = AGENT.browserTarget('http://a.test/login');
+    expect(text).toContain('The app under test is http://a.test/login');
+    expect(text).toMatch(/browser_snapshot[^.]*browser_navigate to that same URL/);
+    expect(text).toMatch(/not go to the address above if it is the login page/);
+    // Without this, a URL with # is not loaded again (see browser-session.test.ts).
+    expect(text).toContain('about:blank');
+    for (const tool of text.match(/browser_\w+/g)!) expect(isBrowserTool(tool), tool).toBe(true);
   });
 
   it('writes the run-output status lines in English', () => {
