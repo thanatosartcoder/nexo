@@ -416,7 +416,7 @@ export const MSG_EN = {
   'permission.notInList': 'command outside the allowed list',
   // Browser testing (Fase 27).
   'browser.noUrl': 'This step uses the browser, but there is no address to test. Set it in the task or in Settings.',
-  'browser.badUrl': '“{url}” is not a valid http or https address.',
+  'browser.badUrl': 'The test address is not valid. Use http or https, without a username or password in it.',
   'browser.unreachable': '{url} does not respond ({detail}). Start your app and resume the flow.',
   'browser.httpError': '{url} answers with error {status}. Fix it and resume the flow.',
   'browser.noBrowser': 'Neither Google Chrome nor Chromium was found. Open Doctor to install Chromium.',

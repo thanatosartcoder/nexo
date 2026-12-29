@@ -48,14 +48,15 @@ const mcpPackage = () => require.resolve('@playwright/mcp/package.json');
 
 /**
  * MCP entry that drives an open window. It runs from the output folder, with the client's roots ignored, so
- * screenshots land there even when the agent names them, never in the worktree.
+ * screenshots land there even when the agent names them, never in the worktree. Snapshots are only returned by
+ * `browser_snapshot`, inline: the default links to a file that an agent may not read from outside its worktree.
  */
 export function browserMcpServer(endpoint: string, outputDir: string): { command: string; args: string[] } {
   mkdirSync(outputDir, { recursive: true });
   const cli = join(dirname(mcpPackage()), 'cli.js');
   return {
     command: '/bin/sh',
-    args: ['-c', 'cd "$0" && exec "$@"', outputDir, process.execPath, cli, '--cdp-endpoint', endpoint, '--output-dir', outputDir, '--ignore-roots'],
+    args: ['-c', 'cd "$0" && exec "$@"', outputDir, process.execPath, cli, '--cdp-endpoint', endpoint, '--output-dir', outputDir, '--ignore-roots', '--snapshot-mode', 'none'],
   };
 }
 
@@ -106,7 +107,7 @@ export function sweepStaleBrowsers(): void {
       const { owner, browser } = JSON.parse(readFileSync(join(dir, OWNER_FILE), 'utf8')) as { owner: number; browser: number };
       if (alive(owner)) continue;
       if (alive(browser)) {
-        const cmd = execFileSync('ps', ['-o', 'command=', '-p', String(browser)], { encoding: 'utf8' });
+        const cmd = execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(browser)], { encoding: 'utf8' });
         if (cmd.includes(dir)) process.kill(browser, 'SIGKILL');
       }
       discard(dir);
@@ -129,8 +130,8 @@ interface Session extends Launch {
 export class BrowserSessions implements BrowserWindows {
   private readonly sessions = new Map<string, Session>();
   private readonly opening = new Map<string, Promise<void>>();
-  /** Windows still starting: not usable yet, but `closeAll` must reach them. */
-  private readonly launching = new Set<Launch>();
+  /** Every window from launch until its process has ended and its profile is gone, for `closeAll`. */
+  private readonly live = new Set<Launch>();
 
   constructor(private readonly opts: { headless?: boolean } = {}) {}
 
@@ -163,7 +164,9 @@ export class BrowserSessions implements BrowserWindows {
 
   private async doOpen(taskId: string, url: URL, hosts: string[]): Promise<void> {
     // The browser itself refuses every other host, whatever the agent tries.
-    const rule = ['MAP * ~NOTFOUND', ...new Set([url.hostname, ...hosts])].map((h, i) => (i ? `EXCLUDE ${h}` : h)).join(' , ');
+    // It matches IPv6 addresses without their brackets.
+    const own = url.hostname.replace(/^\[|\]$/g, '');
+    const rule = ['MAP * ~NOTFOUND', ...new Set([own, ...hosts])].map((h, i) => (i ? `EXCLUDE ${h}` : h)).join(' , ');
     const current = this.sessions.get(taskId);
     if (current?.rule === rule) {
       if ((await this.pages(current)) > 0) return;
@@ -180,6 +183,8 @@ export class BrowserSessions implements BrowserWindows {
       [
         `--user-data-dir=${dir}`,
         '--remote-debugging-port=0',
+        // A proxy resolves names itself, which would get around the resolver rule.
+        '--no-proxy-server',
         `--host-resolver-rules=${rule}`,
         '--no-first-run',
         '--no-default-browser-check',
@@ -191,14 +196,15 @@ export class BrowserSessions implements BrowserWindows {
       { stdio: 'ignore' },
     );
     let failure: string | undefined;
+    const launch: Launch = { child, dir };
+    this.live.add(launch);
     child.once('error', (err) => (failure = err.message));
     child.once('exit', (code) => {
       failure ??= `exit ${code}`;
       if (this.sessions.get(taskId)?.child === child) this.sessions.delete(taskId);
       discard(dir);
+      if (!existsSync(dir)) this.live.delete(launch);
     });
-    const launch: Launch = { child, dir };
-    this.launching.add(launch);
     try {
       if (child.pid) writeFileSync(join(dir, OWNER_FILE), JSON.stringify({ owner: process.pid, browser: child.pid }));
       const portFile = join(dir, 'DevToolsActivePort');
@@ -217,9 +223,8 @@ export class BrowserSessions implements BrowserWindows {
       throw new HubError(msg('browser.openFailed', { detail: failure ?? 'timeout' }));
     } catch (err) {
       await end(launch);
+      this.live.delete(launch); // A failed spawn never emits `exit`.
       throw err;
-    } finally {
-      this.launching.delete(launch);
     }
   }
 
@@ -238,7 +243,7 @@ export class BrowserSessions implements BrowserWindows {
 
   /** Synchronous: the core exits right after. */
   closeAll(): void {
-    for (const s of [...this.sessions.values(), ...this.launching]) {
+    for (const s of this.live) {
       s.child.kill('SIGKILL');
       discard(s.dir);
     }

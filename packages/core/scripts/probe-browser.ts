@@ -18,7 +18,8 @@ const srv = createServer((_req, res) => {
 await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
 const url = new URL(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/`);
 const dir = mkdtempSync(join(tmpdir(), 'nexo-probe-'));
-const shots = join(dir, 'shots');
+// Outside the agent's cwd, as in the app.
+const shots = mkdtempSync(join(tmpdir(), 'nexo-probe-shots-'));
 const windows = new BrowserSessions();
 await windows.open('probe', url, []);
 const mcpConfigPath = join(dir, 'mcp.json');

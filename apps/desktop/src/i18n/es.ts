@@ -2522,7 +2522,7 @@ export const es = {
     },
     browser: {
       noUrl: 'Este paso usa el navegador, pero no hay dirección para probar. Ponla en la tarea o en Ajustes.',
-      badUrl: '«{url}» no es una dirección http o https válida.',
+      badUrl: 'La dirección para probar no es válida. Usa http o https, sin usuario ni contraseña dentro.',
       unreachable: '{url} no responde ({detail}). Arranca tu aplicación y reanuda el flujo.',
       httpError: '{url} responde con el error {status}. Corrígelo y reanuda el flujo.',
       noBrowser: 'No encontré Google Chrome ni Chromium. Abre Doctor para instalar Chromium.',

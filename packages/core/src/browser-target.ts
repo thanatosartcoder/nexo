@@ -4,11 +4,15 @@ import { msg, type Msg } from '@hub/shared';
 
 const TIMEOUT_MS = 10_000;
 const HOST = /^(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
+/** A plain host name or an IPv6 literal (`URL` writes IPv4 as digits): nothing the resolver rule could read as syntax. */
+const URL_HOST = /^(\[[\da-f:.]+\]|[\w.-]+)$/i;
 
+/** The address to test: http(s), without credentials, which would end up in messages and on the command line. */
 export function parseTestUrl(raw: string): URL | undefined {
   try {
     const url = new URL(raw.trim());
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url : undefined;
+    const web = url.protocol === 'http:' || url.protocol === 'https:';
+    return web && !url.username && !url.password && URL_HOST.test(url.hostname) ? url : undefined;
   } catch {
     return undefined;
   }
