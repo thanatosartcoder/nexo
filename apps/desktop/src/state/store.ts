@@ -194,6 +194,8 @@ interface HubState {
   organizingCity: boolean;
   /** Task whose diff view is open, and the last diff received per task. */
   diffTaskId?: string;
+  /** File the changes view starts on. */
+  diffFile?: string;
   diffs: Record<string, TaskDiff>;
   /** Fase 27: report screenshots by `runId/file`, base64; null when one could not be read. Kept only for the open drawer. */
   browserShots: Record<string, string | null>;
@@ -292,7 +294,7 @@ interface HubState {
   dismissToast: (id: number) => void;
   showToast: (t: Omit<Toast, 'id'>) => void;
   setDraft: (d?: FlowDraft) => void;
-  openDiff: (taskId?: string) => void;
+  openDiff: (taskId?: string, file?: string) => void;
   openMemory: (opts?: { module?: string; entryId?: string }) => void;
   apply: (e: HubEvent) => void;
 
@@ -607,8 +609,8 @@ export const useHub = create<HubState>((set, get) => ({
   showToast: (toast) => set({ toasts: [...get().toasts, { ...toast, id: ++toastSeq }] }),
   setDraft: (draft) => set({ draft }),
   openArena: (arenaTaskId) => set({ arenaTaskId }),
-  openDiff: (diffTaskId) => {
-    set({ diffTaskId });
+  openDiff: (diffTaskId, diffFile) => {
+    set({ diffTaskId, diffFile });
     if (diffTaskId) get().send({ c: 'task.diff', taskId: diffTaskId });
   },
   openPlan: (module, opts = {}) => {
@@ -857,6 +859,7 @@ export const useHub = create<HubState>((set, get) => ({
                 browserShots: {},
                 arenaDiffs: {},
                 diffTaskId: undefined,
+                diffFile: undefined,
                 arenaTaskId: undefined,
                 worktrees: undefined,
                 similar: {},

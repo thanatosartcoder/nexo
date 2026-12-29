@@ -241,7 +241,7 @@ export function DiffView() {
   useEffect(() => setBusy(false), [lastToast]);
 
   useEffect(() => {
-    setFile(undefined);
+    setFile(useHub.getState().diffFile);
     setConfirmDiscard(false);
     setBusy(false);
     setComposing(undefined);
@@ -282,6 +282,7 @@ export function DiffView() {
   const splitRows = useMemo(() => (viewMode === 'split' ? toSplitRows(parsedLines) : []), [viewMode, parsedLines]);
 
   if (!taskId) return null;
+  const gone = file && diff?.available && !diff.files.some((f) => f.path === file) ? file : undefined;
 
   const adds = diff?.files.reduce((a, f) => a + f.additions, 0) ?? 0;
   const dels = diff?.files.reduce((a, f) => a + f.deletions, 0) ?? 0;
@@ -524,6 +525,7 @@ export function DiffView() {
                 </div>
               )}
 
+              {gone && <p className="break-words border-b border-line px-5 py-2 text-[12px] text-warning">{t('diff.fileGone', { file: gone })}</p>}
               <div className="min-h-0 flex-1 overflow-auto py-2">
                 {shown?.binary ? (
                   <p className="p-6 text-sm text-text-muted">{t('diff.binary')}</p>

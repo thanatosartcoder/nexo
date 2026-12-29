@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { commandPhrase, readActivity, type ActivityItem } from './agentActivity';
+import { commandPhrase, isChange, isProblem, readActivity, summarize, type ActivityItem } from './agentActivity';
 
 const tool = (line: string) => `\x1b[36m${line}\x1b[0m\n`;
-const steps = (chunks: string[]) => readActivity(chunks).map((i) => (i.kind === 'text' ? `text:${i.text.trim()}` : [i.phrase, i.count && i.count > 1 ? `x${i.count}` : '', i.detail ?? ''].filter(Boolean).join(' ')));
+const steps = (chunks: string[]) => readActivity(chunks).map((i) => (i.kind === 'text' ? `text:${i.text.trim()}` : [i.phrase, i.count && i.count > 1 ? `x${i.count}` : '', i.command ?? i.detail ?? i.files?.map((f) => f.path).join(', ') ?? '', i.permission ? `[${i.permission}]` : '', i.failed ? '[failed]' : ''].filter(Boolean).join(' ')));
 
 describe('agent activity', () => {
   it('reads runs saved in the old Spanish format, grouping repeats', () => {
@@ -29,7 +29,7 @@ describe('agent activity', () => {
       'start gemini-4-carbon-medium',
       'read x7',
       'plan',
-      'denied Run update_steps',
+      'denied update_steps',
       'continuing',
       'projectNotes',
       'handoffRead',
@@ -84,7 +84,7 @@ describe('agent activity', () => {
       tool('◆ Task  look around'),
     ];
     expect(steps(run)).toEqual(['read x2 src/a.ts, src/b.ts', 'search Company', 'edit src/a.ts', 'plan 2/5', 'helper look around']);
-    expect(readActivity(run)[2]).toMatchObject({ add: 2, del: 1 });
+    expect(readActivity(run)[2]).toMatchObject({ files: [{ path: 'src/a.ts', add: 2, del: 1 }] });
   });
 
   it('explains approvals, tests and errors', () => {
@@ -101,9 +101,62 @@ describe('agent activity', () => {
       tool('✖ finished with errors'),
     ];
     expect(steps(run)).toEqual([
-      'waiting npx eslint .', 'approved', 'waiting npm test', 'approvedAlways', 'commandFailed',
+      'check npx eslint . [once]', 'runTests npm test [always]', 'commandFailed',
       'tests pnpm test', 'testsFailed 3.2 s', 'testsPassed 1.0 s', 'error quota exhausted', 'doneErrors',
     ]);
+  });
+
+  it('keeps every file of a group, adding up repeated edits', () => {
+    const edit = (f: string, a: number, d: number) => `\x1b[32m✎ \x1b[1mEdit\x1b[0m  \x1b[32m${f}\x1b[0m  \x1b[32m+${a}\x1b[0m \x1b[31m−${d}\x1b[0m\n`;
+    const [reads, edits] = readActivity([
+      ...['a.ts', 'b.ts', 'c.ts', 'd.ts', 'a.ts'].map((f) => tool(`◦ Read  ${f}`)),
+      tool('▸ read_file'),
+      edit('a.ts', 2, 1),
+      edit('b.ts', 1, 0),
+      edit('a.ts', 3, 0),
+    ]);
+    expect(reads).toMatchObject({ phrase: 'read', count: 5, files: [{ path: 'a.ts' }, { path: 'b.ts' }, { path: 'c.ts' }, { path: 'd.ts' }] });
+    expect(edits).toMatchObject({ phrase: 'edit', count: 2, files: [{ path: 'a.ts', add: 5, del: 1 }, { path: 'b.ts', add: 1, del: 0 }] });
+  });
+
+  it('puts the permission and the failure on the command they belong to', () => {
+    const run = [
+      tool('$ rg -l "Role" tests/'),
+      tool('◦ read_file  a.ts'),
+      '⏸ waiting for your approval to run: rg -l "Role" tests/\n',
+      '✓ permission approved (once): rg -l "Role" tests/\n',
+      tool('$ npm test'),
+      '✖ permission denied (Run npm test): command is not in the allowed list (Settings · Allowed commands): npm test\n',
+      '✖ tool failed: Run npm test\n',
+      tool(`$ make ${'x'.repeat(20)}…`),
+      `⏸ waiting for your approval to run: make ${'x'.repeat(40)}\n`,
+      tool('$ npx eslint .'),
+      '✖ tool failed: npx eslint .\n',
+    ];
+    expect(steps(run)).toEqual([
+      'search rg -l "Role" tests/ [once]',
+      'read a.ts',
+      'deniedNotListed npm test',
+      `command make ${'x'.repeat(40)} [waiting]`,
+      'check npx eslint . [failed]',
+    ]);
+    expect(readActivity(run)[2]).toMatchObject({ note: 'command is not in the allowed list (Settings · Allowed commands): npm test' });
+  });
+
+  it('keeps what a tool said when it failed', () => {
+    expect(readActivity(['✖ tool failed: Exit code 1\nsome output\n'])[0]).toMatchObject({ phrase: 'commandFailed', note: 'Exit code 1\nsome output' });
+  });
+
+  it('sums up a run and tells changes and problems apart', () => {
+    const items = readActivity([
+      tool('◦ Read  a.ts'), tool('▸ read_file'), tool('$ npm test'), tool('◦ Read  a.ts'),
+      tool('✎ Edit  a.ts  +1 −0'), tool('✎ Write  b.ts  +9 −0'),
+      '✖ permission denied (rm x): arguments that write or delete are not allowed\n',
+      tool('$ make'), '✖ tool failed: make\n', '✖ tool failed: Exit code 2\n',
+    ]);
+    expect(summarize(items)).toEqual({ read: 2, edited: 2, commands: 2, denied: 1, failed: 2 });
+    expect(items.filter(isChange)).toHaveLength(2);
+    expect(items.filter(isProblem)).toHaveLength(3);
   });
 
   it('never takes what the agent writes for a step', () => {
@@ -122,7 +175,8 @@ describe('command phrases', () => {
     ['git push', 'git'],
     ['git branch -D x', 'git'],
     ['rg -n "a|b" docs | head -5', 'search'],
-    ['cd /x && ls -la', 'read'],
+    ['cd /x && ls -la', 'folder'],
+    ['ls -la src/a/', 'folder'],
     ['APP_ENV=testing vendor/bin/pest --filter=X', 'runTests'],
     ['npx vitest run a.test.ts', 'runTests'],
     ['env APP_ENV=testing php -d error_reporting=1 vendor/bin/pest a.php', 'runTests'],

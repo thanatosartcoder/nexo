@@ -29,9 +29,14 @@ describe('toolLine', () => {
 
   it('shows shell commands on one clipped line', () => {
     expect(plain(toolLine('Bash', { command: 'pnpm test\n--filter core' }))).toBe('$ pnpm test ⏎ --filter core\n');
-    const long = plain(toolLine('Bash', { command: 'x'.repeat(300) }));
-    expect(long.length).toBeLessThan(150);
+    const long = plain(toolLine('Bash', { command: 'x'.repeat(900) }));
+    expect(long.length).toBeLessThan(610);
     expect(long).toContain('…');
+  });
+
+  it("names the file of Gemini's own tools", () => {
+    expect(plain(toolLine('read_file', { file_path: '/w/src/a.ts' }, '/w'))).toBe('◦ read_file  src/a.ts\n');
+    expect(plain(toolLine('edit_file', { file_path: '/w/src/a.ts' }, '/w'))).toBe('✎ edit_file  src/a.ts\n');
   });
 
   it('dims reads and searches', () => {

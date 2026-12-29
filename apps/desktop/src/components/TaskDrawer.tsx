@@ -15,7 +15,7 @@ import { CheckpointCard } from './CheckpointCard';
 import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptContext } from './PromptPicker';
 import { RuleChipsPicker } from './RuleChipsPicker';
 import { StatusBadge } from './TaskCard';
-import { AgentOutput, OutputToggle, useRawOutput } from './AgentOutput';
+import { AgentOutput, OutputToggle, useRawOutput, type OutputProps } from './AgentOutput';
 import { ConsoleOverlay } from './ConsoleOverlay';
 import { WorktreeTerminal } from './WorktreeTerminal';
 import { quotaBlock, whenShort } from '../state/quotaBlock';
@@ -564,6 +564,16 @@ export function TaskDrawer() {
   const [simulatedBefore, simulatedAfter] = t('tasks.drawer.simulated', { command: '\u0001' }).split('\u0001');
   const worktreePath = live && repoPath && runs.length > 0 && task.status !== 'done' ? `${repoPath}/.hub/worktrees/${task.id}` : undefined;
 
+  const outputProps: OutputProps | undefined = shown && {
+    runKey: shown.id,
+    chunks: output[shown.id] ?? EMPTY,
+    raw: rawOutput,
+    active: shown.status === 'running',
+    taskId: task.id,
+    worktreePath,
+    canSeeChanges: live && !!latest,
+  };
+
   const full = layout.mode === 'full';
   const offsetX = clampDrawerX(layout.x, viewportWidth);
 
@@ -1049,7 +1059,7 @@ export function TaskDrawer() {
             <WorktreeTerminal taskId={task.id} />
           ) : shown ? (
             <div className="relative h-full">
-              <AgentOutput runKey={shown.id} chunks={output[shown.id] ?? EMPTY} raw={rawOutput} />
+              <AgentOutput {...outputProps!} />
               <div className="absolute right-2 top-2 flex items-center gap-1.5">
                 <OutputToggle raw={rawOutput} onChange={setRawOutput} />
                 <button
@@ -1066,9 +1076,7 @@ export function TaskDrawer() {
                 <ConsoleOverlay
                   title={task.title}
                   subtitle={shown.model.label}
-                  runKey={shown.id}
-                  chunks={output[shown.id] ?? EMPTY}
-                  raw={rawOutput}
+                  output={outputProps!}
                   onRawChange={setRawOutput}
                   onClose={() => setConsoleExpanded(false)}
                 />

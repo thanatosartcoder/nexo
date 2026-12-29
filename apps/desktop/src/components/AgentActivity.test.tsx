@@ -1,7 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../i18n';
-import { AgentActivity, shortPaths } from './AgentActivity';
+import { AgentActivity, shortPaths, taskPath } from './AgentActivity';
 import { OutputToggle } from './AgentOutput';
 
 const tool = (line: string) => `\x1b[36m${line}\x1b[0m\n`;
@@ -28,6 +28,21 @@ describe('AgentActivity', () => {
   it('shortens long absolute paths only', () => {
     expect(shortPaths('head -c 600 /Users/me/.claude/projects/x/out.txt')).toBe('head -c 600 …/out.txt');
     expect(shortPaths('cat src/a/b/c/d.ts http://acme.my-app.test/a/b/c/d')).toBe('cat src/a/b/c/d.ts http://acme.my-app.test/a/b/c/d');
+  });
+  it('sums up the run above the steps and only opens rows that hold more', () => {
+    const html = renderToString(<AgentActivity chunks={[tool('◦ Read  a.ts'), tool('✎ Edit  a.ts  +1 −0'), '✖ permission denied (rm x): arguments that write or delete are not allowed\n', tool('✓ done')]} />).replace(/<!-- -->/g, '');
+    for (const s of ['Leyó 1 archivo', 'Cambió 1 archivo', '1 no permitido', 'Cambios', 'Problemas']) expect(html).toContain(s);
+    expect(html.match(/aria-expanded/g)).toHaveLength(3);
+  });
+  it('a permission only waits while the run is going', () => {
+    const run = [tool('$ make'), '⏸ waiting for your approval to run: make\n'];
+    expect(renderToString(<AgentActivity chunks={run} active />)).toContain('espera tu permiso');
+    expect(renderToString(<AgentActivity chunks={run} />)).toContain('sin respuesta');
+  });
+  it("links only files of the task's own folder", () => {
+    expect(taskPath('src/a.ts', 't1')).toBe('src/a.ts');
+    expect(taskPath('/r/.hub/worktrees/t1/src/a.ts', 't1')).toBe('src/a.ts');
+    for (const p of ['/r/.hub/worktrees/t2/a.ts', '/etc/hosts', '~/x', '../x', '/r/.hub/worktrees/t1/src/lon…']) expect(taskPath(p, 't1')).toBeUndefined();
   });
   it('the toggle names the view it opens', () => {
     expect(renderToString(<OutputToggle raw={false} onChange={() => {}} />)).toContain('Ver detalles');

@@ -1,3 +1,4 @@
+import { inputWithFile } from '../acp/agent.js';
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -65,6 +66,19 @@ describe('parseAgyUsage', () => {
     expect(hints).toHaveLength(2);
     expect(hints.map((h) => h.type === 'quota_hint' && h.window).sort()).toEqual(['5h', '7d']);
     for (const h of hints) expect(h).toMatchObject({ type: 'quota_hint', scope: 'account' });
+  });
+});
+
+describe('inputWithFile', () => {
+  const info = (over: object) => ({ name: 'read_file', kind: 'read', title: undefined, paths: [], ...over }) as never;
+  it('takes the file from the locations, then from the title', () => {
+    expect(inputWithFile(info({ paths: ['/w/a.ts'], title: 'File b.ts' }), {})).toEqual({ file_path: '/w/a.ts' });
+    expect(inputWithFile(info({ title: 'File src/b.ts' }), {})).toEqual({ file_path: 'src/b.ts' });
+    expect(inputWithFile(info({ title: 'Thinking' }), {})).toEqual({});
+  });
+  it('leaves commands and searches alone', () => {
+    const raw = { CommandLine: 'ls' };
+    expect(inputWithFile(info({ kind: 'execute', paths: ['/w'] }), raw)).toBe(raw);
   });
 });
 

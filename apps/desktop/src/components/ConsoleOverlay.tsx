@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Minimize2 } from 'lucide-react';
 import { useT } from '../i18n';
-import { AgentOutput, OutputToggle } from './AgentOutput';
+import { AgentOutput, OutputToggle, type OutputProps } from './AgentOutput';
 
 /**
  * The agent output at near full window size, for reading long runs. Same chunks and view as
@@ -11,17 +11,13 @@ import { AgentOutput, OutputToggle } from './AgentOutput';
 export function ConsoleOverlay({
   title,
   subtitle,
-  runKey,
-  chunks,
-  raw,
+  output,
   onRawChange,
   onClose,
 }: {
   title: string;
   subtitle?: string;
-  runKey: string;
-  chunks: string[];
-  raw: boolean;
+  output: OutputProps;
   onRawChange: (raw: boolean) => void;
   onClose: () => void;
 }) {
@@ -64,7 +60,7 @@ export function ConsoleOverlay({
             {subtitle && <div className="truncate font-mono text-[11px] text-text-muted">{subtitle}</div>}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <OutputToggle raw={raw} onChange={onRawChange} />
+            <OutputToggle raw={output.raw} onChange={onRawChange} />
             <button
               ref={closeRef}
               type="button"
@@ -78,7 +74,7 @@ export function ConsoleOverlay({
           </div>
         </div>
         <div className="min-h-0 flex-1">
-          <AgentOutput runKey={runKey} chunks={chunks} raw={raw} fontSize={13.5} />
+          <AgentOutput {...output} fontSize={13.5} onLeave={onClose} />
         </div>
       </div>
     </div>,
