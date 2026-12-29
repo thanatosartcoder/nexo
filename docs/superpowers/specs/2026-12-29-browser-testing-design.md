@@ -1,7 +1,7 @@
 # Fase 27 · Pruebas en el navegador (primera entrega)
 
 **Fecha:** 2026-12-29
-**Estado:** borrador, pendiente de revisión.
+**Estado:** implementado; falta la prueba real con una persona ([ADR-0025](../../decisions/ADR-0025-browser-testing.md)).
 **Rama:** `feat/phase-27-browser-testing`
 
 ## 1. Problema
@@ -50,14 +50,14 @@ Los pasos `tester` y `custom` tienen una casilla «Usar navegador» (`browser: t
 
 ## 4. Qué ocurre al ejecutar el paso
 
-1. **Comprobación previa.** Nexo pide la dirección con un límite de 10 s. Si no hay dirección o no responde, el flujo queda en pausa con el motivo. Cualquier respuesta HTTP por debajo de 500 vale, incluidas las redirecciones. No se verifica el certificado, porque Node no conoce el de Valet; el navegador sí lo verifica.
+1. **Comprobación previa.** La dirección debe ser `http` o `https` y no llevar usuario ni contraseña dentro (Ajustes y la tarea no la guardan así). Nexo pide la dirección con un límite de 10 s. Si no hay dirección o no responde, el flujo queda en pausa con el motivo. Cualquier respuesta HTTP por debajo de 500 vale, incluidas las redirecciones. No se verifica el certificado, porque Node no conoce el de Valet; el navegador sí lo verifica.
 2. **Nexo abre la ventana** del navegador en esa dirección. Si ya estaba abierta para esta tarea, la reutiliza.
 3. **El flujo se pausa en «Esperando tu inicio de sesión»** y sale un aviso. La tarjeta muestra la dirección, las indicaciones y los botones **Ya está listo, empezar**, **Abrir la ventana otra vez** y **Cancelar**. No hay ningún agente en marcha, así que esperar no gasta tokens, y no hay límite de tiempo.
 4. **La persona inicia sesión** y pulsa «Ya está listo, empezar». Si la aplicación no pide login, solo confirma.
 5. **Entonces se lanza el agente**, conectado a esa ventana. Recibe la dirección y la descripción de la tarea. Se le pide comprobar cada criterio de aceptación, no cambiar código, no iniciar ni cerrar sesión y no escribir contraseñas.
 6. **El agente entrega un informe** con la herramienta `write_browser_report`.
 
-**Si la sesión caduca a mitad**, el agente no intenta entrar: marca lo que falta como `blocked`. El flujo vuelve al punto 3 y repite el paso cuando la persona confirma.
+**Si la sesión caduca a mitad**, el agente no intenta entrar: marca lo que falta como `blocked`. El flujo vuelve al punto 3 y repite el paso cuando la persona confirma, con el mismo modelo si aún tiene cuota.
 
 **Si la persona cierra la ventana** mientras espera, la tarjeta ofrece abrirla otra vez. Si la cierra con el agente trabajando, el paso acaba como `blocked`.
 
@@ -85,15 +85,15 @@ El cajón de la tarea muestra una sección «Pruebas en el navegador»: direcci�
 ### 5.1 Navegador
 
 - `@playwright/mcp`, con **versión fija**, como dependencia de `@hub/core`. `scripts/package-core.mjs` lo incluye en la app (ADR-0013).
-- Usa Google Chrome si está instalado. Si no, el Chromium de Playwright. Doctor avisa si no hay ninguno y ofrece descargarlo; nunca se descarga sin pedirlo, y se hace con `--no-remove` para no borrar los navegadores de otros proyectos.
+- Usa Google Chrome si está instalado. Si no, el Chromium de Playwright. Si el repositorio usa pruebas en el navegador y no hay ninguno, Doctor avisa y ofrece descargar Chromium; nunca se descarga sin pedirlo, y se hace con `--no-remove` para no borrar los navegadores de otros proyectos.
 - **El core abre el navegador**, no el servidor MCP: así la ventana existe antes que el agente y sobrevive entre repeticiones. Usa un perfil temporal propio por tarea (permisos `700`, fuera del repositorio), sin tocar el perfil ni las sesiones de la persona.
-- El agente se conecta con `--cdp-endpoint` a un puerto aleatorio de `127.0.0.1`. Ese puerto se cierra con la ventana.
+- El agente se conecta con `--cdp-endpoint` a un puerto aleatorio de `127.0.0.1`, con `--snapshot-mode none`: la página solo llega con `browser_snapshot`, porque un agente puede no tener permiso para leer un archivo fuera de su worktree. Ese puerto se cierra con la ventana.
 - `writeMcpConfig` añade el servidor `browser` solo si el paso lo pide **y la persona ha confirmado**. La configuración se escribe en `.hub/runs/<run>/`, y las capturas en `.hub/runs/<run>/browser/`.
 - Un módulo nuevo del core, `browser-session.ts`, abre, reutiliza, vigila y cierra la ventana de cada tarea. El motor de flujos solo conoce sus estados: esperando, confirmada y cerrada.
 
 ### 5.2 Sitios permitidos
 
-Chromium arranca con `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE <host>…`, con el host de la dirección y los «otros sitios permitidos». Así el límite lo pone el navegador, no las instrucciones al agente. No se usa `--allowed-origins`: su propia ayuda dice que no es un límite de seguridad.
+Chromium arranca con `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE <host>…`, con el host de la dirección y los «otros sitios permitidos». Va con `--no-proxy-server`, porque un proxy resuelve los nombres por su cuenta: una aplicación accesible solo por proxy no se puede probar. Así el límite lo pone el navegador, no las instrucciones al agente. No se usa `--allowed-origins`: su propia ayuda dice que no es un límite de seguridad.
 
 Consecuencia: si la página usa un CDN o un servidor de Vite en otro host, hay que añadirlo. Lo mismo ocurre si el login pasa por Google o Microsoft. La tarjeta de espera lo recuerda, porque la persona lo notaría al intentar entrar.
 
@@ -113,10 +113,10 @@ Consecuencia: si la página usa un CDN o un servidor de Vite en otro host, hay q
 
 ### 5.5 Datos y protocolo
 
-- **DB, migración nueva:** `tasks.test_url TEXT` y la tabla `browser_reports (run_id, url, from_repo, summary, checks, at)`.
+- **DB, migración nueva:** `tasks.test_url TEXT`, `workflow_runs.browser_launch` y `browser_wait` (la espera) y la tabla `browser_reports (run_id, url, from_repo, summary, checks, at)`.
 - **Ajustes por repositorio:** dirección, indicaciones y otros sitios, en el mismo sitio que `test_command` (ADR-0022).
 - **Flujos:** `StepSchema.browser: z.boolean().optional()`, válido solo en `tester` y `custom`. `flowToYaml` lo escribe solo si es `true`.
-- **Comandos:** `task.update.testUrl`, `workflow.browserReady { workflowRunId }` y `workflow.browserOpen { workflowRunId }`, que abre la ventana otra vez.
+- **Comandos:** `task.update.testUrl`, `browser.shot` (pide una captura), `workflow.browserReady { workflowRunId }` y `workflow.browserOpen { workflowRunId }`, que abre la ventana otra vez.
 - **Context Hub:** `write_browser_report`, activa solo en estos pasos (`HUB_BROWSER_DIR`, la carpeta de capturas), con el mismo patrón que `write_review_draft`. Rechaza capturas fuera de la carpeta del run.
 - **Capturas:** la interfaz las pide al core por run y nombre de archivo, por la conexión existente (ADR-0012). Solo se sirven las que nombra el informe.
 
@@ -130,7 +130,9 @@ Con `@playwright/mcp` 0.0.88 y Google Chrome en la máquina de desarrollo:
 - `http://acme.my-app-task.test/login` responde 200 y el enlace apunta al worktree de esa tarea.
 - Las capturas sin nombre explícito van a la carpeta indicada. Con nombre van a la carpeta de trabajo del servidor del navegador: Nexo lo arranca en la carpeta del run, así que nunca caen en el worktree.
 
-**Sin comprobar:** la ventana visible, el navegador dentro de `agy` y de OpenCode, y el empaquetado en la app compilada. Son lo primero que debe probar el plan.
+**Comprobado después, durante la implementación:** Claude, Gemini (`agy`) y OpenCode usan el navegador contra una página local, con la carpeta de capturas fuera de su directorio de trabajo, como en la app. El paquete del core carga y encuentra `@playwright/mcp` y Playwright.
+
+**Sin comprobar:** la prueba completa con una persona (ventana visible, login real, cerrar la ventana y cerrar Nexo) y la app compilada de principio a fin.
 
 ## 7. Riesgos
 

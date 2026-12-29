@@ -157,6 +157,25 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 - **Una tarjeta de punto de control enseña qué hizo el paso**: lo que hizo el agente y lo que dejó pendiente, los riesgos que vio, los archivos que cambió con `+/−`, el resultado de los tests y los tokens, y «Ver diff del paso» con exactamente los cambios de ese paso.
 - **Tú decides cómo sigue**: aprobar con instrucciones para el siguiente paso, rehacer este paso con tus correcciones, editar las instrucciones del siguiente o saltarlo. Los comentarios en el diff del paso rehacen el paso con ellos.
 
+### Pruebas en el navegador
+
+Un paso Tester o personalizado puede abrir tu aplicación en un navegador y comprobar la tarea en pantalla. Está apagado por defecto.
+
+1. Arranca tu aplicación como siempre. Nexo nunca la arranca.
+2. Pon la dirección en **Ajustes → Código y git → Pruebas en el navegador** (por ejemplo `https://my-app.test/login`) y marca **Usar navegador** en el paso del flujo.
+3. Cuando el flujo llega a ese paso, Nexo abre una ventana de navegador. **Inicia sesión tú** y pulsa **Ya está listo, empezar**. Hasta entonces no se lanza ningún agente.
+4. El agente comprueba los criterios de aceptación en esa ventana y deja en la tarea un informe con capturas.
+
+**Prueba el código de la tarea.** Tu dirección de siempre suele servir la carpeta principal, no el worktree de la tarea. Dale a la tarea su propia **Dirección para probar**. Con Laravel Valet, enlaza cada worktree una vez: ejecuta `valet link my-app-task` dentro de la carpeta que muestra la tarea y usa `http://my-app-task.test`. Esa carpeta necesita sus propias dependencias y configuración.
+
+Antes de usarlo:
+
+- El agente actúa con **tu** sesión y puede cambiar datos reales. Usa una cuenta de prueba.
+- Cualquier otro sitio está bloqueado. Añade tu CDN, servidor de Vite o proveedor de login en **Otros sitios permitidos**.
+- Los flujos automáticos con estos pasos esperan a que alguien confirme.
+- Nexo no guarda contraseñas, rechaza las direcciones que las lleven dentro y borra el perfil de la ventana cuando el flujo termina.
+- Necesita Google Chrome o Chromium; si no hay ninguno, Doctor ofrece descargar Chromium. No funciona a través de un proxy, ni en pasos paralelos ni en Arena.
+
 ### Una consola del agente legible
 
 - **Cada herramienta en su propia línea con estilo**: las ediciones de archivos en verde con la ruta y el conteo `+añadidas −quitadas`, los comandos en ámbar, las lecturas y búsquedas atenuadas, y además el progreso de la lista de tareas, los subagentes y las herramientas MCP.
@@ -351,7 +370,7 @@ Conexiones a internet: la descarga del modelo de embeddings la primera vez (Hugg
 
 ## Estado
 
-Las fases 0 a 26 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, el nudo de la marca con un tema que llega a todo, Lumi consciente con un modo automático opcional, perfiles de GitHub en PRs y CI, y un estado de fusión que obedece a las reglas del repositorio, una consola del agente legible, y flujos supervisados con un punto de control tras cada paso.
+Las fases 0 a 27 están terminadas: núcleo, router y cuotas, flujos y canvas, ciudad y logros, ahorro de cuota, código y git, Context Hub, varios repos, IDE ligero, analítica, escritorio nativo, PRs y CI, prompts y reglas, grafo de código y plano del edificio, interfaz en inglés, prioridad de modelos e IA local, y ajustes por secciones con Lumi y la nueva bienvenida, el nudo de la marca con un tema que llega a todo, Lumi consciente con un modo automático opcional, perfiles de GitHub en PRs y CI, y un estado de fusión que obedece a las reglas del repositorio, una consola del agente legible, flujos supervisados con un punto de control tras cada paso, y pruebas en el navegador con tu propio login.
 
 La lista completa, con lo que se verificó en cada fase, está en **[docs/ESTADO.md](docs/ESTADO.md)**.
 
