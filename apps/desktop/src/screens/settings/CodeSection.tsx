@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useT } from '../../i18n';
 import { useHub } from '../../state/store';
 import { Toggle, cx } from '../../components/primitives';
+import { EDITOR_PRESETS, EditorLogo } from './editorPresets';
 import { Section } from './shared';
 
 const CodeGraphCard = lazy(() => import('../../components/CodeGraphCard').then((m) => ({ default: m.CodeGraphCard })));
@@ -28,24 +29,27 @@ export function CodeSection() {
       >
         <p className="label-mono mb-2">{t('settings.git.editor')}</p>
         <div className="flex flex-wrap items-center gap-2">
-          {(['', 'code', 'cursor', 'zed', 'phpstorm'] as const).map((preset) => {
+          {[undefined, ...EDITOR_PRESETS].map((logo) => {
+            const preset = logo?.bin ?? '';
             const active = (settings.editor ?? '') === preset;
             return (
               <button
                 key={preset || 'auto'}
                 type="button"
                 aria-pressed={active}
+                aria-label={logo?.name}
+                title={logo?.name}
                 onClick={() => {
                   setEditor(preset);
                   send({ c: 'settings.update', patch: { editor: preset || undefined } });
                 }}
                 className={cx(
-                  'h-9 rounded-full border px-3 text-[12.5px] transition-colors',
+                  'inline-flex h-9 items-center justify-center rounded-full border px-3 text-[12.5px] transition-colors',
                   // i18n-ignore: class names
                   active ? 'border-cta/60 bg-glass-hover text-text' : 'border-line text-text-muted hover:text-text',
                 )}
               >
-                {preset || t('settings.git.auto')}
+                {logo ? <EditorLogo editor={logo} /> : t('settings.git.auto')}
               </button>
             );
           })}
