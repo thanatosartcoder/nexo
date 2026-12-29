@@ -1,3 +1,4 @@
+import { BROWSER_SERVER, isBrowserTool } from '../browser-tools';
 import { commandVerdict } from '../commands';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -26,14 +27,23 @@ export interface AntigravityOptions {
 const SAFE_INTERNAL_TOOLS = new Set(['update_steps', 'todo_write']);
 
 /** Hub IA's permission policy for agy (antigravity/NOTES.md). */
-export function decidePermission(tool: ToolInfo, rawInput: Json, cwd: string, allowedCommands: readonly string[] = []): Verdict {
+export function decidePermission(
+  tool: ToolInfo,
+  rawInput: Json,
+  cwd: string,
+  allowedCommands: readonly string[] = [],
+  browser = false,
+): Verdict {
   if (SAFE_INTERNAL_TOOLS.has(tool.name) || tool.kind === 'think') {
     return { allow: true };
   }
   if (tool.name === 'call_mcp_tool') {
-    return rawInput.ServerName === 'context-hub'
-      ? { allow: true }
-      : { allow: false, reason: AGENT.deny.mcpServer(String(rawInput.ServerName)) };
+    if (rawInput.ServerName === 'context-hub') return { allow: true };
+    if (browser && rawInput.ServerName === BROWSER_SERVER) {
+      const name = String(rawInput.ToolName ?? '');
+      return isBrowserTool(name) ? { allow: true } : { allow: false, reason: AGENT.deny.tool(name) };
+    }
+    return { allow: false, reason: AGENT.deny.mcpServer(String(rawInput.ServerName)) };
   }
   if (tool.kind === 'execute') {
     // agy sends the command line in rawInput.CommandLine (fixtures/acp-*.jsonl); Cwd when it sets one.
@@ -110,7 +120,7 @@ export class AntigravityAdapter extends AcpAgentAdapter {
   }
 
   protected decide(tool: ToolInfo, rawInput: Json, input: RunInput): Verdict {
-    return decidePermission(tool, rawInput, input.cwd, input.allowedCommands);
+    return decidePermission(tool, rawInput, input.cwd, input.allowedCommands, input.browser);
   }
 
   protected toolLabel(tool: ToolInfo, raw: Json): string {

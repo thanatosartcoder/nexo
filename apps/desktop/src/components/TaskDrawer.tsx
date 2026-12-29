@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
-import { appendChecklistItem, parseChecklist, toggleChecklistItem, type HubCommand, type ModelRef, type ReviewDraft, type Run } from '@hub/shared';
+import { appendChecklistItem, parseChecklist, toggleChecklistItem, type HubCommand, type ModelRef, type ReviewDraft, type Run, type Task } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
+import { hasCredentials, testUrlPatch } from '../state/browserAddress';
 import { useHub } from '../state/store';
 import { flowHoldKey, useSendHold } from '../state/sendHold';
 import { DRAWER_MIN_LEFT, clampDrawerX, drawerAtRight, escapeAction, modeOnOpen, readDrawerLayout, writeDrawerLayout, type DrawerLayout } from '../state/drawerLayout';
 import { MarkdownView } from './MarkdownView';
 import { Pill, ProviderBadge, Toggle, cx } from './primitives';
+import { BrowserLoginCard } from './BrowserLoginCard';
+import { BrowserReportCard } from './BrowserReportCard';
 import { CheckpointCard } from './CheckpointCard';
 import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptContext } from './PromptPicker';
 import { RuleChipsPicker } from './RuleChipsPicker';
@@ -135,7 +138,9 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
           ))}
         </ol>
         {wf.note && <p className="mt-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
-        {wf.status === 'waiting_approval' && wf.id && wf.checkpoint ? (
+        {wf.status === 'waiting_approval' && wf.id && wf.browserLogin ? (
+          <BrowserLoginCard wf={wf as typeof wf & { browserLogin: NonNullable<typeof wf.browserLogin> }} live={live} />
+        ) : wf.status === 'waiting_approval' && wf.id && wf.checkpoint ? (
           <CheckpointCard wf={wf as typeof wf & { checkpoint: NonNullable<typeof wf.checkpoint> }} live={live} />
         ) : wf.status === 'waiting_approval' && wf.id ? (
           <div className="mt-2.5 flex flex-col gap-2">
@@ -328,6 +333,62 @@ function ReviewDraftCard({ draft }: { draft: ReviewDraft }) {
 
 const EMPTY_SLUGS: string[] = [];
 
+/** Where this task's changes are served, for browser steps (Fase 27). Empty = the repository's address. */
+export function TestUrlField({ task, worktreePath }: { task: Task; worktreePath?: string }) {
+  const t = useT();
+  const send = useHub((s) => s.send);
+  const repoUrl = useHub((s) => s.settings?.browser?.url);
+  const [rejected, setRejected] = useState(() => hasCredentials(task.testUrl ?? ''));
+  // The address can change from outside (another window, the core): the warning follows it.
+  useEffect(() => setRejected(hasCredentials(task.testUrl ?? '')), [task.testUrl]);
+  return (
+    <div className="flex flex-col gap-2 rounded-[14px] border border-line px-3 py-2 text-xs">
+      <label className="flex items-center gap-2">
+        <span className="label-mono shrink-0">{t('tasks.drawer.testUrl')}</span>
+        <input
+          type="url"
+          key={task.testUrl ?? ''}
+          defaultValue={task.testUrl ?? ''}
+          placeholder={repoUrl}
+          aria-invalid={rejected || undefined}
+          aria-describedby={rejected ? 'task-url-warning' : undefined}
+          onChange={(e) => setRejected(hasCredentials(e.target.value))}
+          onBlur={(e) => {
+            const testUrl = testUrlPatch(task.testUrl, e.target.value);
+            if (testUrl !== undefined) send({ c: 'task.update', taskId: task.id, testUrl });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              // Undo the typing without closing the drawer (its Escape listener is on window).
+              e.stopPropagation();
+              e.currentTarget.value = task.testUrl ?? '';
+              setRejected(hasCredentials(e.currentTarget.value));
+            }
+            if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+          }}
+          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-text placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-cta/60"
+        />
+      </label>
+      {rejected && (
+        <p id="task-url-warning" role="alert" className="text-warning">
+          {t('settings.browser.credentials')}
+        </p>
+      )}
+      {worktreePath && (
+        <div className="flex flex-col gap-1 text-text-muted">
+          <span>{t('tasks.drawer.testUrlHint')}</span>
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 break-all font-mono">{worktreePath}</span>
+            <button type="button" aria-label={t('tasks.drawer.copyPath')} title={t('tasks.drawer.copyPath')} onClick={() => void navigator.clipboard?.writeText(worktreePath)} className="shrink-0 hover:text-text">
+              <Copy size={12} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Task detail (SPEC §12.1 #1): live CLI output, tokens, cost, time and "Pasar la posta". */
 export function TaskDrawer() {
   const t = useT();
@@ -370,6 +431,7 @@ export function TaskDrawer() {
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
   const drag = useRef<{ startX: number; base: number } | undefined>(undefined);
   const needsYou = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && w.status === 'waiting_approval'));
+  const waitingLogin = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && !!w.browserLogin));
   const [consoleExpanded, setConsoleExpanded] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -909,6 +971,8 @@ export function TaskDrawer() {
           <Stat label={t('common.time')} value={shown ? duration(shown, now, t) : '—'} />
         </div>
 
+        {live && <TestUrlField key={task.id} task={task} worktreePath={worktreePath} />}
+
         {worktreePath && (
           <div className="flex gap-2">
             <Pill className="h-9 flex-1 text-[12.5px]" onClick={() => void openWorktree(worktreePath, 'editor')}>
@@ -1011,6 +1075,7 @@ export function TaskDrawer() {
 
         <FlowSection taskId={task.id} busy={!!running} />
         {task.reviewDraft && <ReviewDraftCard draft={task.reviewDraft} />}
+        {task.browserReport && <BrowserReportCard report={task.browserReport} active={running?.id === task.browserReport.runId} />}
 
         {running ? (
           <Pill onClick={() => send({ c: 'run.cancel', runId: running.id })} disabled={!live}>
@@ -1029,9 +1094,12 @@ export function TaskDrawer() {
                 send({ c: 'task.update', taskId: task.id, model: v || null });
               }}
             />
-            <Pill variant="cta" disabled={!live} onClick={() => send({ c: 'run.start', taskId: task.id })}>
-              <Play size={14} /> {latest ? t('tasks.drawer.resume') : t('tasks.drawer.start')}
-            </Pill>
+            {/* A flow waiting for the login starts only from its card. */}
+            {!waitingLogin && (
+              <Pill variant="cta" disabled={!live} onClick={() => send({ c: 'run.start', taskId: task.id })}>
+                <Play size={14} /> {latest ? t('tasks.drawer.resume') : t('tasks.drawer.start')}
+              </Pill>
+            )}
           </div>
         )}
         {!running && route && (

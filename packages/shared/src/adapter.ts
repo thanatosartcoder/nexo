@@ -36,6 +36,8 @@ export interface RunInput {
   effort?: Effort;
   /** Command prefixes the agent may run in the worktree (ADR-0008); none = no shell. */
   allowedCommands?: string[];
+  /** The run may use the `browser` MCP server (Fase 27). */
+  browser?: boolean;
   /** Optional interactive approval hook for commands outside `allowedCommands` (Plan 4, Fase 11.1). */
   approveCommand?: (req: CommandApprovalRequest) => Promise<CommandApprovalDecision>;
 }

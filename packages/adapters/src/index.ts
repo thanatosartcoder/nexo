@@ -6,5 +6,6 @@ export { OpenCodeAdapter, decideOpencode, parseOpencodeModels, type OpenCodeOpti
 export { spawnLines, probe } from './process';
 export { DEFAULT_ALLOWED_COMMANDS, claudeBashRules, commandVerdict, suggestCommandPrefix, type CommandVerdict } from './commands';
 export { RUN_CANCELLED } from './agent-text';
+export { BROWSER_SERVER, BROWSER_TOOLS, isBrowserTool } from './browser-tools';
 export { LocalAdapter } from './local/adapter';
 export { LocalClient } from './local/client';

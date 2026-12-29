@@ -41,12 +41,14 @@ const TITLE_KEYS: Record<string, MessageKey> = {
   'local.opencode': 'doctor.local.opencode.title',
   'local.context': 'doctor.local.context.title',
   'routing.staleModels': 'doctor.routing.staleModels.title',
+  browser: 'doctor.browser.title',
 };
 
 const FIX_KEYS: Record<DoctorFixAction, MessageKey> = {
   'install-statusline': 'doctor.fix.installStatusline',
   'clean-orphans': 'doctor.fix.cleanOrphans',
   'refresh-cli': 'doctor.fix.refreshCli',
+  'install-browser': 'doctor.fix.installBrowser',
 };
 
 const CATEGORY_ORDER: DoctorCheck['category'][] = ['cli', 'ai', 'quota', 'storage', 'git'];

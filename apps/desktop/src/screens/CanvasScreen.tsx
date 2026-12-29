@@ -19,6 +19,7 @@ import { BrainCircuit, Check, CircleAlert, Hand, Loader2, Pause, Play, RotateCcw
 import type { HubCommand, ModelRef, WorkflowStepView, WorkflowView } from '@hub/shared';
 import { isParallelStep, resolveGoto, type FlowRole } from '@hub/workflows';
 import { color, providerColor } from '@hub/ui';
+import { BrowserLoginCard } from '../components/BrowserLoginCard';
 import { StepFields } from '../components/StepFields';
 import { ModelOptions, Select, TextArea } from '../components/fields';
 import { Glass, Pill, ProviderIcon, cx } from '../components/primitives';
@@ -308,10 +309,11 @@ function Timeline({ steps, budget }: { steps: { label: string; tokens?: number; 
   );
 }
 
-function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
+export function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
   const t = useT();
   const send = useHub((s) => s.send);
   const openTask = useHub((s) => s.openTask);
+  const live = useHub((s) => s.mode === 'live');
   const task = useHub((s) => s.tasks.find((tk) => tk.id === wf.taskId));
   const step = index !== undefined ? wf.steps[index] : undefined;
   const [approvalNote, setApprovalNote] = useState('');
@@ -349,7 +351,9 @@ function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number }) {
         </button>
         {wf.note && <p className="mt-2 rounded-[12px] border border-warning/40 px-3 py-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
       </div>
-      {waitingApproval && wf.id ? (
+      {wf.browserLogin && wf.id ? (
+        <BrowserLoginCard wf={wf as typeof wf & { browserLogin: NonNullable<typeof wf.browserLogin> }} live={live} />
+      ) : waitingApproval && wf.id ? (
         <div className="flex flex-col gap-2.5 rounded-[14px] border border-warning/45 p-3">
           <p className="label-mono flex items-center gap-1.5 !text-warning">
             <Hand size={13} /> {t('canvas.live.approvalPending')}

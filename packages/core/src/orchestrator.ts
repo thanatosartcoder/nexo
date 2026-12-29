@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { newId, now, type GlobalDb, type HubDb } from '@hub/db';
 import { ContextStore, Memory, buildHandoffPrompt, syncInstructionFiles, type Embedder, type Handoff } from '@hub/context-hub';
 import type {
+  DoctorFixAction,
   WorktreeView,
   AdapterEvent,
   Building,
@@ -45,7 +46,7 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg, type MsgParams } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
 import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey, withServerContext } from '@hub/router';
 import { readMachine } from './machine';
@@ -100,6 +101,9 @@ import {
   treeDiff,
 } from './git';
 import { WorkflowEngine, type StepContext } from './workflow-engine';
+import { browserVerdict } from './browser-report';
+import { browserMcpServer, findBrowser, installChromium, type BrowserWindows } from './browser-session';
+import { checkAddress, cleanHosts, parseTestUrl } from './browser-target';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
 import { AGENT, RUN_LINES } from './agent-text';
@@ -145,6 +149,10 @@ export interface OrchestratorConfig {
   permissionTimeoutMs?: number;
   /** Optional custom fetch implementation (tests mock Jira/Linear API). */
   fetchFn?: typeof fetch;
+  /** Windows for browser steps, shared by every repository; without it those steps pause (Fase 27). */
+  browser?: BrowserWindows;
+  /** Downloads the browser Doctor offers when there is none; tests replace it. */
+  installBrowser?: () => Promise<void>;
 }
 
 interface PendingSwitch {
@@ -187,6 +195,16 @@ export interface RunFixResult {
 
 /** Characters of previous output given to a fix agent. */
 const FIX_OUTPUT_TAIL = 8000;
+
+/** One Chromium download at a time, shared by every open repository. */
+let chromiumDownload: Promise<unknown> | undefined;
+
+/** The end of what the installer printed: execFile's message also carries the command line and all of stderr. */
+function installerError(err: unknown): MsgParams {
+  const lines = (err instanceof Error ? err.message : String(err)).split(/[\r\n]+/).filter((l) => l.trim() && !l.startsWith('Command failed:'));
+  const detail = lines.slice(-3).join(' ').slice(-300);
+  return detail ? { detail } : nestMsg('detail', msg('doctor.browser.stopped'));
+}
 
 /**
  * Real orchestrator (Fase 1): tasks, runs through the official CLIs, usage and
@@ -232,6 +250,8 @@ export class Orchestrator {
   private prTimer?: ReturnType<typeof setInterval>;
   private commitTimer?: ReturnType<typeof setInterval>;
   private useWorktrees = false;
+  /** Set by `close()`: a window still being prepared must not open or stay open (Fase 27). */
+  private closed = false;
   readonly routing: Routing;
   private readonly proposals = new Map<string, PendingSwitch>();
   /** Last confirmed switch per task, for "Deshacer". */
@@ -241,6 +261,7 @@ export class Orchestrator {
   private readonly background = new Set<Promise<unknown>>();
   private pollTimer?: ReturnType<typeof setInterval>;
   readonly library: FlowLibrary;
+  private installingBrowser = false;
   readonly workflows: WorkflowEngine;
   /** Undefined without a global DB (single-repo tests without globalDb). */
   readonly promptLibrary?: PromptLibrary;
@@ -356,6 +377,11 @@ export class Orchestrator {
         } catch {
           return undefined;
         }
+      },
+      browser: {
+        open: (taskId) => this.openBrowser(taskId),
+        isOpen: async (taskId) => (await cfg.browser?.isOpen(taskId)) ?? false,
+        close: async (taskId) => cfg.browser?.close(taskId),
       },
     });
     this.arenas = new Arenas({
@@ -506,6 +532,7 @@ export class Orchestrator {
 
   /** Stops timers (tests and shutdown). */
   close(): void {
+    this.closed = true;
     this.shells.closeAll();
     for (const id of [...this.pendingPermissions.keys()]) this.respondPermission(id, 'deny');
     this.library.close();
@@ -518,6 +545,8 @@ export class Orchestrator {
     this.stopPrWatch();
     for (const p of this.proposals.values()) clearTimeout(p.timer);
     this.proposals.clear();
+    // A removed repository must not leave its windows open.
+    if (this.cfg.browser) for (const t of this.repo.taskRows()) void this.cfg.browser.close(t.id).catch(() => undefined);
   }
 
   /** Background work: awaited by idle(); failures surface as an error event, never silently. */
@@ -673,7 +702,7 @@ export class Orchestrator {
           await this.passBaton(cmd.taskId, cmd.toModel, cmd.note);
           break;
         case 'task.update':
-          this.updateTask(cmd.taskId, cmd.status, cmd.model, cmd.title, cmd.description, cmd.baseBranch, cmd.ruleSlugs);
+          this.updateTask(cmd.taskId, cmd.status, cmd.model, cmd.title, cmd.description, cmd.baseBranch, cmd.ruleSlugs, cmd.testUrl);
           break;
         case 'library.list':
         case 'library.seedDefaults':
@@ -817,6 +846,15 @@ export class Orchestrator {
           break;
         case 'workflow.reject':
           await this.workflows.reject(cmd.workflowRunId, cmd.note);
+          break;
+        case 'workflow.browserReady':
+          await this.workflows.browserReady(cmd.workflowRunId);
+          break;
+        case 'workflow.browserOpen':
+          await this.workflows.browserOpen(cmd.workflowRunId);
+          break;
+        case 'browser.shot':
+          this.browserShot(cmd.runId, cmd.file);
           break;
         case 'task.diff':
           this.emit({ t: 'task.diff', diff: await this.diff(cmd.taskId) });
@@ -1242,7 +1280,7 @@ export class Orchestrator {
     if (!this.noTriggers.has(taskId)) this.workflows.autoApply(taskId, result.level);
   }
 
-  /** Kanban moves, title/description/baseBranch edits and manual model choice; model null hands the task back to the router. */
+  /** Kanban moves, title/description/baseBranch/testUrl edits and manual model choice; model null hands the task back to the router. */
   private updateTask(
     taskId: string,
     status?: Task['status'],
@@ -1251,10 +1289,12 @@ export class Orchestrator {
     description?: string | null,
     baseBranch?: string | null,
     ruleSlugs?: string[] | null,
+    testUrl?: string | null,
   ): void {
     const row = this.repo.taskRow(taskId);
     if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
-    const textPatch: { title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null } = {};
+    const textPatch: { title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null; testUrl?: string | null } = {};
+    if (testUrl !== undefined) textPatch.testUrl = testUrl?.trim() || null;
     if (ruleSlugs !== undefined) textPatch.ruleSlugs = ruleSlugs;
     if (title !== undefined && title.trim()) textPatch.title = title.trim();
     if (description !== undefined) textPatch.description = description ? description.trim() || null : null;
@@ -1266,7 +1306,10 @@ export class Orchestrator {
     }
     if (status && status !== 'running' && !this.runningFor(taskId)) {
       this.repo.updateTask(taskId, { status });
-      if (status === 'done') this.onTaskDone(taskId);
+      if (status === 'done') {
+        this.onTaskDone(taskId);
+        this.workflows.closeWaitingWindow(taskId);
+      }
     }
     if (model === null) {
       const r = this.routing.route(row.level ?? 3, { estimatedTokens: row.estimated_tokens ?? undefined });
@@ -1297,6 +1340,7 @@ export class Orchestrator {
     if (!step && this.repo.openWorkflowFor(taskId)) {
       throw new HubError(msg('task.flowPaused'));
     }
+    this.browserEndpoint(taskId, step);
 
     // Without an explicit model, the router decides again: quotas may have moved.
     const r =
@@ -1315,6 +1359,10 @@ export class Orchestrator {
         : worktree
           ? await ensureTaskWorktree(this.cfg.repoPath, taskId, startRef)
           : this.cfg.repoPath;
+    // Asked to the browser itself: on macOS it outlives its last window, and the endpoint with it.
+    if (step?.browser && !(await this.cfg.browser?.isOpen(taskId))) throw new HubError(msg('flow.browserWindowClosed'));
+    // Paused, cancelled or launched again while all that was awaited. A browser step awaits nothing from here to its agent.
+    const browserEndpoint = this.browserEndpoint(taskId, step);
 
     const runId = newId('run');
     this.repo.insertRun({
@@ -1328,6 +1376,8 @@ export class Orchestrator {
       budgetTokens: step ? step.maxTokens : this.routing.settings().runBudgetTokens || undefined,
       arenaId: opts.arena?.id,
     });
+    const login = step?.browser ? step.browserReady : undefined;
+    if (login) this.repo.insertBrowserReport({ runId, url: login.url, fromRepo: login.fromRepo });
     this.repo.updateTask(taskId, { status: 'running', model: model.model, ...(r ? { routeSteps: r.steps } : {}) });
     const run = this.repo.run(runId)!;
 
@@ -1360,13 +1410,64 @@ export class Orchestrator {
       prompt,
       model: model.model,
       cwd,
-      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview),
-      systemAppend: [baseSystem, graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
+      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview, browserEndpoint),
+      systemAppend: [baseSystem, login && AGENT.browserTarget(login.url), graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
       effort: this.routing.settings().effort,
+      browser: !!browserEndpoint,
       allowedCommands: liveAllowed,
       approveCommand: (req) => this.requestCommandApproval(runId, taskId, row.title, req, liveAllowed),
     });
     return run;
+  }
+
+  // ── Browser steps (Fase 27) ───────────────────────────────────────────────
+
+  /**
+   * The window a browser step drives; undefined for any other run. Last line of defence: it throws unless the
+   * person confirmed the login for this very launch (only WorkflowEngine.browserReady does) and its browser is running.
+   */
+  private browserEndpoint(taskId: string, step?: StepContext): string | undefined {
+    if (!step?.browser) return undefined;
+    if (!step.browserReady?.current()) throw new HubError(msg('flow.browserLoginFirst'));
+    const endpoint = this.cfg.browser?.endpoint(taskId);
+    if (!endpoint) throw new HubError(msg('flow.browserWindowClosed'));
+    return endpoint;
+  }
+
+  /** Opens the task's window on the address to test: the task's own, else the repository's. */
+  private async openBrowser(taskId: string): Promise<{ url: string; fromRepo: boolean; hints?: string }> {
+    if (!this.cfg.browser) throw new HubError(msg('browser.noBrowser'));
+    const own = this.repo.task(taskId)?.testUrl;
+    const { url: repoUrl, hints, hosts } = this.routing.settings().browser ?? {};
+    const raw = own ?? repoUrl;
+    if (!raw?.trim()) throw new HubError(msg('browser.noUrl'));
+    const url = parseTestUrl(raw);
+    if (!url) throw new HubError(msg('browser.badUrl'));
+    const down = await checkAddress(url);
+    if (down) throw new HubError(down);
+    const gone = () => new HubError(msg('browser.openFailed', { detail: 'the repository was closed' }));
+    if (this.closed) throw gone();
+    await this.cfg.browser.open(taskId, url, cleanHosts(hosts ?? []));
+    if (this.closed) {
+      await this.cfg.browser.close(taskId);
+      throw gone();
+    }
+    return { url: url.href, fromRepo: !own, ...(hints?.trim() ? { hints: hints.trim() } : {}) };
+  }
+
+  private browserDir(runId: string): string {
+    return join(this.cfg.repoPath, '.hub', 'runs', runId, 'browser');
+  }
+
+  /** A screenshot of a run, for the report card. */
+  private browserShot(runId: string, file: string): void {
+    let data: string | undefined;
+    // Only what the report lists can be read, so the name can't point anywhere else.
+    if (this.repo.browserReport(runId)?.checks.some((c) => c.screenshot === file)) {
+      const path = join(this.browserDir(runId), basename(file));
+      if (existsSync(path) && statSync(path).size <= 8 * 1024 * 1024) data = readFileSync(path).toString('base64');
+    }
+    this.emit({ t: 'browser.shot', runId, file, ...(data ? { data } : {}) });
   }
 
   /**
@@ -1476,9 +1577,10 @@ export class Orchestrator {
   /**
    * "Pasar la posta" (SPEC §6.3): stop the current agent if needed, take the
    * handoff it wrote through MCP (or synthesize one from the run), and relaunch
-   * on the target model in the same worktree.
+   * on the target model in the same worktree. Undefined when it is a browser step:
+   * the new agent waits until the person logs in and confirms (Fase 27).
    */
-  async passBaton(taskId: string, toModel: string, note?: string): Promise<Run> {
+  async passBaton(taskId: string, toModel: string, note?: string): Promise<Run | undefined> {
     const running = this.runningFor(taskId);
     if (running) await this.cancelRun(running.run.id);
     try {
@@ -1486,13 +1588,11 @@ export class Orchestrator {
       const target = this.modelRef(toModel);
       this.store.setHandoffTarget(handoff.id, target.model);
       this.emit({ t: 'handoff.written', taskId, handoffId: handoff.id });
-      return await this.startRun(taskId, {
-        model: target.model,
-        handoff,
-        prompt: note
-          ? buildHandoffPrompt(handoff, await this.store.getProjectContext(this.repo.taskRow(taskId)?.title), note)
-          : undefined,
-      });
+      const prompt = note
+        ? buildHandoffPrompt(handoff, await this.store.getProjectContext(this.repo.taskRow(taskId)?.title), note)
+        : undefined;
+      if (await this.workflows.holdForLogin(taskId, { model: target.model, note })) return undefined;
+      return await this.startRun(taskId, { model: target.model, handoff, prompt });
     } catch (err) {
       // The previous run was stopped: don't leave the task looking busy.
       if (!this.runningFor(taskId)) {
@@ -1595,16 +1695,19 @@ export class Orchestrator {
       out(`\n\x1b[31m✖ ${error}\x1b[0m\n`);
     }
 
+    const verdict = ok && !cancelled && this.workflows.isBrowserRun(run.id) ? browserVerdict(this.repo.browserReport(run.id)) : undefined;
+    // Nothing could be checked: neither a success nor a failure, the person has to log in again (Fase 27).
+    const browserBlocked = verdict?.kind === 'blocked' ? { reason: verdict.reason, reasonMsg: verdict.reasonMsg } : undefined;
     const stepResult = this.repo.runStepResult(run.id);
-    let reportedFailure = ok && !!stepResult && !stepResult.ok;
+    let reportedFailure = ok && !browserBlocked && (verdict?.kind === 'fail' || (!!stepResult && !stepResult.ok));
     if (reportedFailure) {
       ok = false;
-      error = stepResult?.reason || AGENT.stepFailedFallback;
+      error = (verdict?.kind === 'fail' ? verdict.reason : stepResult?.reason) || AGENT.stepFailedFallback;
     }
 
     const testCmd = this.routing.settings().testCommand?.trim();
     let testsFailed = false;
-    if (ok && !cancelled && !run.arenaId && testCmd) {
+    if (ok && !browserBlocked && !cancelled && !run.arenaId && testCmd) {
       const changed = !!entry.lastFile || (await this.hasWorktreeDiff(input.cwd));
       if (this.workflows.shouldRunTests(run.id, changed)) {
         out(`\n${RUN_LINES.runningTests(testCmd)}\n`);
@@ -1663,13 +1766,15 @@ export class Orchestrator {
       // The Arena decides the task's status once every contender is done.
       await this.arenas.onRunFinished(this.repo.run(run.id)!).catch((err: unknown) => this.emit(errorEvent(err)));
     } else {
-      const continues = this.workflows.onRunFinished(run, { ok, cancelled, quotaExhausted, error, reportedFailure });
+      const continues = this.workflows.onRunFinished(run, { ok, cancelled, quotaExhausted, error, reportedFailure, browserBlocked });
       if (!cancelled) this.repo.updateTask(run.taskId, { status: continues ? 'running' : ok ? 'review' : 'todo' });
       // Fase 22: a failure the person would have to look at. Not a step a flow retries or a paused flow, and not a quota
       // or local-server outage (those propose a switch instead).
       autoFailure = !ok && !cancelled && !continues && !quotaExhausted && !localUnreachable && !this.repo.openWorkflowFor(run.taskId);
-      if (run.handoffFrom) this.repo.markHandoffOk(run.handoffFrom, ok);
-      if (ok) this.rewardRun(run, entry.module);
+      if (!browserBlocked) {
+        if (run.handoffFrom) this.repo.markHandoffOk(run.handoffFrom, ok);
+        if (ok) this.rewardRun(run, entry.module);
+      }
     }
 
     const finished = this.repo.run(run.id)!;
@@ -1907,8 +2012,7 @@ export class Orchestrator {
       throw err;
     }
     const { target, files } = merged;
-    const open = this.repo.openWorkflowFor(taskId);
-    if (open) this.repo.updateWorkflowRun(open.id, { status: 'done', ended: true });
+    this.workflows.onMerged(taskId);
     this.repo.updateTask(taskId, { status: 'done' });
     this.onTaskDone(taskId);
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
@@ -1970,7 +2074,7 @@ export class Orchestrator {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false): string {
+  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false, browserEndpoint?: string): string {
     const dir = join(this.cfg.repoPath, '.hub', 'runs', runId);
     mkdirSync(dir, { recursive: true });
     const args = [this.cfg.contextHubEntry, '--db', this.cfg.dbPath, '--repo', this.cfg.repoPath];
@@ -1981,14 +2085,16 @@ export class Orchestrator {
       env.HUB_WORKFLOW_RUN_ID = workflowRunId;
     }
     if (prReview) env.HUB_PR_REVIEW = '1';
+    const servers: Record<string, object> = { 'context-hub': { command: process.execPath, args, env } };
+    if (browserEndpoint) {
+      const shots = this.browserDir(runId);
+      env.HUB_BROWSER_DIR = shots;
+      servers.browser = browserMcpServer(browserEndpoint, shots);
+    }
     const file = join(dir, 'mcp.json');
     writeFileSync(
       file,
-      JSON.stringify(
-        { mcpServers: { 'context-hub': { command: process.execPath, args, env } } },
-        null,
-        2,
-      ),
+      JSON.stringify({ mcpServers: servers }, null, 2),
     );
     return file;
   }
@@ -2371,6 +2477,9 @@ export class Orchestrator {
       local: await this.localDoctorState(settings.local),
       opencodeInstalled: this.cachedCliTools.some((t) => t.id === 'opencode' && t.installed),
       staleSteps,
+      // Only for a repository that uses browser tests: a test address, or a saved flow with a browser step.
+      // Parallel groups cannot use the browser, so the top-level steps are all there is to look at.
+      ...(settings.browser?.url || this.library.valid().some((f) => f.flow.steps.some((s) => 'browser' in s && s.browser)) ? { browser: { path: findBrowser() } } : {}),
     });
     this.emit({ t: 'doctor.report', report });
   }
@@ -2386,7 +2495,8 @@ export class Orchestrator {
     return { configured: true, ok: true, models: ids.length, url, ...(contexts.length ? { loadedContext: Math.min(...contexts) } : {}) };
   }
 
-  private async applyDoctorFix(action: 'install-statusline' | 'clean-orphans' | 'refresh-cli'): Promise<void> {
+  private async applyDoctorFix(action: DoctorFixAction): Promise<void> {
+    if (action === 'install-browser') return this.installBrowser();
     if (action === 'install-statusline') {
       const res = installClaudeStatusLine();
       this.emit(
@@ -2406,6 +2516,26 @@ export class Orchestrator {
       return;
     }
     await this.runDoctorDiagnostics(true);
+  }
+
+  private async installBrowser(): Promise<void> {
+    // Pressed again while it downloads: the first press reports how it went.
+    if (this.installingBrowser) return;
+    this.installingBrowser = true;
+    try {
+      this.emit(noticeEvent('info', msg('doctor.browser.installing')));
+      chromiumDownload ??= (this.cfg.installBrowser ?? installChromium)().finally(() => (chromiumDownload = undefined));
+      await chromiumDownload;
+      this.emit(noticeEvent('info', msg('doctor.browser.installed')));
+    } catch (err) {
+      // Also after a failure: the desktop waits for a report, and the check stays there to retry.
+      // A report that fails too must not replace the download error.
+      if (!this.closed) await this.runDoctorDiagnostics(false).catch(() => undefined);
+      throw new HubError(msg('doctor.browser.failed', installerError(err)));
+    } finally {
+      this.installingBrowser = false;
+    }
+    if (!this.closed) await this.runDoctorDiagnostics(false);
   }
 
   // ── GitHub PRs & CI panel (Plan 5, Fase 15) ────────────────────────────────

@@ -1,3 +1,4 @@
+import { BROWSER_SERVER, BROWSER_TOOLS } from '../browser-tools';
 import { claudeBashRules } from '../commands';
 import type { ChildProcess } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
@@ -109,7 +110,11 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
       'none',
     ];
     // Without an approval surface, anything not allowed explicitly is denied (ADR-0005, ADR-0008).
-    const allowed = [...(input.mcpConfigPath ? ['mcp__context-hub'] : []), ...claudeBashRules(input.allowedCommands ?? [])];
+    const allowed = [
+      ...(input.mcpConfigPath ? ['mcp__context-hub'] : []),
+      ...(input.browser ? BROWSER_TOOLS.map((t) => `mcp__${BROWSER_SERVER}__${t}`) : []),
+      ...claudeBashRules(input.allowedCommands ?? []),
+    ];
     if (input.mcpConfigPath) args.push('--mcp-config', input.mcpConfigPath, '--strict-mcp-config');
     if (allowed.length) args.push('--allowedTools', ...allowed);
     if (input.effort) args.push('--effort', input.effort);

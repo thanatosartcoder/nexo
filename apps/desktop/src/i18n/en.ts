@@ -30,6 +30,17 @@ export const en: EnMessages = {
     status: { todo: 'Queued', running: 'Running', review: 'In review', done: 'Done' },
   },
   settings: {
+    browser: {
+      title: 'Browser testing',
+      hint: 'Used by flow steps with "Use browser". You start your app and log in; the agent waits for your confirmation.',
+      url: 'Address',
+      hints: 'Notes to prepare the test (optional)',
+      hintsNote: 'A reminder for you, shown when it is time to log in. The agent does not see it. Do not write passwords here.',
+      hosts: 'Other allowed sites, one per line',
+      hostsNote: 'Every other site is blocked. Add CDNs, a Vite server or your login provider if the page needs them.',
+      warning: 'The agent acts as your user and can change real data. Use a test account.',
+      credentials: 'Remove the username and password from the address. You log in yourself in the window.',
+    },
     title: 'Settings',
     sections: {
       general: 'General',
@@ -826,6 +837,24 @@ export const en: EnMessages = {
     },
   },
   tasks: {
+    browser: {
+      loginTitle: 'Log in to start the check',
+      loginHint: 'Log in yourself in the window Nexo opened. The agent starts only when you confirm.',
+      opening: 'Opening the browser…',
+      blockedSites: 'If the page or the login looks broken, add the site it needs in Settings.',
+      lastTime: 'Last time it could not check: {reason}',
+      ready: "It's ready, start",
+      reopen: 'Open the window again',
+      fromRepo: "Repository address: it may not include this task's changes.",
+      reportTitle: 'Browser tests',
+      checking: 'Checking…',
+      noReport: 'No report',
+      pass: 'Pass',
+      fail: 'Fail',
+      blocked: 'Blocked',
+      shot: 'View screenshot: {criterion}',
+      shotMissing: 'The screenshot is no longer available.',
+    },
     route: {
       chosenStep: 'Step {n}: {model}',
       skipped: '{model}: {reason}',
@@ -924,6 +953,9 @@ export const en: EnMessages = {
       checklistDone: '{done}/{total} completed',
       quickSubtask: '+ Add subtask / criterion…',
       quickSubtaskAdd: 'Add',
+      testUrl: 'Test address',
+      testUrlHint: 'It must serve this folder, or the test will run on other code:',
+      copyPath: 'Copy folder path',
     },
     checkpoint: {
       title: 'Step {n} of {total} · {step} finished',
@@ -1166,11 +1198,13 @@ export const en: EnMessages = {
       opencode: { title: 'OpenCode for local models' },
       context: { title: 'Local model context' },
     },
+    browser: { title: 'Browser for tests' },
     routing: { staleModels: { title: 'Priority table' } },
     fix: {
       installStatusline: 'Install statusLine',
       cleanOrphans: 'Clean up {count, plural, one {# orphan} other {# orphans}}',
       refreshCli: 'Check',
+      installBrowser: 'Install Chromium',
     },
     step1: {
       title: 'Connect at least one AI CLI (Claude, Antigravity or OpenCode)',
@@ -1476,6 +1510,8 @@ export const en: EnMessages = {
       maxRetries: 'Max. retries',
       retries: '{n, plural, one {# retry} other {# retries}}',
       roleGuide: 'Role: {guide}',
+      browser: 'Use browser',
+      browserHint: 'Checks the app in Chrome. Always waits for you to log in and confirm',
     },
     settings: {
       trigger: 'Trigger',

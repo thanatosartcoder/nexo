@@ -1,6 +1,6 @@
 import { MCP_SERVERS, ROLES, resolveGoto, type FlowRole } from '@hub/workflows';
 import { useHub } from '../state/store';
-import { issueFor, roleGuide, roleName, stepLabel, stepPath, useDraftActions, type DraftCheck } from '../state/flowDraft';
+import { issueFor, roleChange, roleGuide, roleName, stepLabel, stepPath, useDraftActions, type DraftCheck } from '../state/flowDraft';
 import { useT } from '../i18n';
 import { Field, ModelOptions, Select, TextArea, TextInput } from './fields';
 import { Toggle, cx } from './primitives';
@@ -33,30 +33,7 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
         <Select
           value={step.role ?? ''}
           invalid={!!err('rol')}
-          onChange={(e) => {
-            const nextRole = e.target.value;
-            if (nextRole === 'approval') {
-              setStep(index, {
-                role: 'approval',
-                model: undefined,
-                fallback: undefined,
-                maxTokens: undefined,
-                mcp: undefined,
-                instructions: undefined,
-                models: undefined,
-                pause: undefined,
-              });
-              return;
-            }
-            setStep(index, {
-              role: nextRole,
-              model: step.model || defaultModel,
-              message: undefined,
-              pause: nextRole === 'arena' ? undefined : step.pause,
-              // Arena needs its contenders: start with the step model and its fallback.
-              models: nextRole === 'arena' ? (step.models ?? [step.model || defaultModel, step.fallback].filter(Boolean)) : undefined,
-            });
-          }}
+          onChange={(e) => setStep(index, roleChange(step, e.target.value, defaultModel))}
         >
           {ROLES.map((r) => (
             <option key={r} value={r} className="bg-panel-solid">
@@ -221,6 +198,12 @@ export function StepFields({ index, step, check, compact }: { index: number; ste
             <div className={cx('flex flex-col', compact ? '' : 'col-span-2')} title={t('flows.fields.pauseHint')}>
               <Toggle checked={!!step.pause} label={t('flows.fields.pause')} onChange={(v) => setStep(index, { pause: v || undefined })} />
               <span className="text-[12px] text-text-muted">{t('flows.fields.pauseHint')}</span>
+            </div>
+          )}
+          {(step.role === 'tester' || step.role === 'custom') && (
+            <div className={cx('flex flex-col', compact ? '' : 'col-span-2')} title={t('flows.fields.browserHint')}>
+              <Toggle checked={!!step.browser} label={t('flows.fields.browser')} onChange={(v) => setStep(index, { browser: v || undefined })} />
+              <span className="text-[12px] text-text-muted">{t('flows.fields.browserHint')}</span>
             </div>
           )}
           {index > 0 && (

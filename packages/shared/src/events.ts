@@ -212,6 +212,8 @@ export type HubEvent =
   | { t: 'automation.capReached'; cap: number; repoPath?: string }
   /** The automatic mode saw an error but sent no agent, and why. No bubble: for history and tests. */
   | { t: 'automation.skipped'; fix: FixRef; reason: AutomationSkipReason; repoPath?: string }
+  /** Answer to `browser.shot`: `data` is base64, absent when the screenshot could not be read (Fase 27). */
+  | { t: 'browser.shot'; runId: string; file: string; data?: string }
   | { t: 'error'; msg: Msg };
 
 /** Commands from UI to core. */
@@ -227,7 +229,7 @@ export type HubCommand =
   /** Run the task by itself when its model has quota again (or stop waiting). */
   | { c: 'run.queue'; taskId: string; queued: boolean }
   /** Kanban moves, title/description/baseBranch edits and manual model choice; model null = back to the router. */
-  | { c: 'task.update'; taskId: string; status?: Task['status']; model?: string | null; title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null }
+  | { c: 'task.update'; taskId: string; status?: Task['status']; model?: string | null; title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null; testUrl?: string | null }
   /** `table: null` restores the built-in priority table. */
   | { c: 'settings.update'; patch: SettingsPatch }
   /** Probe a local OpenAI-compatible server without saving anything; answers with `local.testResult`. */
@@ -264,6 +266,12 @@ export type HubCommand =
   /** Human approval step (Fase 6.2): approve to continue, or reject with a note to repeat the previous step. */
   | { c: 'workflow.approve'; workflowRunId: string; note?: string; nextInstructions?: string; skipNext?: boolean }
   | { c: 'workflow.checkpointDiff'; workflowRunId: string }
+  /** The person logged in: start the waiting browser step (Fase 27). */
+  | { c: 'workflow.browserReady'; workflowRunId: string }
+  /** Open the browser window of the waiting step again (Fase 27). */
+  | { c: 'workflow.browserOpen'; workflowRunId: string }
+  /** Read one screenshot of a run's browser report; answers with the `browser.shot` event. */
+  | { c: 'browser.shot'; runId: string; file: string }
   | { c: 'workflow.reject'; workflowRunId: string; note: string }
   | { c: 'task.diff'; taskId: string }
   | { c: 'game.claim'; goalId: string; week: string }

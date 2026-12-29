@@ -2,7 +2,8 @@ import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { newId, now, openDb, type GlobalDb, type HubDb } from '@hub/db';
 import type { Embedder } from '@hub/context-hub';
-import { HubError, errorEvent, msg, noticeEvent, type HubCommand, type HubEvent, type ProviderAdapter, type RepoRef, type Snapshot, type WorkspaceProfile } from '@hub/shared';
+import type { BrowserWindows } from './browser-session';
+import { HubError, errorEvent, msg, noticeEvent, type HubCommand, type HubEvent, type HubSettings, type ProviderAdapter, type RepoRef, type Snapshot, type WorkspaceProfile } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { PromptLibrary, applyLibraryCommand, isLibraryCommand } from './prompt-library';
 import { weeklyReportMulti } from './report';
@@ -32,6 +33,8 @@ export interface WorkspaceConfig {
   prPollMs?: number;
   commitPollMs?: number;
   ghBin?: string;
+  /** Windows for browser steps, one set for the whole process (Fase 27). */
+  browser?: BrowserWindows;
 }
 
 interface RepoEntry {
@@ -165,6 +168,7 @@ export class Workspace implements CoreTarget {
       prPollMs: this.cfg.prPollMs,
       commitPollMs: this.cfg.commitPollMs,
       ghBin: this.cfg.ghBin,
+      browser: this.cfg.browser,
     });
 
     try {
@@ -197,8 +201,10 @@ export class Workspace implements CoreTarget {
 
     // Inactive repo: forward only global events so active UI repo state is never polluted. The route preview is
     // left out: it belongs to the active repo, which re-emits it after settings, quota and catalog changes.
-    if (e.t === 'quota.updated' || e.t === 'forecast.updated' || e.t === 'settings.updated') {
+    if (e.t === 'quota.updated' || e.t === 'forecast.updated') {
       this.emit(e);
+    } else if (e.t === 'settings.updated') {
+      this.emit({ ...e, settings: this.withActiveRepoSettings(e.settings) });
     } else if (e.t === 'notice') {
       this.emit({ ...e, repo: name });
     } else if (e.t === 'automation.result' || e.t === 'automation.launched' || e.t === 'automation.capReached' || e.t === 'automation.skipped') {
@@ -207,6 +213,13 @@ export class Workspace implements CoreTarget {
     } else if (e.t === 'workflow.finished') {
       this.emit(noticeEvent('info', msg('workspace.flowFinished', { repo: name, flow: e.slug })));
     }
+  }
+
+  /** Settings reported by an inactive repo: the shared values stay, the per-repository ones are the active repo's. */
+  private withActiveRepoSettings(reported: HubSettings): HubSettings {
+    const { testCommand: _test, browser: _browser, ...shared } = reported;
+    const { testCommand, browser } = this.active().orchestrator.routing.settings();
+    return { ...shared, ...(testCommand ? { testCommand } : {}), ...(browser ? { browser } : {}) };
   }
 
   /** A new snapshot carries no route preview, so the active repo's one follows it. */

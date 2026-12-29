@@ -135,7 +135,7 @@ export function installClaudeStatusLine(homeDir = homedir()): { scriptPath: stri
 }
 
 /** Codes of the fixed Doctor checks; CLI checks use `cli.<toolId>` (Fase 18 §4.2). */
-export const DOCTOR_CHECK_CODES = ['git', 'claudeQuotaMonitor', 'folderPermissions', 'sqlite', 'repoWorktrees', 'local.server', 'local.opencode', 'local.context', 'routing.staleModels'] as const;
+export const DOCTOR_CHECK_CODES = ['git', 'claudeQuotaMonitor', 'folderPermissions', 'sqlite', 'repoWorktrees', 'local.server', 'local.opencode', 'local.context', 'routing.staleModels', 'browser'] as const;
 
 export interface DoctorOptions {
   repoPath: string;
@@ -153,6 +153,8 @@ export interface DoctorOptions {
   opencodeInstalled?: boolean;
   /** Priority table steps whose model is no longer in the catalog; `row` is `default` or the row key. */
   staleSteps?: { row: string; model: string }[];
+  /** Browser for browser test steps (Fase 27); absent when the repository does not use them. */
+  browser?: { path?: string };
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -253,6 +255,19 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
       detailMsg: stale.length
         ? msg('doctor.routing.stale', { count: stale.length, models: [...new Set(stale.map((s) => s.model))].join(', ') })
         : msg('doctor.routing.ok'),
+    });
+  }
+
+  // 1c. A browser for browser test steps (Fase 27).
+  if (opts.browser) {
+    const { path } = opts.browser;
+    checks.push({
+      id: 'browser',
+      category: 'cli',
+      code: 'browser',
+      status: path ? 'ok' : 'warn',
+      detailMsg: path ? msg('doctor.browser.ready', { path }) : msg('doctor.browser.missing'),
+      ...(path ? {} : { fixAction: 'install-browser' as const }),
     });
   }
 

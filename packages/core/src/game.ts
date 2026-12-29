@@ -16,6 +16,7 @@ import {
   type GameStats,
   type WeekStats,
 } from '@hub/gamification';
+import { blockedRuns } from './browser-report';
 import { HubError, msg, type GameView, type HubEvent, type WeeklyGoalView } from '@hub/shared';
 
 export interface GameHost {
@@ -69,9 +70,11 @@ export class Game {
 
   stats(): GameStats {
     const today = dayOf(this.clock());
-    // Tester steps: a day is green when at least one ran and none failed.
+    // Tester steps: a day is green when at least one ran and none failed. A blocked browser check says nothing (Fase 27).
     const testerDays = new Map<string, boolean>();
-    for (const r of this.db.prepare("SELECT started_at, status FROM runs WHERE role = 'tester' AND status IN ('done', 'failed')").all() as Row[]) {
+    const blocked = blockedRuns(this.db);
+    for (const r of this.db.prepare("SELECT id, started_at, status FROM runs WHERE role = 'tester' AND status IN ('done', 'failed')").all() as Row[]) {
+      if (blocked.has(r.id)) continue;
       const d = dayOf(new Date(r.started_at));
       testerDays.set(d, (testerDays.get(d) ?? true) && r.status === 'done');
     }
@@ -175,7 +178,10 @@ export class Game {
 
   view(): GameView {
     const xp = ((this.db.prepare('SELECT COALESCE(SUM(amount), 0) AS xp FROM xp_events').get() as Row).xp as number) ?? 0;
-    const days = (this.db.prepare("SELECT ended_at FROM runs WHERE status = 'done' AND ended_at IS NOT NULL").all() as Row[]).map((r) => dayOf(new Date(r.ended_at)));
+    const blocked = blockedRuns(this.db);
+    const days = (this.db.prepare("SELECT id, ended_at FROM runs WHERE status = 'done' AND ended_at IS NOT NULL").all() as Row[])
+      .filter((r) => !blocked.has(r.id))
+      .map((r) => dayOf(new Date(r.ended_at)));
     const unlocked = this.unlocked();
     const recent = (this.db.prepare('SELECT kind, amount, at, meta FROM xp_events WHERE amount > 0 ORDER BY id DESC LIMIT 12').all() as Row[]).map((r) => ({
       kind: r.kind,

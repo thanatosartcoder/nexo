@@ -1,3 +1,4 @@
+import { BROWSER_SERVER, isBrowserTool } from '../browser-tools';
 import { commandVerdict } from '../commands';
 import { resolve } from 'node:path';
 import type { ModelInfo, RunInput } from '@hub/shared';
@@ -75,7 +76,13 @@ export function parseOpencodeModels(stdout: string): ModelInfo[] {
 }
 
 /** Hub IA's permission policy for OpenCode tool calls (opencode/NOTES.md). */
-export function decideOpencode(tool: ToolInfo, rawInput: Json, cwd: string, allowedCommands: readonly string[] = []): Verdict {
+export function decideOpencode(
+  tool: ToolInfo,
+  rawInput: Json,
+  cwd: string,
+  allowedCommands: readonly string[] = [],
+  browser = false,
+): Verdict {
   const title = tool.title ?? tool.name;
   if (tool.kind === 'execute') {
     const cmd = String(rawInput.command ?? '');
@@ -85,6 +92,7 @@ export function decideOpencode(tool: ToolInfo, rawInput: Json, cwd: string, allo
   if (tool.kind === 'other' || !tool.kind) {
     // MCP tools arrive as "<server>_<tool>".
     if (title.startsWith('context-hub_')) return { allow: true };
+    if (browser && title.startsWith(`${BROWSER_SERVER}_`) && isBrowserTool(title.slice(BROWSER_SERVER.length + 1))) return { allow: true };
     return { allow: false, reason: AGENT.deny.tool(title) };
   }
   if (!['read', 'edit', 'delete', 'move', 'search'].includes(tool.kind)) {
@@ -135,7 +143,7 @@ export class OpenCodeAdapter extends AcpAgentAdapter {
   }
 
   protected decide(tool: ToolInfo, rawInput: Json, input: RunInput): Verdict {
-    return decideOpencode(tool, rawInput, input.cwd, input.allowedCommands);
+    return decideOpencode(tool, rawInput, input.cwd, input.allowedCommands, input.browser);
   }
 
   protected toolLabel(tool: ToolInfo): string {

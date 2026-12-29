@@ -157,6 +157,25 @@ The same index gives agents a building's **key files** when they start a task, p
 - **A checkpoint card shows what the step did**: what the agent did and left pending, the risks it saw, the files it changed with `+/−`, the test result and the tokens, plus «View step diff» for exactly that step's changes.
 - **You decide how it continues**: approve with instructions for the next step, redo this step with your corrections, edit the next step's instructions or skip it. Comments on the step diff redo the step with them.
 
+### Browser testing
+
+A Tester or custom step can open your app in a browser and check the task on screen. It is off by default.
+
+1. Start your app as you always do. Nexo never starts it.
+2. Set the address in **Settings → Code & git → Browser testing** (for example `https://my-app.test/login`), and tick **Use browser** on the flow step.
+3. When the flow reaches that step, Nexo opens a browser window. **Log in yourself**, then press **It's ready, start**. No agent runs until you do.
+4. The agent checks the acceptance criteria in that window and leaves a report with screenshots on the task.
+
+**Test the task's own code.** Your usual address normally serves the main checkout, not the task's worktree. Give the task its own **Test address**. With Laravel Valet, link each worktree once: run `valet link my-app-task` inside the folder shown on the task, then use `http://my-app-task.test`. That folder needs its own dependencies and configuration.
+
+Know before using it:
+
+- The agent acts with **your** session and can change real data. Use a test account.
+- Every other site is blocked. Add your CDN, Vite server or login provider under **Other allowed sites**.
+- Automatic flows with these steps wait until someone confirms.
+- Nexo stores no passwords, refuses addresses that contain them, and deletes the window's profile when the flow ends.
+- It needs Google Chrome or Chromium; Doctor offers to download Chromium if there is none. It does not work through a proxy, in parallel steps or in Arena.
+
 ### A readable agent console
 
 - **Every tool call on its own styled line**: file edits in green with the path and a `+added −removed` line count, shell commands in amber, reads and searches dimmed, plus to-do progress, subagents and MCP tools.
@@ -351,7 +370,7 @@ Internet connections: the one-time download of the embeddings model (Hugging Fac
 
 ## Status
 
-Phases 0 through 26 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, the brand knot with a theme that reaches everything, Lumi aware with an optional auto mode, GitHub profiles on PRs and CI, and a merge state that follows the repository's rules, a readable agent console, and supervised flows with a checkpoint after each step.
+Phases 0 through 27 are done: core, router and quotas, workflows and canvas, city and achievements, quota savings, code and git, Context Hub, multiple repos, lightweight IDE, analytics, native desktop, PRs and CI, prompts and rules, code graph and building plan, the English UI, model priority and local AI, and settings by section with Lumi and the new welcome, the brand knot with a theme that reaches everything, Lumi aware with an optional auto mode, GitHub profiles on PRs and CI, and a merge state that follows the repository's rules, a readable agent console, supervised flows with a checkpoint after each step, and browser testing with your own login.
 
 The full list, with what was verified in each phase, is in **[docs/STATUS.md](docs/STATUS.md)**.
 

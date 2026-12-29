@@ -1,5 +1,6 @@
 import { now, type GlobalDb, type HubDb } from '@hub/db';
-import type { CheckpointView, FixRef, ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import type { BrowserReport, CheckpointView, FixRef, ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import { parseBrowserChecks } from './browser-report';
 
 type Row = Record<string, any>;
 
@@ -133,6 +134,7 @@ export class CoreRepo {
       estimatedTokens?: number;
       ruleSlugs?: string[] | null;
       routeSteps?: RouteStep[];
+      testUrl?: string | null;
     },
   ): void {
     const sets: string[] = ['updated_at = ?'];
@@ -150,6 +152,7 @@ export class CoreRepo {
     if (patch.estimatedTokens !== undefined) (sets.push('estimated_tokens = ?'), vals.push(patch.estimatedTokens));
     if (patch.routeSteps !== undefined) (sets.push('route_steps = ?'), vals.push(JSON.stringify(patch.routeSteps)));
     if (patch.ruleSlugs !== undefined) (sets.push('rule_slugs = ?'), vals.push(ruleSlugsJson(patch.ruleSlugs)));
+    if (patch.testUrl !== undefined) (sets.push('test_url = ?'), vals.push(patch.testUrl));
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
   }
 
@@ -187,11 +190,29 @@ export class CoreRepo {
     };
   }
 
+  /** Created when the agent starts; its `write_browser_report` fills summary and checks (Fase 27). */
+  insertBrowserReport(r: { runId: string; url: string; fromRepo: boolean }): void {
+    this.db.prepare('INSERT OR REPLACE INTO browser_reports (run_id, url, from_repo, at) VALUES (?, ?, ?, ?)').run(r.runId, r.url, r.fromRepo ? 1 : 0, now());
+  }
+
+  browserReport(runId: string): BrowserReport | undefined {
+    return toBrowserReport(this.db.prepare('SELECT * FROM browser_reports WHERE run_id = ?').get(runId) as Row | undefined);
+  }
+
+  lastBrowserReport(taskId: string): BrowserReport | undefined {
+    return toBrowserReport(
+      this.db
+        .prepare('SELECT b.* FROM browser_reports b JOIN runs r ON r.id = b.run_id WHERE r.task_id = ? ORDER BY b.at DESC, b.rowid DESC LIMIT 1')
+        .get(taskId) as Row | undefined,
+    );
+  }
+
   private toTask(r: Row): Task {
     const tokens = this.db
       .prepare('SELECT COALESCE(SUM(input_tokens + output_tokens), 0) AS n FROM usage_events WHERE task_id = ?')
       .get(r.id) as { n: number };
     const reviewDraft = this.reviewDraft(r.id);
+    const browserReport = this.lastBrowserReport(r.id);
     const ruleSlugs = parseRuleSlugs(r.rule_slugs);
     const routeSteps = parseRouteSteps(r.route_steps);
     return {
@@ -212,6 +233,8 @@ export class CoreRepo {
       ...(ruleSlugs.length ? { ruleSlugs } : {}),
       ...(routeSteps ? { routeSteps } : {}),
       ...(reviewDraft ? { reviewDraft } : {}),
+      ...(r.test_url ? { testUrl: r.test_url } : {}),
+      ...(browserReport ? { browserReport } : {}),
     };
   }
 
@@ -351,6 +374,10 @@ export class CoreRepo {
       stepBases?: Record<string, string>;
       /** Supervised-flow checkpoint card; null clears it (Fase 26). */
       checkpoint?: CheckpointView | null;
+      /** How to start the browser step once the person confirms the login; null clears it (Fase 27). */
+      browserLaunch?: object | null;
+      /** The stored part of BrowserLoginView (all but `opening`); null clears it. */
+      browserWait?: object | null;
     },
   ): void {
     const sets: string[] = [];
@@ -367,6 +394,8 @@ export class CoreRepo {
     if (patch.attempts !== undefined) (sets.push('attempts = ?'), vals.push(JSON.stringify(patch.attempts)));
     if (patch.stepBases !== undefined) (sets.push('step_bases = ?'), vals.push(JSON.stringify(patch.stepBases)));
     if (patch.checkpoint !== undefined) (sets.push('checkpoint = ?'), vals.push(patch.checkpoint ? JSON.stringify(patch.checkpoint) : null));
+    if (patch.browserLaunch !== undefined) (sets.push('browser_launch = ?'), vals.push(patch.browserLaunch ? JSON.stringify(patch.browserLaunch) : null));
+    if (patch.browserWait !== undefined) (sets.push('browser_wait = ?'), vals.push(patch.browserWait ? JSON.stringify(patch.browserWait) : null));
     if (sets.length) this.db.prepare(`UPDATE workflow_runs SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
   }
 
@@ -604,6 +633,18 @@ export class CoreRepo {
   markHandoffOk(handoffId: string, ok: boolean): void {
     this.db.prepare('UPDATE handoffs SET ok = ? WHERE id = ?').run(ok ? 1 : 0, handoffId);
   }
+}
+
+function toBrowserReport(r: Row | undefined): BrowserReport | undefined {
+  if (!r) return undefined;
+  return {
+    runId: r.run_id,
+    url: r.url,
+    fromRepo: r.from_repo === 1,
+    ...(r.summary ? { summary: r.summary } : {}),
+    checks: parseBrowserChecks(r.checks),
+    at: r.at,
+  };
 }
 
 /** Defensive read of the `route_steps` column: bad JSON or a non-array gives undefined; elements without a string `model` are dropped. */

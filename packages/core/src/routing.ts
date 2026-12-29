@@ -1,4 +1,4 @@
-import { HubError, LOCAL_API_KEY_MASK, msg, type AutomationPatch, type AutomationSettings, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RoutePreview, type RouteStep, type SettingsPatch, type UsageEvent } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, msg, type AutomationPatch, type AutomationSettings, type BrowserSettings, type HubSettings, type ModelRef, type Msg, type Provider, type ProviderAdapter, type QuotaForecast, type QuotaWindow, type RoutePreview, type RouteStep, type SettingsPatch, type UsageEvent } from '@hub/shared';
 import {
   CLASSIFY_SCHEMA,
   DEFAULT_CRITICAL_MODULES,
@@ -101,15 +101,25 @@ export class Routing {
       const { internalModel: _unset, ...rest } = base;
       base = rest;
     }
-    // Repo-specific testCommand overrides any global value (ADR-0022).
-    if (localTestCmd !== undefined) {
-      return { ...base, testCommand: localTestCmd || undefined };
+    // Repo-specific values override any global one (ADR-0022).
+    if (localTestCmd !== undefined) base = { ...base, testCommand: localTestCmd || undefined };
+    const { browser: _never, ...shared } = base;
+    const browser = this.browserSettings();
+    return browser ? { ...shared, browser } : shared;
+  }
+
+  private browserSettings(): BrowserSettings | undefined {
+    const raw = this.d.repo.setting('browser_test');
+    if (!raw) return undefined;
+    try {
+      return JSON.parse(raw) as BrowserSettings;
+    } catch {
+      return undefined;
     }
-    return base;
   }
 
   updateSettings(patch: SettingsPatch): HubSettings {
-    const { testCommand, table: sentTable, automation: sentAutomation, ...rest } = patch;
+    const { testCommand, browser, table: sentTable, automation: sentAutomation, ...rest } = patch;
     // `table: null` restores the built-in table.
     const globalPatch: Partial<HubSettings> = { ...rest, ...(sentTable === null ? { table: DEFAULT_TABLE } : sentTable ? { table: sentTable } : {}) };
     // Validate before touching anything, so a bad table saves nothing.
@@ -123,8 +133,9 @@ export class Routing {
     if ('testCommand' in patch) {
       this.d.repo.setSetting('test_command', testCommand ?? '');
     }
+    if ('browser' in patch) this.d.repo.setSetting('browser_test', browser ? JSON.stringify(browser) : '');
     const current = this.settings();
-    const { testCommand: _ignored, ...globalCurrent } = current;
+    const { testCommand: _ignored, browser: _repoOnly, ...globalCurrent } = current;
     // The UI only ever sees a mask for the key, so a patch without it (or with the mask) keeps the stored one.
     if (globalPatch.local && (globalPatch.local.apiKey === undefined || globalPatch.local.apiKey === LOCAL_API_KEY_MASK)) {
       const { apiKey: _drop, ...noKey } = globalPatch.local;

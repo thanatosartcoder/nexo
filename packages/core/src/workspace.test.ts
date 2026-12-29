@@ -17,6 +17,49 @@ function adapters() {
 }
 
 describe('Workspace multi-repo (Fase 9.4, ADR-0022)', () => {
+  it('shows the active repo per-repository settings when an inactive repo reports its settings (Fase 27)', async () => {
+    const repoA = gitRepo();
+    const repoB = gitRepo();
+    const ws = new Workspace({
+      initialRepo: repoA,
+      globalDb: openGlobalDb(':memory:'),
+      contextHubEntry: '/dev/null/context-hub.mjs',
+      embedder: new HashEmbedder(),
+      adapters: adapters(),
+      watchCity: false,
+      quotaPollMs: 0,
+      prPollMs: 0,
+      commitPollMs: 0,
+    });
+    const events: HubEvent[] = [];
+    ws.subscribe((e) => events.push(coded(e)));
+    await ws.init();
+    const reportedByB = async (patch: Parameters<Workspace['handle']>[0] & { c: 'settings.update' }) => {
+      events.length = 0;
+      await ws.orchestratorFor(repoB)!.handle(patch);
+      return events.flatMap((e) => (e.t === 'settings.updated' ? [e.settings] : [])).at(-1)!;
+    };
+
+    try {
+      await ws.handle({ c: 'workspace.addRepo', path: repoB });
+      await ws.handle({ c: 'settings.update', patch: { testCommand: 'test:b', browser: { url: 'http://b.test/' } } });
+      await ws.handle({ c: 'workspace.switchRepo', path: repoA });
+
+      const bare = await reportedByB({ c: 'settings.update', patch: { effort: 'low' } });
+      expect(bare.effort).toBe('low');
+      expect(bare).not.toHaveProperty('testCommand');
+      expect(bare).not.toHaveProperty('browser');
+
+      await ws.handle({ c: 'settings.update', patch: { testCommand: 'test:a', browser: { url: 'http://a.test/' } } });
+      const own = await reportedByB({ c: 'settings.update', patch: { effort: 'high' } });
+      expect(own.effort).toBe('high');
+      expect(own.testCommand).toBe('test:a');
+      expect(own.browser).toEqual({ url: 'http://a.test/' });
+    } finally {
+      ws.close();
+    }
+  });
+
   it('shares quotas and router settings across repos while keeping tasks, worktrees, testCommand and Context Hub isolated', async () => {
     const repoA = gitRepo();
     const repoB = gitRepo();

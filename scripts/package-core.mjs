@@ -3,10 +3,11 @@
 //   apps/desktop/src-tauri/resources/core/
 //     hub-core.mjs       the core (esbuild bundle of packages/core/src/bin.ts)
 //     context-hub.mjs    the Context Hub MCP server
-//     node_modules/      native deps esbuild cannot bundle (sqlite-vec, transformers)
+//     node_modules/      deps that stay outside the bundle: native (sqlite-vec, transformers) and
+//                        the browser MCP server, run as its own process (@playwright/mcp)
 // The app runs it with the user's Node (22.13+ for node:sqlite).
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,11 +16,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'apps/desktop/src-tauri/resources/core');
 const fromHub = createRequire(join(root, 'packages/context-hub/package.json'));
 const { build } = fromHub('esbuild');
-const EXTERNAL = ['sqlite-vec', '@huggingface/transformers'];
+/** Packages installed next to the bundle, and the workspace package whose exact version ships. */
+const SHIPPED = { 'sqlite-vec': 'context-hub', '@huggingface/transformers': 'context-hub', '@playwright/mcp': 'core' };
+const EXTERNAL = Object.keys(SHIPPED);
 
 const version = (name) => {
   // Exact version installed in the workspace, so the app ships what the tests ran.
-  const pkg = join(root, 'packages/context-hub/node_modules', name, 'package.json');
+  const pkg = join(root, 'packages', SHIPPED[name], 'node_modules', name, 'package.json');
   return JSON.parse(readFileSync(pkg, 'utf8')).version;
 };
 
@@ -39,11 +42,12 @@ await build({
   target: 'node22',
   outfile: join(out, 'hub-core.mjs'),
   external: EXTERNAL,
-  banner: { js: "import{createRequire}from'module';const require=createRequire(import.meta.url);" },
+  // Aliased: a source module that imports `createRequire` itself would otherwise declare it twice.
+  banner: { js: "import{createRequire as hubRequire}from'module';const require=hubRequire(import.meta.url);" },
   logLevel: 'warning',
 });
 
-console.log('· dependencias nativas');
+console.log('· dependencias externas');
 writeFileSync(
   join(out, 'package.json'),
   JSON.stringify({ name: 'hub-core', private: true, type: 'module', dependencies: Object.fromEntries(EXTERNAL.map((n) => [n, version(n)])) }, null, 2) + '\n',
@@ -68,4 +72,16 @@ const prune = (dir) => {
   }
 };
 prune(join(out, 'node_modules'));
+console.log('· comprobación');
+// The bundle must load: without a Context Hub it exits right after evaluating its modules, before touching anything.
+// Killed if it does not: a core that really started would never exit.
+const boot = spawnSync(process.execPath, [join(out, 'hub-core.mjs')], { env: { ...process.env, HUB_CONTEXT_HUB: join(out, 'missing') }, encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' });
+if (!boot.stderr.includes('Context Hub not found')) throw new Error(`hub-core.mjs does not load:\n${boot.error ?? ''}\n${boot.stderr}`);
+// The browser MCP server and Playwright's installer, resolved as browser-session.ts does from the bundle.
+const mcp = createRequire(join(out, 'hub-core.mjs')).resolve('@playwright/mcp/package.json');
+const playwright = createRequire(mcp).resolve('playwright/package.json');
+for (const pkg of [mcp, playwright]) {
+  const cli = join(dirname(pkg), 'cli.js');
+  if (!pkg.startsWith(realpathSync(out)) || !existsSync(cli)) throw new Error(`Missing from the package: ${cli}`);
+}
 console.log(`listo: ${out}`);

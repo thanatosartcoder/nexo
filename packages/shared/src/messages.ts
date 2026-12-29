@@ -80,6 +80,12 @@ export const MSG_EN = {
   'flow.taskAlreadyRunning': 'The task already has a run in progress.',
   'flow.approveFirst': 'This step is waiting for your approval: approve it or ask for changes.',
   'flow.notWaitingApproval': 'This flow is not waiting for approval.',
+  'flow.browserLoginWaiting': 'Log in to your app in the browser window and confirm to start the check.',
+  'flow.browserLoginPending': 'Flow “{flow}” is waiting for you to log in in the browser.',
+  'flow.browserLoginFirst': 'This step is waiting for you: log in in the browser window and confirm.',
+  'flow.notWaitingLogin': 'This flow is not waiting for you to log in.',
+  'flow.browserOpening': 'The browser window is still opening.',
+  'flow.browserWindowClosed': 'The browser window is closed: open it again and log in.',
   'flow.changesMissing': 'Say which changes are needed.',
   'flow.noPreviousStep': 'There is no previous step to go back to.',
   'flow.generateFailed':
@@ -103,6 +109,9 @@ export const MSG_EN = {
   'flow.issue.tokensNumber': 'must be a number of tokens',
   'flow.issue.integer': 'must be a whole number',
   'flow.issue.pauseBoolean': 'pause must be true or false.',
+  'flow.issue.browserBoolean': 'browser must be true or false.',
+  'flow.issue.browserRole': 'only tester and custom steps can use the browser',
+  'flow.issue.parallelBrowser': 'a step inside a parallel group cannot use the browser',
   'flow.issue.positive': 'must be greater than 0',
   'flow.issue.slug': 'use lowercase letters, numbers and hyphens (e.g. php-style)',
   'flow.issue.stepNumber': 'must be a step number',
@@ -182,6 +191,10 @@ export const MSG_EN = {
   'city.organized': 'City organized with {model}: {count} modules saved in .hub/city.json.',
   'doctor.statusLineInstalled': 'Claude statusLine installed at {path}.',
   'doctor.statusLineInstalledBackup': 'Claude statusLine installed at {path} (backup saved as settings.json.bak).',
+  'doctor.browser.installing': 'Downloading Chromium…',
+  'doctor.browser.installed': 'Chromium is installed.',
+  'doctor.browser.failed': 'Chromium could not be downloaded: {detail}',
+  'doctor.browser.stopped': 'the installer stopped',
   // Doctor checks (Fase 18 §4.2): titles come from `doctor.<code>.title` in the desktop; these are the details.
   'doctor.cli.binaryMissing': 'Binary “{bin}” not found in PATH.',
   'doctor.git.available': 'v{version} available',
@@ -216,6 +229,8 @@ export const MSG_EN = {
   'doctor.routing.stale':
     '{count, plural, one {# priority step points} other {# priority steps point}} to models that no longer exist: {models}.',
   'doctor.routing.ok': 'Every priority step points to an available model.',
+  'doctor.browser.ready': 'Browser tests use {path}.',
+  'doctor.browser.missing': 'Neither Google Chrome nor Chromium was found.',
   // CLI tool notes (CliToolStatus.noteMsg).
   'cli.notInstalled': 'Not installed in PATH',
   'cli.modelsAvailable': '{count, plural, one {# model available} other {# models available}}',
@@ -414,6 +429,14 @@ export const MSG_EN = {
   'permission.pathOutside': 'path outside the worktree ({path})',
   'permission.notAllowed': 'command is not in the allowed list (Settings · Allowed commands): {command}',
   'permission.notInList': 'command outside the allowed list',
+  // Browser testing (Fase 27).
+  'browser.noUrl': 'This step uses the browser, but there is no address to test. Set it in the task or in Settings.',
+  'browser.badUrl': 'The test address is not valid. Use http or https, without a username or password in it.',
+  'browser.unreachable': '{url} does not respond ({detail}). Start your app and resume the flow.',
+  'browser.httpError': '{url} answers with error {status}. Fix it and resume the flow.',
+  'browser.noBrowser': 'Neither Google Chrome nor Chromium was found. Open Doctor to install Chromium.',
+  'browser.openFailed': 'The browser could not be opened: {detail}',
+  'browser.noReport': 'the agent finished without handing in its report',
 } as const;
 
 export type MsgCode = keyof typeof MSG_EN;

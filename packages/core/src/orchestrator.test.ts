@@ -71,7 +71,7 @@ describe('Orchestrator (Fase 1)', () => {
     await orch.startRun(task.id);
     await orch.idle();
 
-    const second = await orch.passBaton(task.id, 'gemini-4-neon');
+    const second = (await orch.passBaton(task.id, 'gemini-4-neon'))!;
     await orch.idle();
 
     const args = JSON.parse(readFileSync(argsOut, 'utf8')) as string[];
