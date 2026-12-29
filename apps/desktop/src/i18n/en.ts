@@ -1197,11 +1197,13 @@ export const en: EnMessages = {
       opencode: { title: 'OpenCode for local models' },
       context: { title: 'Local model context' },
     },
+    browser: { title: 'Browser for tests' },
     routing: { staleModels: { title: 'Priority table' } },
     fix: {
       installStatusline: 'Install statusLine',
       cleanOrphans: 'Clean up {count, plural, one {# orphan} other {# orphans}}',
       refreshCli: 'Check',
+      installBrowser: 'Install Chromium',
     },
     step1: {
       title: 'Connect at least one AI CLI (Claude, Antigravity or OpenCode)',

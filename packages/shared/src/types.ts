@@ -703,7 +703,7 @@ export type AutomationSkipReason = 'kind' | 'scope' | 'loop' | 'cap' | 'quota' |
 /** Diagnostic check status for Nexo Doctor (Plan 4, Fase 14.3). */
 export type DoctorStatus = 'ok' | 'warn' | 'error';
 
-export type DoctorFixAction = 'install-statusline' | 'clean-orphans' | 'refresh-cli';
+export type DoctorFixAction = 'install-statusline' | 'clean-orphans' | 'refresh-cli' | 'install-browser';
 
 /**
  * Stable codes of the Doctor checks (Fase 18 §4.2). CLI checks use `cli.<toolId>` (e.g. `cli.claude-code`);
@@ -719,6 +719,7 @@ export type DoctorCheckCode =
   | 'local.opencode'
   | 'local.context'
   | 'routing.staleModels'
+  | 'browser'
   | `cli.${string}`;
 
 export interface DoctorCheck {

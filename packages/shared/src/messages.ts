@@ -191,6 +191,9 @@ export const MSG_EN = {
   'city.organized': 'City organized with {model}: {count} modules saved in .hub/city.json.',
   'doctor.statusLineInstalled': 'Claude statusLine installed at {path}.',
   'doctor.statusLineInstalledBackup': 'Claude statusLine installed at {path} (backup saved as settings.json.bak).',
+  'doctor.browser.installing': 'Downloading Chromium…',
+  'doctor.browser.installed': 'Chromium is installed.',
+  'doctor.browser.failed': 'Chromium could not be downloaded: {detail}',
   // Doctor checks (Fase 18 §4.2): titles come from `doctor.<code>.title` in the desktop; these are the details.
   'doctor.cli.binaryMissing': 'Binary “{bin}” not found in PATH.',
   'doctor.git.available': 'v{version} available',
@@ -225,6 +228,8 @@ export const MSG_EN = {
   'doctor.routing.stale':
     '{count, plural, one {# priority step points} other {# priority steps point}} to models that no longer exist: {models}.',
   'doctor.routing.ok': 'Every priority step points to an available model.',
+  'doctor.browser.ready': 'Browser tests use {path}.',
+  'doctor.browser.missing': 'Neither Google Chrome nor Chromium was found.',
   // CLI tool notes (CliToolStatus.noteMsg).
   'cli.notInstalled': 'Not installed in PATH',
   'cli.modelsAvailable': '{count, plural, one {# model available} other {# models available}}',

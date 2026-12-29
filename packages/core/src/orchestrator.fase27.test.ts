@@ -449,3 +449,68 @@ describe('browser steps (Fase 27)', () => {
     s.orch.close();
   });
 });
+
+describe('browser check in Doctor (Fase 27)', () => {
+  const report = (s: { events: HubEvent[] }) => s.events.findLast((e) => e.t === 'doctor.report') as Extract<HubEvent, { t: 'doctor.report' }>;
+  const notices = (s: { events: HubEvent[] }) => s.events.flatMap((e) => (e.t === 'notice' && e.msg.code?.startsWith('doctor.browser.') ? [e.msg.code] : []));
+  /** Never the real download: each call waits until the test settles it. */
+  function installer() {
+    const calls: { done: () => void; fail: (err: Error) => void }[] = [];
+    const installBrowser = () => new Promise<void>((done, fail) => void calls.push({ done, fail }));
+    return { calls, installBrowser };
+  }
+  const press = (s: { orch: Orchestrator }) => s.orch.handle({ c: 'doctor.fix', action: 'install-browser' });
+
+  it('is there when a test address or a saved flow says the repository uses browser tests', async () => {
+    const s = await setup('name: Plain\nsteps:\n  - { role: tester, model: claude-haiku-5-5 }\n');
+    const has = async () => {
+      await s.orch.handle({ c: 'doctor.run' });
+      return report(s).report.checks.some((c) => c.code === 'browser');
+    };
+    expect(await has()).toBe(true);
+    s.orch.routing.updateSettings({ browser: {} });
+    expect(await has()).toBe(false);
+    await s.orch.handle({ c: 'flow.save', yaml: WEB });
+    expect(await has()).toBe(true);
+  });
+
+  it('downloads once, even when pressed again while it runs, and checks again after', async () => {
+    const i = installer();
+    const s = await setup(WEB, [], {}, { installBrowser: i.installBrowser });
+    const first = press(s);
+    await press(s);
+    expect(i.calls).toHaveLength(1);
+    expect(report(s)).toBeUndefined();
+    i.calls[0]!.done();
+    await first;
+    expect(notices(s)).toEqual(['doctor.browser.installing', 'doctor.browser.installed']);
+    expect(report(s).report.checks.some((c) => c.code === 'browser')).toBe(true);
+  });
+
+  it('reports a failed download and lets the person try again', async () => {
+    const i = installer();
+    const s = await setup(WEB, [], {}, { installBrowser: i.installBrowser });
+    const first = press(s);
+    i.calls[0]!.fail(new Error('no network'));
+    await first;
+    expect(s.events.findLast((e) => e.t === 'error')).toMatchObject({ msg: { code: 'doctor.browser.failed', params: { detail: 'no network' } } });
+    expect(notices(s)).toEqual(['doctor.browser.installing']);
+    // The report ends the desktop's wait, with the check still there.
+    expect(report(s).report.checks.some((c) => c.code === 'browser')).toBe(true);
+    const again = press(s);
+    expect(i.calls).toHaveLength(2);
+    i.calls[1]!.done();
+    await again;
+  });
+
+  it('shares one download between repositories', async () => {
+    const i = installer();
+    const a = await setup(WEB, [], {}, { installBrowser: i.installBrowser });
+    const b = await setup(WEB, [], {}, { installBrowser: i.installBrowser });
+    const both = [press(a), press(b)];
+    expect(i.calls).toHaveLength(1);
+    i.calls[0]!.done();
+    await Promise.all(both);
+    expect(notices(b)).toEqual(['doctor.browser.installing', 'doctor.browser.installed']);
+  });
+});

@@ -1198,11 +1198,13 @@ export const es = {
       opencode: { title: 'OpenCode para modelos locales' },
       context: { title: 'Contexto del modelo local' },
     },
+    browser: { title: 'Navegador para pruebas' },
     routing: { staleModels: { title: 'Tabla de prioridad' } },
     fix: {
       installStatusline: 'Instalar statusLine',
       cleanOrphans: 'Limpiar {count, plural, one {# huérfano} other {# huérfanos}}',
       refreshCli: 'Comprobar',
+      installBrowser: 'Instalar Chromium',
     },
     step1: {
       title: 'Conecta al menos un CLI de IA (Claude, Antigravity u OpenCode)',
@@ -2374,6 +2376,13 @@ export const es = {
       organized: 'Ciudad organizada con {model}: {count} módulos guardados en .hub/city.json.',
     },
     doctor: {
+      browser: {
+        ready: 'Las pruebas en el navegador usan {path}.',
+        missing: 'No encontré Google Chrome ni Chromium.',
+        installing: 'Descargando Chromium…',
+        installed: 'Chromium está instalado.',
+        failed: 'No se pudo descargar Chromium: {detail}',
+      },
       statusLineInstalled: 'statusLine de Claude instalado en {path}.',
       statusLineInstalledBackup: 'statusLine de Claude instalado en {path} (respaldo guardado en settings.json.bak).',
       cli: { binaryMissing: 'Binario «{bin}» no encontrado en PATH.' },

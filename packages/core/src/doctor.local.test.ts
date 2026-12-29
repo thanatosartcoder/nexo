@@ -86,6 +86,13 @@ describe('Doctor · local AI and stale steps', () => {
     expect(ok.get('routing.staleModels')).toMatchObject({ status: 'ok', detailMsg: msg('doctor.routing.ok') });
   });
 
+  it('checks the browser only when the repository uses browser tests', async () => {
+    const find = async (browser?: { path?: string }) => (await checks({ browser })).get('browser');
+    expect(await find()).toBeUndefined();
+    expect(await find({ path: '/x/chrome' })).toMatchObject({ status: 'ok', detailMsg: { code: 'doctor.browser.ready' } });
+    expect(await find({})).toMatchObject({ status: 'warn', fixAction: 'install-browser', detailMsg: { code: 'doctor.browser.missing' } });
+  });
+
   it('places the new checks after the CLI checks and before cli:git', async () => {
     const report = await runDoctor({
       repoPath: repo,

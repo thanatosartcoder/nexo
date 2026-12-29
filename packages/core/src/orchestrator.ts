@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { newId, now, type GlobalDb, type HubDb } from '@hub/db';
 import { ContextStore, Memory, buildHandoffPrompt, syncInstructionFiles, type Embedder, type Handoff } from '@hub/context-hub';
 import type {
+  DoctorFixAction,
   WorktreeView,
   AdapterEvent,
   Building,
@@ -101,7 +102,7 @@ import {
 } from './git';
 import { WorkflowEngine, type StepContext } from './workflow-engine';
 import { browserVerdict } from './browser-report';
-import { browserMcpServer, type BrowserWindows } from './browser-session';
+import { browserMcpServer, findBrowser, installChromium, type BrowserWindows } from './browser-session';
 import { checkAddress, cleanHosts, parseTestUrl } from './browser-target';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
@@ -150,6 +151,8 @@ export interface OrchestratorConfig {
   fetchFn?: typeof fetch;
   /** Windows for browser steps, shared by every repository; without it those steps pause (Fase 27). */
   browser?: BrowserWindows;
+  /** Downloads the browser Doctor offers when there is none; tests replace it. */
+  installBrowser?: () => Promise<void>;
 }
 
 interface PendingSwitch {
@@ -192,6 +195,9 @@ export interface RunFixResult {
 
 /** Characters of previous output given to a fix agent. */
 const FIX_OUTPUT_TAIL = 8000;
+
+/** One Chromium download at a time, shared by every open repository. */
+let chromiumDownload: Promise<unknown> | undefined;
 
 /**
  * Real orchestrator (Fase 1): tasks, runs through the official CLIs, usage and
@@ -248,6 +254,7 @@ export class Orchestrator {
   private readonly background = new Set<Promise<unknown>>();
   private pollTimer?: ReturnType<typeof setInterval>;
   readonly library: FlowLibrary;
+  private installingBrowser = false;
   readonly workflows: WorkflowEngine;
   /** Undefined without a global DB (single-repo tests without globalDb). */
   readonly promptLibrary?: PromptLibrary;
@@ -2460,6 +2467,8 @@ export class Orchestrator {
       local: await this.localDoctorState(settings.local),
       opencodeInstalled: this.cachedCliTools.some((t) => t.id === 'opencode' && t.installed),
       staleSteps,
+      // Only for a repository that uses browser tests: a test address, or a saved flow with a browser step.
+      ...(settings.browser?.url || this.library.entries().some((f) => f.source === 'saved' && /\bbrowser: true\b/.test(f.yaml)) ? { browser: { path: findBrowser() } } : {}),
     });
     this.emit({ t: 'doctor.report', report });
   }
@@ -2475,7 +2484,8 @@ export class Orchestrator {
     return { configured: true, ok: true, models: ids.length, url, ...(contexts.length ? { loadedContext: Math.min(...contexts) } : {}) };
   }
 
-  private async applyDoctorFix(action: 'install-statusline' | 'clean-orphans' | 'refresh-cli'): Promise<void> {
+  private async applyDoctorFix(action: DoctorFixAction): Promise<void> {
+    if (action === 'install-browser') return this.installBrowser();
     if (action === 'install-statusline') {
       const res = installClaudeStatusLine();
       this.emit(
@@ -2495,6 +2505,24 @@ export class Orchestrator {
       return;
     }
     await this.runDoctorDiagnostics(true);
+  }
+
+  private async installBrowser(): Promise<void> {
+    // Pressed again while it downloads: the first press reports how it went.
+    if (this.installingBrowser) return;
+    this.installingBrowser = true;
+    try {
+      this.emit(noticeEvent('info', msg('doctor.browser.installing')));
+      chromiumDownload ??= (this.cfg.installBrowser ?? installChromium)().finally(() => (chromiumDownload = undefined));
+      await chromiumDownload;
+      this.emit(noticeEvent('info', msg('doctor.browser.installed')));
+    } catch (err) {
+      throw new HubError(msg('doctor.browser.failed', { detail: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      this.installingBrowser = false;
+      // Also after a failure: the desktop waits for a report, and the check stays there to retry.
+      await this.runDoctorDiagnostics(false);
+    }
   }
 
   // ── GitHub PRs & CI panel (Plan 5, Fase 15) ────────────────────────────────
