@@ -641,9 +641,20 @@ function toBrowserReport(r: Row | undefined): BrowserReport | undefined {
     url: r.url,
     fromRepo: r.from_repo === 1,
     ...(r.summary ? { summary: r.summary } : {}),
-    checks: r.checks ? (JSON.parse(r.checks) as BrowserCheck[]) : [],
+    checks: parseBrowserChecks(r.checks),
     at: r.at,
   };
+}
+
+/** Defensive read of `browser_reports.checks`: it runs while loading tasks, so bad JSON or a non-array gives an empty list. */
+function parseBrowserChecks(raw: string | null | undefined): BrowserCheck[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? (v as BrowserCheck[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** Defensive read of the `route_steps` column: bad JSON or a non-array gives undefined; elements without a string `model` are dropped. */

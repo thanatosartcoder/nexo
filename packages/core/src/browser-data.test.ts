@@ -38,6 +38,19 @@ it('stores the task address and returns its latest report', () => {
   expect(repo.task('t1')?.browserReport).toMatchObject({ runId: 'r2', fromRepo: false, checks: [] });
 });
 
+it('keeps tasks loading when a stored report has unreadable checks', () => {
+  const db = openDb(':memory:');
+  const repo = new CoreRepo(db, model);
+  repo.ensureProject('p', 'p', '/p');
+  repo.insertTask({ id: 't1', projectId: 'p', title: 'T', model: 'm', manual: false });
+  repo.insertRun({ id: 'r1', taskId: 't1', model: model('m'), worktree: '/w' } as never);
+  repo.insertBrowserReport({ runId: 'r1', url: 'http://a.test/', fromRepo: false });
+  for (const bad of ['{not json', '{"criterion":"c"}']) {
+    db.prepare('UPDATE browser_reports SET checks = ? WHERE run_id = ?').run(bad, 'r1');
+    expect(repo.tasks()[0]?.browserReport?.checks).toEqual([]);
+  }
+});
+
 it('stores and clears the login wait of a flow', () => {
   const db = openDb(':memory:');
   const repo = new CoreRepo(db, model);
