@@ -395,7 +395,7 @@ export function DiffView() {
             </Pill>
           )}
 
-          <Pill aria-label={t('diff.refresh')} onClick={() => send(diffRefreshCommand(taskId, scope))} className="h-9 w-9 !px-0">
+          <Pill aria-label={t('diff.refresh')} onClick={() => send(diffRefreshCommand(taskId, scope))} className="w-11 !px-0">
             <RefreshCw size={14} />
           </Pill>
 
