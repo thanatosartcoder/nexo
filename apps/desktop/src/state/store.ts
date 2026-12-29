@@ -195,6 +195,8 @@ interface HubState {
   /** Task whose diff view is open, and the last diff received per task. */
   diffTaskId?: string;
   diffs: Record<string, TaskDiff>;
+  /** Fase 27: report screenshots by `runId/file`, base64; null when one could not be read. Kept only for the open drawer. */
+  browserShots: Record<string, string | null>;
   /** Fase 4: Arenas, the task whose Arena view is open and diffs per contender run. */
   arenas: ArenaView[];
   /** Worktrees screen (ADR-0016); undefined until listed. */
@@ -475,6 +477,7 @@ export const useHub = create<HubState>((set, get) => ({
   generating: false,
   organizingCity: false,
   diffs: {},
+  browserShots: {},
   arenas: [],
   arenaDiffs: {},
   prs: [],
@@ -592,7 +595,8 @@ export const useHub = create<HubState>((set, get) => ({
     get().send({ c: 'city.enter', scope });
   },
   openTask: (openTaskId) => {
-    set({ openTaskId });
+    // Screenshots are large: another task, or closing the drawer, drops them.
+    set({ openTaskId, ...(openTaskId !== get().openTaskId ? { browserShots: {} } : {}) });
     const task = get().tasks.find((t) => t.id === openTaskId);
     if (task && task.module !== '—') set({ selectedModule: task.module });
     // Fetch the full log of the latest run once, the live stream appends to it.
@@ -850,6 +854,7 @@ export const useHub = create<HubState>((set, get) => ({
                 lumiMergeable: {},
                 output: {},
                 diffs: {},
+                browserShots: {},
                 arenaDiffs: {},
                 diffTaskId: undefined,
                 arenaTaskId: undefined,
@@ -1067,6 +1072,9 @@ export const useHub = create<HubState>((set, get) => ({
       case 'task.diff':
         set({ diffs: { ...get().diffs, [e.diff.taskId]: e.diff } });
         break;
+      case 'browser.shot':
+        set({ browserShots: { ...get().browserShots, [`${e.runId}/${e.file}`]: e.data ?? null } });
+        break;
       case 'git.branches':
         set({ currentBranch: e.current, branches: e.branches });
         break;
@@ -1186,9 +1194,15 @@ export const useHub = create<HubState>((set, get) => ({
           },
         );
         break;
-      case 'task.updated':
+      case 'task.updated': {
+        const old = get().tasks.find((t) => t.id === e.task.id)?.browserReport?.runId;
+        // A replaced report takes its screenshots with it.
+        if (old && old !== e.task.browserReport?.runId) {
+          set({ browserShots: Object.fromEntries(Object.entries(get().browserShots).filter(([key]) => !key.startsWith(`${old}/`))) });
+        }
         set({ tasks: get().tasks.map((t) => (t.id === e.task.id ? e.task : t)) });
         break;
+      }
       case 'city.updated': {
         const nextScope = e.scope ?? get().cityScope;
         const scopeChanged = nextScope.join('/') !== get().cityScope.join('/');

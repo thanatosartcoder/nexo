@@ -837,6 +837,23 @@ export const en: EnMessages = {
     },
   },
   tasks: {
+    browser: {
+      loginTitle: 'Log in to start the check',
+      loginHint: 'Log in yourself in the window Nexo opened. The agent starts only when you confirm.',
+      opening: 'Opening the browser…',
+      blockedSites: 'If the page or the login looks broken, add the site it needs in Settings.',
+      lastTime: 'Last time it could not check: {reason}',
+      ready: "It's ready, start",
+      reopen: 'Open the window again',
+      fromRepo: "Repository address: it may not include this task's changes.",
+      reportTitle: 'Browser tests',
+      noReport: 'No report',
+      pass: 'Pass',
+      fail: 'Fail',
+      blocked: 'Blocked',
+      shot: 'View screenshot: {criterion}',
+      shotMissing: 'The screenshot is no longer available.',
+    },
     route: {
       chosenStep: 'Step {n}: {model}',
       skipped: '{model}: {reason}',

@@ -9,6 +9,8 @@ import { flowHoldKey, useSendHold } from '../state/sendHold';
 import { DRAWER_MIN_LEFT, clampDrawerX, drawerAtRight, escapeAction, modeOnOpen, readDrawerLayout, writeDrawerLayout, type DrawerLayout } from '../state/drawerLayout';
 import { MarkdownView } from './MarkdownView';
 import { Pill, ProviderBadge, Toggle, cx } from './primitives';
+import { BrowserLoginCard } from './BrowserLoginCard';
+import { BrowserReportCard } from './BrowserReportCard';
 import { CheckpointCard } from './CheckpointCard';
 import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptContext } from './PromptPicker';
 import { RuleChipsPicker } from './RuleChipsPicker';
@@ -136,7 +138,9 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
           ))}
         </ol>
         {wf.note && <p className="mt-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
-        {wf.status === 'waiting_approval' && wf.id && wf.checkpoint ? (
+        {wf.status === 'waiting_approval' && wf.id && wf.browserLogin ? (
+          <BrowserLoginCard wf={wf as typeof wf & { browserLogin: NonNullable<typeof wf.browserLogin> }} live={live} />
+        ) : wf.status === 'waiting_approval' && wf.id && wf.checkpoint ? (
           <CheckpointCard wf={wf as typeof wf & { checkpoint: NonNullable<typeof wf.checkpoint> }} live={live} />
         ) : wf.status === 'waiting_approval' && wf.id ? (
           <div className="mt-2.5 flex flex-col gap-2">
@@ -427,6 +431,7 @@ export function TaskDrawer() {
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
   const drag = useRef<{ startX: number; base: number } | undefined>(undefined);
   const needsYou = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && w.status === 'waiting_approval'));
+  const waitingLogin = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && !!w.browserLogin));
   const [consoleExpanded, setConsoleExpanded] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -1070,6 +1075,7 @@ export function TaskDrawer() {
 
         <FlowSection taskId={task.id} busy={!!running} />
         {task.reviewDraft && <ReviewDraftCard draft={task.reviewDraft} />}
+        {task.browserReport && <BrowserReportCard report={task.browserReport} />}
 
         {running ? (
           <Pill onClick={() => send({ c: 'run.cancel', runId: running.id })} disabled={!live}>
@@ -1088,9 +1094,12 @@ export function TaskDrawer() {
                 send({ c: 'task.update', taskId: task.id, model: v || null });
               }}
             />
-            <Pill variant="cta" disabled={!live} onClick={() => send({ c: 'run.start', taskId: task.id })}>
-              <Play size={14} /> {latest ? t('tasks.drawer.resume') : t('tasks.drawer.start')}
-            </Pill>
+            {/* A flow waiting for the login starts only from its card. */}
+            {!waitingLogin && (
+              <Pill variant="cta" disabled={!live} onClick={() => send({ c: 'run.start', taskId: task.id })}>
+                <Play size={14} /> {latest ? t('tasks.drawer.resume') : t('tasks.drawer.start')}
+              </Pill>
+            )}
           </div>
         )}
         {!running && route && (

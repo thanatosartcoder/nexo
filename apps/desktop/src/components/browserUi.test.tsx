@@ -1,12 +1,16 @@
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../i18n';
+import { LiveInspector } from '../screens/CanvasScreen';
 import { BrowserTestCard } from '../screens/settings/BrowserTestCard';
 import { browserPatch, hasCredentials, hostsText, testUrlPatch } from '../state/browserAddress';
 import { roleChange } from '../state/flowDraft';
+import { flowHoldKey } from '../state/sendHold';
 import { useHub } from '../state/store';
+import { BrowserLoginCard } from './BrowserLoginCard';
+import { BrowserReportCard } from './BrowserReportCard';
 import { StepFields } from './StepFields';
-import { TestUrlField } from './TaskDrawer';
+import { FlowSection, TaskDrawer, TestUrlField } from './TaskDrawer';
 
 // renderToString reads zustand's server snapshot, which is the (shared, mutable) initial state object.
 const initial = useHub.getInitialState();
@@ -102,5 +106,101 @@ describe('addresses with credentials', () => {
     expect(hostsText({ hosts: ['a.test', 'b.test'] })).toBe(hostsText({ hosts: ['a.test', 'b.test'] }));
     expect(hostsText({ hosts: ['a.test'] })).not.toBe(hostsText({ hosts: ['b.test'] }));
     expect(hostsText(undefined)).toBe('');
+  });
+});
+
+const flow = (browserLogin?: object) =>
+  ({ id: 'w', slug: 'f', name: 'F', module: 'm', taskId: 't', step: 0, steps: [], status: 'waiting_approval', ...(browserLogin ? { browserLogin } : {}) }) as never;
+const waiting = { opening: false, url: 'http://a.test/' };
+/** The opening tag of the button whose content includes `label`. */
+const buttonTag = (html: string, label: string) => (html.match(/<button[\s\S]*?<\/button>/g) ?? []).find((b) => b.includes(label))?.match(/^<button[^>]*>/)?.[0];
+
+describe('<BrowserLoginCard>', () => {
+  it('shows the address, the notes and the three actions', () => {
+    const html = renderToString(<BrowserLoginCard live wf={flow({ opening: false, url: 'http://a.test/', fromRepo: true, hints: 'Entra como Admin', reason: 'La sesión caducó' })} />);
+    for (const s of ['http://a.test/', 'Entra como Admin', 'La sesión caducó', 'Ya está listo, empezar', 'Abrir la ventana otra vez', 'Cancelar', 'puede no incluir']) expect(html).toContain(s);
+    expect(buttonTag(html, 'Ya está listo')).not.toContain('disabled=""');
+  });
+  it('cannot be confirmed while the window opens', () => {
+    const html = renderToString(<BrowserLoginCard live wf={flow({ opening: true })} />);
+    expect(buttonTag(html, 'Ya está listo')).toContain('disabled=""');
+    expect(buttonTag(html, 'Abrir la ventana otra vez')).toContain('disabled=""');
+    expect(buttonTag(html, 'Cancelar')).not.toContain('disabled=""');
+  });
+  it('is never focused on its own and cannot be confirmed without a core', () => {
+    const html = renderToString(<BrowserLoginCard live={false} wf={flow(waiting)} />);
+    expect(html.toLowerCase()).not.toContain('autofocus');
+    expect(buttonTag(html, 'Ya está listo')).toContain('disabled=""');
+  });
+  it('shows notes as plain text', () => {
+    expect(renderToString(<BrowserLoginCard live wf={flow({ ...waiting, hints: '<img src=x>' })} />)).toContain('&lt;img src=x&gt;');
+  });
+  it('releases held buttons when the window starts or stops opening', () => {
+    const key = (login?: object) => flowHoldKey(flow(login));
+    expect(new Set([key(), key(waiting), key({ opening: true })]).size).toBe(3);
+  });
+});
+
+describe('a flow waiting for the login', () => {
+  const forbidden = ['>Aprobar<', 'Pedir cambios', 'Reanudar'];
+  const open = (login?: object) =>
+    Object.assign(initial, {
+      mode: 'live',
+      workflows: [flow(login)],
+      tasks: [{ id: 't', title: 'T', module: 'm', status: 'review', model: { provider: 'claude', model: 'm', label: 'M' } }],
+      openTaskId: 't',
+    });
+  const views = {
+    drawer: () => renderToString(<FlowSection taskId="t" busy={false} />),
+    canvas: () => renderToString(<LiveInspector wf={flow(waiting)} />),
+  };
+  it.each(['drawer', 'canvas'] as const)('the %s shows the login card instead of approval buttons', (view) => {
+    open(waiting);
+    const html = views[view]();
+    expect(html).toContain('Ya está listo, empezar');
+    for (const s of forbidden) expect(html).not.toContain(s);
+  });
+  it('the drawer does not offer to run the task on the side', () => {
+    open(waiting);
+    expect(renderToString(<TaskDrawer />)).not.toMatch(/<\/svg>(<!-- -->| )*Iniciar/);
+    open();
+    expect(renderToString(<TaskDrawer />)).toMatch(/<\/svg>(<!-- -->| )*Iniciar/);
+  });
+});
+
+describe('<BrowserReportCard>', () => {
+  it('shows each result and the repository address notice', () => {
+    const checks = [{ criterion: 'A', result: 'pass', screenshot: 'a.png' }, { criterion: 'B', result: 'fail', note: 'No sale' }, { criterion: 'C', result: 'blocked' }];
+    const html = renderToString(<BrowserReportCard report={{ runId: 'r', url: 'http://a.test/', fromRepo: true, summary: 'Resumen', checks, at: '' } as never} />);
+    for (const s of ['Pasa', 'Falla', 'Bloqueado', 'No sale', 'puede no incluir', 'aria-label="Ver captura: A"', 'aria-expanded="false"']) expect(html).toContain(s);
+    expect(html).not.toContain('<img');
+    expect(renderToString(<BrowserReportCard report={{ runId: 'r', url: 'u', fromRepo: false, checks: [], at: '' }} />)).toContain('Sin informe');
+  });
+});
+
+describe('screenshots in the store', () => {
+  const report = (runId: string) => ({ runId, url: 'u', fromRepo: false, checks: [], at: '' });
+  const task = (runId: string) => ({ id: 't', title: 'T', module: '—', status: 'review', browserReport: report(runId) }) as never;
+  const seed = () => useHub.setState({ tasks: [task('r1')], openTaskId: 't', browserShots: { 'r1/a.png': 'AAAA', 'r9/b.png': null } });
+  afterEach(() => useHub.setState({ tasks: [], openTaskId: undefined, browserShots: {} }));
+
+  it('keeps what the core answers, null when it could not be read', () => {
+    useHub.getState().apply({ t: 'browser.shot', runId: 'r', file: 'a.png', data: 'QUJD' });
+    useHub.getState().apply({ t: 'browser.shot', runId: 'r', file: 'b.png' });
+    expect(useHub.getState().browserShots).toEqual({ 'r/a.png': 'QUJD', 'r/b.png': null });
+  });
+  it('drops them when the drawer closes or shows another task', () => {
+    seed();
+    useHub.getState().openTask('t');
+    expect(Object.keys(useHub.getState().browserShots)).toHaveLength(2);
+    useHub.getState().openTask(undefined);
+    expect(useHub.getState().browserShots).toEqual({});
+  });
+  it('drops the ones of a report that was replaced', () => {
+    seed();
+    useHub.getState().apply({ t: 'task.updated', task: task('r1') });
+    expect(Object.keys(useHub.getState().browserShots)).toHaveLength(2);
+    useHub.getState().apply({ t: 'task.updated', task: task('r2') });
+    expect(useHub.getState().browserShots).toEqual({ 'r9/b.png': null });
   });
 });

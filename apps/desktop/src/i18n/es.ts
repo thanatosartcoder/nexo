@@ -838,6 +838,23 @@ export const es = {
     },
   },
   tasks: {
+    browser: {
+      loginTitle: 'Inicia sesión para empezar la prueba',
+      loginHint: 'Entra tú en la ventana que abrió Nexo. El agente solo empieza cuando confirmes.',
+      opening: 'Abriendo el navegador…',
+      blockedSites: 'Si la página o el login se ven mal, añade en Ajustes el sitio que necesitan.',
+      lastTime: 'La vez anterior no pudo comprobar: {reason}',
+      ready: 'Ya está listo, empezar',
+      reopen: 'Abrir la ventana otra vez',
+      fromRepo: 'Dirección del repositorio: puede no incluir los cambios de esta tarea.',
+      reportTitle: 'Pruebas en el navegador',
+      noReport: 'Sin informe',
+      pass: 'Pasa',
+      fail: 'Falla',
+      blocked: 'Bloqueado',
+      shot: 'Ver captura: {criterion}',
+      shotMissing: 'La captura ya no está disponible.',
+    },
     route: {
       chosenStep: 'Escalón {n}: {model}',
       skipped: '{model}: {reason}',
