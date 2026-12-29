@@ -50,7 +50,7 @@ Los pasos `tester` y `custom` tienen una casilla «Usar navegador» (`browser: t
 
 ## 4. Qué ocurre al ejecutar el paso
 
-1. **Comprobación previa.** Nexo pide la dirección con un límite de 10 s. Si no hay dirección o no responde, el flujo queda en pausa con el motivo. Cualquier respuesta HTTP por debajo de 500 vale, incluidas las redirecciones.
+1. **Comprobación previa.** Nexo pide la dirección con un límite de 10 s. Si no hay dirección o no responde, el flujo queda en pausa con el motivo. Cualquier respuesta HTTP por debajo de 500 vale, incluidas las redirecciones. No se verifica el certificado, porque Node no conoce el de Valet; el navegador sí lo verifica.
 2. **Nexo abre la ventana** del navegador en esa dirección. Si ya estaba abierta para esta tarea, la reutiliza.
 3. **El flujo se pausa en «Esperando tu inicio de sesión»** y sale un aviso. La tarjeta muestra la dirección, las indicaciones y los botones **Ya está listo, empezar**, **Abrir la ventana otra vez** y **Cancelar**. No hay ningún agente en marcha, así que esperar no gasta tokens, y no hay límite de tiempo.
 4. **La persona inicia sesión** y pulsa «Ya está listo, empezar». Si la aplicación no pide login, solo confirma.
@@ -85,7 +85,7 @@ El cajón de la tarea muestra una sección «Pruebas en el navegador»: direcci�
 ### 5.1 Navegador
 
 - `@playwright/mcp`, con **versión fija**, como dependencia de `@hub/core`. `scripts/package-core.mjs` lo incluye en la app (ADR-0013).
-- Usa Google Chrome si está instalado. Si no, el Chromium de Playwright. Doctor avisa si no hay ninguno y ofrece descargarlo; nunca se descarga sin pedirlo.
+- Usa Google Chrome si está instalado. Si no, el Chromium de Playwright. Doctor avisa si no hay ninguno y ofrece descargarlo; nunca se descarga sin pedirlo, y se hace con `--no-remove` para no borrar los navegadores de otros proyectos.
 - **El core abre el navegador**, no el servidor MCP: así la ventana existe antes que el agente y sobrevive entre repeticiones. Usa un perfil temporal propio por tarea (permisos `700`, fuera del repositorio), sin tocar el perfil ni las sesiones de la persona.
 - El agente se conecta con `--cdp-endpoint` a un puerto aleatorio de `127.0.0.1`. Ese puerto se cierra con la ventana.
 - `writeMcpConfig` añade el servidor `browser` solo si el paso lo pide **y la persona ha confirmado**. La configuración se escribe en `.hub/runs/<run>/`, y las capturas en `.hub/runs/<run>/browser/`.
@@ -117,8 +117,8 @@ Consecuencia: si la página usa un CDN o un servidor de Vite en otro host, hay q
 - **Ajustes por repositorio:** dirección, indicaciones y otros sitios, en el mismo sitio que `test_command` (ADR-0022).
 - **Flujos:** `StepSchema.browser: z.boolean().optional()`, válido solo en `tester` y `custom`. `flowToYaml` lo escribe solo si es `true`.
 - **Comandos:** `task.update.testUrl`, `workflow.browserReady { workflowRunId }` y `workflow.browserOpen { workflowRunId }`, que abre la ventana otra vez.
-- **Context Hub:** `write_browser_report`, activa solo en estos pasos (`HUB_BROWSER=1`), con el mismo patrón que `write_review_draft`. Rechaza capturas fuera de la carpeta del run.
-- **Capturas:** la interfaz las pide al core por run y nombre de archivo, con el token existente (ADR-0012).
+- **Context Hub:** `write_browser_report`, activa solo en estos pasos (`HUB_BROWSER_DIR`, la carpeta de capturas), con el mismo patrón que `write_review_draft`. Rechaza capturas fuera de la carpeta del run.
+- **Capturas:** la interfaz las pide al core por run y nombre de archivo, por la conexión existente (ADR-0012). Solo se sirven las que nombra el informe.
 
 ## 6. Comprobado antes de escribir este documento
 
@@ -128,7 +128,7 @@ Con `@playwright/mcp` 0.0.88 y Google Chrome en la máquina de desarrollo:
 - Con la regla de hosts, `https://example.com` y `http://1.1.1.1` quedan bloqueados.
 - En una página local de prueba, un navegador abierto aparte tenía ya la sesión iniciada. El agente se conectó, vio la página de dentro y, al terminar, la ventana siguió abierta. Un segundo agente también pudo usarla. La prueba fue sin ventana visible.
 - `http://acme.my-app-task.test/login` responde 200 y el enlace apunta al worktree de esa tarea.
-- Las capturas sin nombre explícito van a la carpeta indicada. Con nombre van a la carpeta de trabajo, que sería el worktree: se pedirá al agente no poner nombre, y Nexo quitará del worktree las capturas nuevas que aparezcan durante el paso.
+- Las capturas sin nombre explícito van a la carpeta indicada. Con nombre van a la carpeta de trabajo del servidor del navegador: Nexo lo arranca en la carpeta del run, así que nunca caen en el worktree.
 
 **Sin comprobar:** la ventana visible, el navegador dentro de `agy` y de OpenCode, y el empaquetado en la app compilada. Son lo primero que debe probar el plan.
 
