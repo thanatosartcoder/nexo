@@ -69,9 +69,15 @@ export class Game {
 
   stats(): GameStats {
     const today = dayOf(this.clock());
-    // Tester steps: a day is green when at least one ran and none failed.
+    // Tester steps: a day is green when at least one ran and none failed. A blocked browser check says nothing (Fase 27).
     const testerDays = new Map<string, boolean>();
-    for (const r of this.db.prepare("SELECT started_at, status FROM runs WHERE role = 'tester' AND status IN ('done', 'failed')").all() as Row[]) {
+    for (const r of this.db
+      .prepare(
+        `SELECT r.started_at, r.status FROM runs r LEFT JOIN browser_reports b ON b.run_id = r.id
+         WHERE r.role = 'tester' AND (r.status = 'failed' OR (r.status = 'done'
+           AND (b.run_id IS NULL OR (COALESCE(b.checks, '[]') != '[]' AND b.checks NOT LIKE '%"result":"blocked"%'))))`,
+      )
+      .all() as Row[]) {
       const d = dayOf(new Date(r.started_at));
       testerDays.set(d, (testerDays.get(d) ?? true) && r.status === 'done');
     }

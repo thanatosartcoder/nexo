@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { newId, now, type GlobalDb, type HubDb } from '@hub/db';
 import { ContextStore, Memory, buildHandoffPrompt, syncInstructionFiles, type Embedder, type Handoff } from '@hub/context-hub';
@@ -100,6 +100,9 @@ import {
   treeDiff,
 } from './git';
 import { WorkflowEngine, type StepContext } from './workflow-engine';
+import { browserVerdict } from './browser-report';
+import { browserMcpServer, type BrowserWindows } from './browser-session';
+import { checkAddress, cleanHosts, parseTestUrl } from './browser-target';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
 import { AGENT, RUN_LINES } from './agent-text';
@@ -145,6 +148,8 @@ export interface OrchestratorConfig {
   permissionTimeoutMs?: number;
   /** Optional custom fetch implementation (tests mock Jira/Linear API). */
   fetchFn?: typeof fetch;
+  /** Windows for browser steps, shared by every repository; without it those steps pause (Fase 27). */
+  browser?: BrowserWindows;
 }
 
 interface PendingSwitch {
@@ -357,6 +362,11 @@ export class Orchestrator {
           return undefined;
         }
       },
+      browser: {
+        open: (taskId) => this.openBrowser(taskId),
+        isOpen: async (taskId) => (await cfg.browser?.isOpen(taskId)) ?? false,
+        close: async (taskId) => cfg.browser?.close(taskId),
+      },
     });
     this.arenas = new Arenas({
       db: cfg.db,
@@ -518,6 +528,8 @@ export class Orchestrator {
     this.stopPrWatch();
     for (const p of this.proposals.values()) clearTimeout(p.timer);
     this.proposals.clear();
+    // A removed repository must not leave its windows open.
+    if (this.cfg.browser) for (const t of this.repo.taskRows()) void this.cfg.browser.close(t.id).catch(() => undefined);
   }
 
   /** Background work: awaited by idle(); failures surface as an error event, never silently. */
@@ -673,7 +685,7 @@ export class Orchestrator {
           await this.passBaton(cmd.taskId, cmd.toModel, cmd.note);
           break;
         case 'task.update':
-          this.updateTask(cmd.taskId, cmd.status, cmd.model, cmd.title, cmd.description, cmd.baseBranch, cmd.ruleSlugs);
+          this.updateTask(cmd.taskId, cmd.status, cmd.model, cmd.title, cmd.description, cmd.baseBranch, cmd.ruleSlugs, cmd.testUrl);
           break;
         case 'library.list':
         case 'library.seedDefaults':
@@ -817,6 +829,15 @@ export class Orchestrator {
           break;
         case 'workflow.reject':
           await this.workflows.reject(cmd.workflowRunId, cmd.note);
+          break;
+        case 'workflow.browserReady':
+          await this.workflows.browserReady(cmd.workflowRunId);
+          break;
+        case 'workflow.browserOpen':
+          await this.workflows.browserOpen(cmd.workflowRunId);
+          break;
+        case 'browser.shot':
+          this.browserShot(cmd.runId, cmd.file);
           break;
         case 'task.diff':
           this.emit({ t: 'task.diff', diff: await this.diff(cmd.taskId) });
@@ -1242,7 +1263,7 @@ export class Orchestrator {
     if (!this.noTriggers.has(taskId)) this.workflows.autoApply(taskId, result.level);
   }
 
-  /** Kanban moves, title/description/baseBranch edits and manual model choice; model null hands the task back to the router. */
+  /** Kanban moves, title/description/baseBranch/testUrl edits and manual model choice; model null hands the task back to the router. */
   private updateTask(
     taskId: string,
     status?: Task['status'],
@@ -1251,10 +1272,12 @@ export class Orchestrator {
     description?: string | null,
     baseBranch?: string | null,
     ruleSlugs?: string[] | null,
+    testUrl?: string | null,
   ): void {
     const row = this.repo.taskRow(taskId);
     if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
-    const textPatch: { title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null } = {};
+    const textPatch: { title?: string; description?: string | null; baseBranch?: string | null; ruleSlugs?: string[] | null; testUrl?: string | null } = {};
+    if (testUrl !== undefined) textPatch.testUrl = testUrl?.trim() || null;
     if (ruleSlugs !== undefined) textPatch.ruleSlugs = ruleSlugs;
     if (title !== undefined && title.trim()) textPatch.title = title.trim();
     if (description !== undefined) textPatch.description = description ? description.trim() || null : null;
@@ -1297,6 +1320,7 @@ export class Orchestrator {
     if (!step && this.repo.openWorkflowFor(taskId)) {
       throw new HubError(msg('task.flowPaused'));
     }
+    this.browserEndpoint(taskId, step);
 
     // Without an explicit model, the router decides again: quotas may have moved.
     const r =
@@ -1315,6 +1339,8 @@ export class Orchestrator {
         : worktree
           ? await ensureTaskWorktree(this.cfg.repoPath, taskId, startRef)
           : this.cfg.repoPath;
+    // Paused, cancelled, launched again or closed while the worktree was being prepared. A browser step awaits nothing from here to its agent.
+    const browserEndpoint = this.browserEndpoint(taskId, step);
 
     const runId = newId('run');
     this.repo.insertRun({
@@ -1328,6 +1354,8 @@ export class Orchestrator {
       budgetTokens: step ? step.maxTokens : this.routing.settings().runBudgetTokens || undefined,
       arenaId: opts.arena?.id,
     });
+    const login = step?.browser ? step.browserReady : undefined;
+    if (login) this.repo.insertBrowserReport({ runId, url: login.url, fromRepo: login.fromRepo });
     this.repo.updateTask(taskId, { status: 'running', model: model.model, ...(r ? { routeSteps: r.steps } : {}) });
     const run = this.repo.run(runId)!;
 
@@ -1360,13 +1388,58 @@ export class Orchestrator {
       prompt,
       model: model.model,
       cwd,
-      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview),
-      systemAppend: [baseSystem, graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
+      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview, browserEndpoint),
+      systemAppend: [baseSystem, login && AGENT.browserTarget(login.url), graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
       effort: this.routing.settings().effort,
+      browser: !!browserEndpoint,
       allowedCommands: liveAllowed,
       approveCommand: (req) => this.requestCommandApproval(runId, taskId, row.title, req, liveAllowed),
     });
     return run;
+  }
+
+  // ── Browser steps (Fase 27) ───────────────────────────────────────────────
+
+  /**
+   * The window a browser step drives; undefined for any other run. Last line of defence: it throws unless the
+   * person confirmed the login for this very launch (only WorkflowEngine.browserReady does) and the window is open.
+   */
+  private browserEndpoint(taskId: string, step?: StepContext): string | undefined {
+    if (!step?.browser) return undefined;
+    if (!step.browserReady?.current()) throw new HubError(msg('flow.browserLoginFirst'));
+    const endpoint = this.cfg.browser?.endpoint(taskId);
+    if (!endpoint) throw new HubError(msg('flow.browserWindowClosed'));
+    return endpoint;
+  }
+
+  /** Opens the task's window on the address to test: the task's own, else the repository's. */
+  private async openBrowser(taskId: string): Promise<{ url: string; fromRepo: boolean; hints?: string }> {
+    if (!this.cfg.browser) throw new HubError(msg('browser.noBrowser'));
+    const own = this.repo.task(taskId)?.testUrl;
+    const { url: repoUrl, hints, hosts } = this.routing.settings().browser ?? {};
+    const raw = own ?? repoUrl;
+    if (!raw?.trim()) throw new HubError(msg('browser.noUrl'));
+    const url = parseTestUrl(raw);
+    if (!url) throw new HubError(msg('browser.badUrl'));
+    const down = await checkAddress(url);
+    if (down) throw new HubError(down);
+    await this.cfg.browser.open(taskId, url, cleanHosts(hosts ?? []));
+    return { url: url.href, fromRepo: !own, ...(hints?.trim() ? { hints: hints.trim() } : {}) };
+  }
+
+  private browserDir(runId: string): string {
+    return join(this.cfg.repoPath, '.hub', 'runs', runId, 'browser');
+  }
+
+  /** A screenshot of a run, for the report card. */
+  private browserShot(runId: string, file: string): void {
+    let data: string | undefined;
+    // Only what the report lists can be read, so the name can't point anywhere else.
+    if (this.repo.browserReport(runId)?.checks.some((c) => c.screenshot === file)) {
+      const path = join(this.browserDir(runId), basename(file));
+      if (existsSync(path) && statSync(path).size <= 8 * 1024 * 1024) data = readFileSync(path).toString('base64');
+    }
+    this.emit({ t: 'browser.shot', runId, file, ...(data ? { data } : {}) });
   }
 
   /**
@@ -1476,9 +1549,10 @@ export class Orchestrator {
   /**
    * "Pasar la posta" (SPEC §6.3): stop the current agent if needed, take the
    * handoff it wrote through MCP (or synthesize one from the run), and relaunch
-   * on the target model in the same worktree.
+   * on the target model in the same worktree. Undefined when it is a browser step:
+   * the new agent waits until the person logs in and confirms (Fase 27).
    */
-  async passBaton(taskId: string, toModel: string, note?: string): Promise<Run> {
+  async passBaton(taskId: string, toModel: string, note?: string): Promise<Run | undefined> {
     const running = this.runningFor(taskId);
     if (running) await this.cancelRun(running.run.id);
     try {
@@ -1486,13 +1560,11 @@ export class Orchestrator {
       const target = this.modelRef(toModel);
       this.store.setHandoffTarget(handoff.id, target.model);
       this.emit({ t: 'handoff.written', taskId, handoffId: handoff.id });
-      return await this.startRun(taskId, {
-        model: target.model,
-        handoff,
-        prompt: note
-          ? buildHandoffPrompt(handoff, await this.store.getProjectContext(this.repo.taskRow(taskId)?.title), note)
-          : undefined,
-      });
+      const prompt = note
+        ? buildHandoffPrompt(handoff, await this.store.getProjectContext(this.repo.taskRow(taskId)?.title), note)
+        : undefined;
+      if (await this.workflows.holdForLogin(taskId, { model: target.model, note })) return undefined;
+      return await this.startRun(taskId, { model: target.model, handoff, prompt });
     } catch (err) {
       // The previous run was stopped: don't leave the task looking busy.
       if (!this.runningFor(taskId)) {
@@ -1595,16 +1667,19 @@ export class Orchestrator {
       out(`\n\x1b[31m✖ ${error}\x1b[0m\n`);
     }
 
+    const verdict = ok && !cancelled && this.workflows.isBrowserRun(run.id) ? browserVerdict(this.repo.browserReport(run.id)) : undefined;
+    // Nothing could be checked: neither a success nor a failure, the person has to log in again (Fase 27).
+    const browserBlocked = verdict?.kind === 'blocked' ? verdict.reason : undefined;
     const stepResult = this.repo.runStepResult(run.id);
-    let reportedFailure = ok && !!stepResult && !stepResult.ok;
+    let reportedFailure = ok && !browserBlocked && (verdict?.kind === 'fail' || (!!stepResult && !stepResult.ok));
     if (reportedFailure) {
       ok = false;
-      error = stepResult?.reason || AGENT.stepFailedFallback;
+      error = (verdict?.kind === 'fail' ? verdict.reason : stepResult?.reason) || AGENT.stepFailedFallback;
     }
 
     const testCmd = this.routing.settings().testCommand?.trim();
     let testsFailed = false;
-    if (ok && !cancelled && !run.arenaId && testCmd) {
+    if (ok && !browserBlocked && !cancelled && !run.arenaId && testCmd) {
       const changed = !!entry.lastFile || (await this.hasWorktreeDiff(input.cwd));
       if (this.workflows.shouldRunTests(run.id, changed)) {
         out(`\n${RUN_LINES.runningTests(testCmd)}\n`);
@@ -1663,13 +1738,15 @@ export class Orchestrator {
       // The Arena decides the task's status once every contender is done.
       await this.arenas.onRunFinished(this.repo.run(run.id)!).catch((err: unknown) => this.emit(errorEvent(err)));
     } else {
-      const continues = this.workflows.onRunFinished(run, { ok, cancelled, quotaExhausted, error, reportedFailure });
+      const continues = this.workflows.onRunFinished(run, { ok, cancelled, quotaExhausted, error, reportedFailure, browserBlocked });
       if (!cancelled) this.repo.updateTask(run.taskId, { status: continues ? 'running' : ok ? 'review' : 'todo' });
       // Fase 22: a failure the person would have to look at. Not a step a flow retries or a paused flow, and not a quota
       // or local-server outage (those propose a switch instead).
       autoFailure = !ok && !cancelled && !continues && !quotaExhausted && !localUnreachable && !this.repo.openWorkflowFor(run.taskId);
-      if (run.handoffFrom) this.repo.markHandoffOk(run.handoffFrom, ok);
-      if (ok) this.rewardRun(run, entry.module);
+      if (!browserBlocked) {
+        if (run.handoffFrom) this.repo.markHandoffOk(run.handoffFrom, ok);
+        if (ok) this.rewardRun(run, entry.module);
+      }
     }
 
     const finished = this.repo.run(run.id)!;
@@ -1907,8 +1984,7 @@ export class Orchestrator {
       throw err;
     }
     const { target, files } = merged;
-    const open = this.repo.openWorkflowFor(taskId);
-    if (open) this.repo.updateWorkflowRun(open.id, { status: 'done', ended: true });
+    this.workflows.onMerged(taskId);
     this.repo.updateTask(taskId, { status: 'done' });
     this.onTaskDone(taskId);
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
@@ -1970,7 +2046,7 @@ export class Orchestrator {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false): string {
+  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false, browserEndpoint?: string): string {
     const dir = join(this.cfg.repoPath, '.hub', 'runs', runId);
     mkdirSync(dir, { recursive: true });
     const args = [this.cfg.contextHubEntry, '--db', this.cfg.dbPath, '--repo', this.cfg.repoPath];
@@ -1981,14 +2057,16 @@ export class Orchestrator {
       env.HUB_WORKFLOW_RUN_ID = workflowRunId;
     }
     if (prReview) env.HUB_PR_REVIEW = '1';
+    const servers: Record<string, object> = { 'context-hub': { command: process.execPath, args, env } };
+    if (browserEndpoint) {
+      const shots = this.browserDir(runId);
+      env.HUB_BROWSER_DIR = shots;
+      servers.browser = browserMcpServer(browserEndpoint, shots);
+    }
     const file = join(dir, 'mcp.json');
     writeFileSync(
       file,
-      JSON.stringify(
-        { mcpServers: { 'context-hub': { command: process.execPath, args, env } } },
-        null,
-        2,
-      ),
+      JSON.stringify({ mcpServers: servers }, null, 2),
     );
     return file;
   }

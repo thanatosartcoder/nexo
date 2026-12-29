@@ -63,7 +63,14 @@ export interface StepContext {
   /** The step checks the app in the person's browser window (Fase 27). */
   browser?: boolean;
   /** The person confirmed the login for this launch; without it a browser step must not start. */
-  browserReady?: boolean;
+  browserReady?: BrowserReady;
+}
+
+/** One confirmed login: the address the person's window shows, good only while its launch is the current one (Fase 27). */
+export interface BrowserReady {
+  url: string;
+  fromRepo: boolean;
+  current(): boolean;
 }
 
 /** The browser window of a task (Fase 27). */
@@ -574,7 +581,7 @@ export class WorkflowEngine {
     return true;
   }
 
-  private async startStep(wfId: string, i: number, opts: BrowserLaunch & { browserReady?: boolean } = {}): Promise<void> {
+  private async startStep(wfId: string, i: number, opts: BrowserLaunch & { browserReady?: Omit<BrowserReady, 'current'> } = {}): Promise<void> {
     const row = this.h.repo.workflowRun(wfId)!;
     // Cancelled while the caller was stopping a run or cleaning up: nothing starts.
     if (row.status === 'cancelled') return;
@@ -628,7 +635,7 @@ export class WorkflowEngine {
     try {
       if (!(await this.recordBase(wfId, i, !!opts.keepBase))) return;
       const ctx = this.contextFor(row, flow, i);
-      if (step.browser) ctx.browserReady = true;
+      if (step.browser && opts.browserReady) ctx.browserReady = { ...opts.browserReady, current };
       const intro = WorkflowEngine.withPrompt(
         AGENT.stepHeader({ n: i + 1, total: flow.steps.length, flowName: flow.name, label: agentStepLabel(step), note: opts.note }),
         await this.stepPromptText(row.task_id, step),
@@ -931,13 +938,13 @@ export class WorkflowEngine {
       const target = await (this.h.browser?.open(taskId) ?? Promise.reject(new HubError(msg('browser.noBrowser'))));
       if (!waiting()) {
         // Cancelled while it was opening. The window belongs to the task: another flow of it may be using it by now.
-        const other = this.h.repo.openWorkflowFor(taskId);
-        if (!other || !this.onBrowserStep(other)) await this.h.browser?.close(taskId);
+        await this.closeUnused(taskId);
         return;
       }
       this.h.repo.updateWorkflowRun(wfId, { browserWait: { ...target, ...extra } });
     } catch (err) {
       if (waiting()) this.finish(wfId, 'paused', toErrorMsg(err));
+      else await this.closeUnused(taskId); // A reopen that failed may have left the earlier window.
       return;
     } finally {
       this.openingLogin.delete(wfId);
@@ -948,6 +955,12 @@ export class WorkflowEngine {
     }
     this.h.emit(noticeEvent('warn', msg('flow.browserLoginPending', { flow: this.def(row).name })));
     this.emitView(wfId);
+  }
+
+  /** Closes the task's window unless its open flow is on a browser step. */
+  private async closeUnused(taskId: string): Promise<void> {
+    const open = this.h.repo.openWorkflowFor(taskId);
+    if (!open || !this.onBrowserStep(open)) await this.h.browser?.close(taskId).catch(() => undefined);
   }
 
   private loginRow(wfId: string): Record<string, any> {
@@ -977,12 +990,21 @@ export class WorkflowEngine {
     // A second click, a cancel or a reopen may have won while the window was being checked.
     const row = check();
     const launch = parseJson<BrowserLaunch>(row.browser_launch) ?? {};
+    const { url, fromRepo } = parseJson<BrowserLoginView>(row.browser_wait) ?? {};
+    if (!url) throw new HubError(msg('flow.browserWindowClosed'));
     // browser_launch stays until the agent starts: a quota or manual pause before that must not lose its note.
     this.h.repo.updateWorkflowRun(wfId, { status: 'running', noteMsg: null, browserWait: null });
     this.h.repo.updateTask(row.task_id, { status: 'running' });
     this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
-    await this.startStep(wfId, row.step, { ...launch, browserReady: true }).catch((err) => {
-      this.finish(wfId, 'failed', toErrorMsg(err));
+    await this.startStep(wfId, row.step, { ...launch, browserReady: { url, fromRepo: !!fromRepo } }).catch((err) => {
+      if (err instanceof HubError && err.msg.code === 'flow.browserWindowClosed') {
+        // Closed while the agent was being prepared: back to waiting, as if it had been closed before confirming.
+        this.launches.delete(wfId);
+        this.h.repo.updateWorkflowRun(wfId, { status: 'paused', note: 'browser_login', browserWait: parseJson<BrowserLoginView>(row.browser_wait) });
+        this.h.repo.updateTask(row.task_id, { status: 'review' });
+        this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
+        this.emitView(wfId);
+      } else this.finish(wfId, 'failed', toErrorMsg(err));
       throw err;
     });
   }
@@ -990,7 +1012,15 @@ export class WorkflowEngine {
   /** A run launched outside the engine (provider switch, undo) on a browser step also waits. */
   async holdForLogin(taskId: string, launch: BrowserLaunch): Promise<boolean> {
     const row = this.h.repo.openWorkflowFor(taskId);
-    if (!row || row.status !== 'running' || !this.onBrowserStep(row)) return false;
+    if (!row) return false;
+    if (this.isBrowserLogin(row)) {
+      // Already waiting (e.g. the switch countdown ended meanwhile): it goes on waiting, for the new model.
+      const held = parseJson<BrowserLaunch>(row.browser_launch) ?? {};
+      const note = [held.note, launch.note].filter(Boolean).join('\n\n') || undefined;
+      this.h.repo.updateWorkflowRun(row.id, { browserLaunch: { ...held, model: launch.model ?? held.model, note } });
+      return true;
+    }
+    if (row.status !== 'running' || !this.onBrowserStep(row)) return false;
     await this.waitForLogin(row.id, row.step, { ...launch, keepBase: true });
     return true;
   }
@@ -1024,11 +1054,23 @@ export class WorkflowEngine {
       this.h.emit({ t: 'task.updated', task: this.h.repo.task(row.task_id)! });
     }
     this.emitView(wfId);
-    if (status !== 'paused') {
-      this.launches.delete(wfId);
-      // Still opening: waitForLogin closes it, unless another flow of the task needs it.
-      if (!this.openingLogin.has(wfId)) void this.h.browser?.close(row.task_id).catch(() => undefined);
-    }
+    if (status !== 'paused') this.release(wfId, row.task_id);
+  }
+
+  /** An ended flow launches nothing more and needs no window. */
+  private release(wfId: string, taskId: string): void {
+    this.launches.delete(wfId);
+    // Still opening: waitForLogin closes it, unless another flow of the task needs it.
+    if (!this.openingLogin.has(wfId)) void this.h.browser?.close(taskId).catch(() => undefined);
+  }
+
+  /** The task was merged: its open flow ends with it. */
+  onMerged(taskId: string): void {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row) return;
+    this.h.repo.updateWorkflowRun(row.id, { status: 'done', ended: true });
+    this.emitView(row.id);
+    this.release(row.id, taskId);
   }
 
   async pause(taskId: string, note: Msg = msg('flow.pausedByUser')): Promise<void> {

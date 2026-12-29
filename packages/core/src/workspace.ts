@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { newId, now, openDb, type GlobalDb, type HubDb } from '@hub/db';
 import type { Embedder } from '@hub/context-hub';
+import type { BrowserWindows } from './browser-session';
 import { HubError, errorEvent, msg, noticeEvent, type HubCommand, type HubEvent, type HubSettings, type ProviderAdapter, type RepoRef, type Snapshot, type WorkspaceProfile } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { PromptLibrary, applyLibraryCommand, isLibraryCommand } from './prompt-library';
@@ -32,6 +33,8 @@ export interface WorkspaceConfig {
   prPollMs?: number;
   commitPollMs?: number;
   ghBin?: string;
+  /** Windows for browser steps, one set for the whole process (Fase 27). */
+  browser?: BrowserWindows;
 }
 
 interface RepoEntry {
@@ -165,6 +168,7 @@ export class Workspace implements CoreTarget {
       prPollMs: this.cfg.prPollMs,
       commitPollMs: this.cfg.commitPollMs,
       ghBin: this.cfg.ghBin,
+      browser: this.cfg.browser,
     });
 
     try {

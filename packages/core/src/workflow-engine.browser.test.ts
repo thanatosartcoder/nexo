@@ -1,7 +1,8 @@
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb } from '@hub/db';
-import { msg, type RunInput } from '@hub/shared';
+import { msg, type ProviderAdapter, type RunInput } from '@hub/shared';
 import { describe, expect, it } from 'vitest';
+import type { BrowserWindows } from './browser-session';
 import { Orchestrator } from './orchestrator';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 import type { BrowserHost, EngineHost } from './workflow-engine';
@@ -18,7 +19,7 @@ function gate() {
   return { wait, release };
 }
 
-/** The engine with a fake window; the real one is wired in the orchestrator. */
+/** The engine with a fake window. Every agent reports a passing check; `outcomes` changes what the engine sees. */
 async function setup(yaml = WEB) {
   const runs: RunInput[] = [];
   const models = [
@@ -26,9 +27,22 @@ async function setup(yaml = WEB) {
     { id: 'claude-sonnet-5-5', label: 'Sonnet', provider: 'claude' as const },
   ];
   const base = fakeAdapter('claude', models, { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl') });
+  const db = openDb(':memory:');
+  const adapter: ProviderAdapter = {
+    ...base,
+    run(input) {
+      runs.push(input);
+      db.prepare('UPDATE browser_reports SET checks = ? WHERE run_id = ?').run(JSON.stringify([{ criterion: 'c1', result: 'pass' }]), input.runId);
+      return base.run(input);
+    },
+  };
+  // What the orchestrator asks for directly; the engine's own calls go to `browser` below.
+  const windows: BrowserWindows = {
+    open: async () => undefined, isOpen: async () => true, endpoint: () => 'http://127.0.0.1:9', close: async () => undefined, closeAll: () => undefined,
+  };
   const orch = new Orchestrator({
-    watchCity: false, repoPath: gitRepo(), db: openDb(':memory:'), dbPath: ':memory:', contextHubEntry: '/dev/null/context-hub.mjs', embedder: new HashEmbedder(),
-    quotaPollMs: 0, prPollMs: 0, adapters: [{ ...base, run: (input) => (runs.push(input), base.run(input)) }],
+    watchCity: false, repoPath: gitRepo(), db, dbPath: ':memory:', contextHubEntry: '/dev/null/context-hub.mjs', embedder: new HashEmbedder(),
+    quotaPollMs: 0, prPollMs: 0, adapters: [adapter], browser: windows,
   });
   const host = (orch.workflows as unknown as { h: EngineHost }).h;
   let open = false;
@@ -272,6 +286,58 @@ describe('login wait of browser steps (Fase 27)', () => {
     await s.until(() => s.wf().status === 'done');
     expect(s.runs).toHaveLength(2);
     expect(s.runs[1]!.prompt).toContain('session expired');
+    s.orch.close();
+  });
+
+  it('reopening keeps the reason on the card, the note and the model', async () => {
+    const s = await setup(FALLBACK);
+    const { id } = await s.engine.apply(s.task.id, 'web');
+    await expect(s.engine.browserOpen('nope')).rejects.toMatchObject({ msg: { code: 'flow.runGone' } });
+    s.outcomes(() => ({ ok: false, error: 'boom' }), () => ({ browserBlocked: 'session expired' }));
+    const waiting = () => s.wf().browserLogin?.opening === false && !s.host.isRunning(s.task.id);
+    await s.engine.browserReady(id!);
+    await s.until(() => s.runs.length === 1 && waiting());
+    await s.engine.browserReady(id!);
+    await s.until(() => s.runs.length === 2 && waiting());
+    await s.browser.close(s.task.id);
+
+    const g = gate();
+    const open = s.browser.open;
+    let opens = 0;
+    s.browser.open = async (taskId) => (opens++, await g.wait, open(taskId));
+    const reopened = s.engine.browserOpen(id!);
+    expect(s.wf().browserLogin).toMatchObject({ opening: true, reason: 'session expired' });
+    await s.engine.browserOpen(id!); // Already opening: nothing to do.
+    g.release();
+    await reopened;
+    expect(opens).toBe(1);
+    expect(s.wf().browserLogin).toMatchObject({ opening: false, reason: 'session expired', url: 'http://a.test/' });
+    await s.engine.browserReady(id!);
+    await s.until(() => s.wf().status === 'done');
+    expect(s.runs[2]!.model).toBe('claude-sonnet-5-5');
+    expect(s.runs[2]!.prompt).toContain('session expired');
+    await expect(s.engine.browserOpen(id!)).rejects.toMatchObject({ msg: { code: 'flow.notWaitingLogin' } });
+    s.orch.close();
+  });
+
+  it.each([false, true])('cancelled while a reopen fails: closes the window left open (another flow using it: %s)', async (other) => {
+    const s = await setup();
+    const { id } = await s.engine.apply(s.task.id, 'web');
+    const g = gate();
+    const open = s.browser.open;
+    s.browser.open = async () => {
+      await g.wait;
+      throw new Error('down');
+    };
+    const reopened = s.engine.browserOpen(id!);
+    await s.engine.cancel(s.task.id);
+    s.browser.open = open;
+    if (other) await s.engine.apply(s.task.id, 'web');
+    expect(s.isOpen()).toBe(true);
+    g.release();
+    await reopened;
+    expect(s.isOpen()).toBe(other);
+    expect(s.runs).toHaveLength(0);
     s.orch.close();
   });
 });

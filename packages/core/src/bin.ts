@@ -6,6 +6,7 @@ import { AntigravityAdapter, ClaudeCodeAdapter, LocalAdapter, OpenCodeAdapter } 
 import { LocalEmbedder } from '@hub/context-hub';
 import type { HubSettings } from '@hub/shared';
 import { openGlobalDb } from '@hub/db';
+import { BrowserSessions, sweepStaleBrowsers } from './browser-session';
 import { serve } from './server';
 import { coreToken, TOKEN_FILE } from './token';
 import { Workspace } from './workspace';
@@ -44,7 +45,11 @@ const localSettings = () => {
     return undefined;
   }
 };
+// Windows left by a core that was killed.
+sweepStaleBrowsers();
+const browser = new BrowserSessions();
 const workspace = new Workspace({
+  browser,
   initialRepo: repoPath,
   globalDb,
   modelsDir,
@@ -80,6 +85,7 @@ console.log(
 const shutdown = () => {
   workspace.close();
   globalDb.close();
+  browser.closeAll();
   process.exit(0);
 };
 
