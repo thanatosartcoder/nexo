@@ -226,6 +226,15 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE workflow_runs ADD COLUMN step_bases TEXT;
   ALTER TABLE workflow_runs ADD COLUMN checkpoint TEXT;
   `,
+  // 21 · Fase 27: browser testing. Task address, the login wait of a flow and the agent's report per run.
+  `
+  ALTER TABLE tasks ADD COLUMN test_url TEXT;
+  ALTER TABLE workflow_runs ADD COLUMN browser_launch TEXT;
+  ALTER TABLE workflow_runs ADD COLUMN browser_wait TEXT;
+  CREATE TABLE browser_reports (
+    run_id TEXT PRIMARY KEY, url TEXT NOT NULL, from_repo INTEGER NOT NULL DEFAULT 0, summary TEXT, checks TEXT, at TEXT NOT NULL
+  );
+  `,
 ];
 
 /** Created separately: vec0 needs the sqlite-vec extension loaded. */

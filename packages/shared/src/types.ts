@@ -76,6 +76,44 @@ export interface ReviewDraft {
   at: string;
 }
 
+/** Browser testing, per repository (Fase 27). */
+export interface BrowserSettings {
+  url?: string;
+  /** Reminder shown to the person when they are asked to log in. Never sent to an agent. */
+  hints?: string;
+  hosts?: string[];
+}
+
+export interface BrowserCheck {
+  criterion: string;
+  result: 'pass' | 'fail' | 'blocked';
+  note?: string;
+  /** File name inside the run's browser folder. */
+  screenshot?: string;
+}
+
+export interface BrowserReport {
+  runId: string;
+  url: string;
+  /** Tested at the repository's address: it may not serve this task's changes. */
+  fromRepo: boolean;
+  summary?: string;
+  /** Empty until the agent reports. */
+  checks: BrowserCheck[];
+  at: string;
+}
+
+/** The flow is waiting for the person to log in and confirm. */
+export interface BrowserLoginView {
+  /** The window is being opened: it cannot be confirmed yet. */
+  opening: boolean;
+  url?: string;
+  fromRepo?: boolean;
+  hints?: string;
+  /** What the agent could not check last time. */
+  reason?: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -104,6 +142,10 @@ export interface Task {
   queuedAt?: string;
   /** Local PR review draft written by a Reviewer step (Fase 7.5). */
   reviewDraft?: ReviewDraft;
+  /** Address that serves this task's changes, for browser testing (Fase 27). */
+  testUrl?: string;
+  /** The latest browser test of the task (Fase 27). */
+  browserReport?: BrowserReport;
 }
 
 export interface Usage {
@@ -313,6 +355,8 @@ export interface WorkflowView {
   startedAt?: string;
   supervised?: boolean;
   checkpoint?: CheckpointView;
+  /** Set while a browser step waits for the person to log in (Fase 27). */
+  browserLogin?: BrowserLoginView;
 }
 
 /** One flow validation issue (same shape as @hub/workflows FlowIssue): `msg` lets the UI translate it. */
@@ -596,6 +640,8 @@ export interface HubSettings {
   notifications?: NotificationPrefs;
   /** Closing the main window keeps Hub IA in the menu bar / tray (Fase 9.3). */
   minimizeToTray?: boolean;
+  /** Browser testing address, notes and allowed sites. Belongs to one repository, never shared (Fase 27). */
+  browser?: BrowserSettings;
   /** Lumi, the mascot (Fase 20). Undefined = on. */
   mascot?: boolean;
   /** Dark atmospheric background gradient theme (espresso, ocean, forest, amethyst, sunset, obsidian). */
