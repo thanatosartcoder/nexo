@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Minimize2 } from 'lucide-react';
 import { useT } from '../i18n';
+import { useHub } from '../state/store';
 import { AgentOutput, OutputToggle, type OutputProps } from './AgentOutput';
 
 /**
@@ -23,14 +24,21 @@ export function ConsoleOverlay({
 }) {
   const t = useT();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const diffOpen = useHub((s) => Boolean(s.diffTaskId));
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  // This layer would cover the changes view.
+  useEffect(() => {
+    if (diffOpen) onCloseRef.current();
+  }, [diffOpen]);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      // A file preview goes above and closes first.
+      if (e.key === 'Escape' && !useHub.getState().filePreview) {
         // The drawer and the map listen for Esc too: this layer takes it first and alone.
         e.stopImmediatePropagation();
         onCloseRef.current();
@@ -74,7 +82,7 @@ export function ConsoleOverlay({
           </div>
         </div>
         <div className="min-h-0 flex-1">
-          <AgentOutput {...output} fontSize={13.5} onLeave={onClose} />
+          <AgentOutput {...output} fontSize={13.5} />
         </div>
       </div>
     </div>,

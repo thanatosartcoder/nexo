@@ -196,6 +196,8 @@ interface HubState {
   diffTaskId?: string;
   /** File the changes view starts on. */
   diffFile?: string;
+  /** File shown in the preview: `data` is base64, undefined while it loads and null when it could not be read. */
+  filePreview?: { taskId: string; file: string; changed: boolean; data?: string | null };
   diffs: Record<string, TaskDiff>;
   /** Fase 27: report screenshots by `runId/file`, base64; null when one could not be read. Kept only for the open drawer. */
   browserShots: Record<string, string | null>;
@@ -295,6 +297,9 @@ interface HubState {
   showToast: (t: Omit<Toast, 'id'>) => void;
   setDraft: (d?: FlowDraft) => void;
   openDiff: (taskId?: string, file?: string) => void;
+  /** `changed`: the task changed it, so the preview offers its changes. */
+  openPreview: (taskId: string, file: string, changed?: boolean) => void;
+  closePreview: () => void;
   openMemory: (opts?: { module?: string; entryId?: string }) => void;
   apply: (e: HubEvent) => void;
 
@@ -609,6 +614,11 @@ export const useHub = create<HubState>((set, get) => ({
   showToast: (toast) => set({ toasts: [...get().toasts, { ...toast, id: ++toastSeq }] }),
   setDraft: (draft) => set({ draft }),
   openArena: (arenaTaskId) => set({ arenaTaskId }),
+  openPreview: (taskId, file, changed = false) => {
+    set({ filePreview: { taskId, file, changed } });
+    get().send({ c: 'task.file', taskId, file });
+  },
+  closePreview: () => set({ filePreview: undefined }),
   openDiff: (diffTaskId, diffFile) => {
     set({ diffTaskId, diffFile });
     if (diffTaskId) get().send({ c: 'task.diff', taskId: diffTaskId });
@@ -860,6 +870,7 @@ export const useHub = create<HubState>((set, get) => ({
                 arenaDiffs: {},
                 diffTaskId: undefined,
                 diffFile: undefined,
+                filePreview: undefined,
                 arenaTaskId: undefined,
                 worktrees: undefined,
                 similar: {},
@@ -1075,6 +1086,11 @@ export const useHub = create<HubState>((set, get) => ({
       case 'task.diff':
         set({ diffs: { ...get().diffs, [e.diff.taskId]: e.diff } });
         break;
+      case 'task.file': {
+        const p = get().filePreview;
+        if (p?.taskId === e.taskId && p.file === e.file) set({ filePreview: { ...p, data: e.data ?? null } });
+        break;
+      }
       case 'browser.shot':
         set({ browserShots: { ...get().browserShots, [`${e.runId}/${e.file}`]: e.data ?? null } });
         break;

@@ -180,6 +180,7 @@ Antes de usarlo:
 
 - **Qué está haciendo, en palabras claras**: «Lee 7 archivos», «Ejecuta los tests», «Mira la página» o por qué no se permitió un comando, en el idioma de la app. **Ver detalles** muestra los comandos y mensajes exactos. También vale para ejecuciones antiguas.
 - **Pulsa una fila para ver más**: los archivos que leyó (cada uno se abre en tu editor), los que cambió con sus `+` y `−` (se abren en Ver cambios), el comando completo para copiarlo o el motivo exacto de un error. Las ejecuciones antiguas de Gemini no guardaron los nombres de los archivos leídos.
+- **Vista previa grande**: los `.md` y las imágenes de la tarea se ven dentro de Nexo al pulsarlos, también desde Ver cambios.
 - **Resumen y filtros**: cuántos archivos leyó y cambió, cuántos comandos ejecutó y qué no salió bien, con **Todo**, **Cambios** y **Problemas** para ir directo.
 - **Cada herramienta en su propia línea con estilo**: las ediciones de archivos en verde con la ruta y el conteo `+añadidas −quitadas`, los comandos en ámbar, las lecturas y búsquedas atenuadas, y además el progreso de la lista de tareas, los subagentes y las herramientas MCP.
 - **El markdown del agente, con formato**: títulos en el color de acento, negritas, código en línea, viñetas, citas y bloques de código, en vez de asteriscos en crudo.

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useT } from '../i18n';
 import { openWorktreeFile } from '../state/openWorktree';
 import { useHub } from '../state/store';
@@ -45,24 +45,17 @@ export type OutputProps = {
   canSeeChanges: boolean;
 };
 
-/** `onLeave` runs before the changes view opens, for a layer that would cover it. */
-export function AgentOutput({ runKey, chunks, raw, active, taskId, worktreePath, canSeeChanges, fontSize, onLeave }: OutputProps & { fontSize?: number; onLeave?: () => void }) {
+export function AgentOutput({ runKey, chunks, raw, active, taskId, worktreePath, canSeeChanges, fontSize }: OutputProps & { fontSize?: number }) {
   const openDiff = useHub((s) => s.openDiff);
-  // Kept in a ref: a new callback on every render would redraw all the rows while the agent writes.
-  const leave = useRef(onLeave);
-  leave.current = onLeave;
+  const openPreview = useHub((s) => s.openPreview);
   const links = useMemo<FileLinks>(
     () => ({
       taskId,
       openFile: worktreePath ? (path) => void openWorktreeFile(worktreePath, path) : undefined,
-      openChange: canSeeChanges
-        ? (path) => {
-            leave.current?.();
-            openDiff(taskId, path);
-          }
-        : undefined,
+      openPreview: worktreePath ? (path, changed) => openPreview(taskId, path, changed) : undefined,
+      openChange: canSeeChanges ? (path) => openDiff(taskId, path) : undefined,
     }),
-    [taskId, worktreePath, canSeeChanges, openDiff],
+    [taskId, worktreePath, canSeeChanges, openDiff, openPreview],
   );
   return raw ? <Terminal runKey={runKey} chunks={chunks} fontSize={fontSize} /> : <AgentActivity key={runKey} chunks={chunks} active={active} links={links} />;
 }

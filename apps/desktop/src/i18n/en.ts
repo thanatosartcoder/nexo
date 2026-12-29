@@ -2,6 +2,14 @@ import type { EnMessages } from './dict';
 
 /** English dictionary. Must be complete: a missing key is a typecheck error (only `core.*` is left out). */
 export const en: EnMessages = {
+  /** Large view of a Markdown file or image of a task. */
+  preview: {
+    open: 'Preview',
+    title: 'Preview of {file}',
+    loading: 'Loading…',
+    empty: 'The file is empty.',
+    missing: "It can't be shown: the file is no longer in the task's folder or is over 8 MB.",
+  },
   /** What the agent is doing, in plain words (the simple view of its output). */
   activity: {
     showDetails: 'Show details',
@@ -57,6 +65,7 @@ export const en: EnMessages = {
     testsFailed: 'The tests fail',
     openFile: 'Open in the editor',
     seeChange: 'See the changes in this file',
+    seePreview: 'See the preview',
     copyCommand: 'Copy the command',
     copied: 'Copied',
     didNotWork: 'did not work',

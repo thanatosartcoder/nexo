@@ -2,6 +2,14 @@ import type { MsgCode } from '@hub/shared';
 
 /** Source dictionary (Spanish). Zones grow batch by batch; en.ts mirrors the same shape. */
 export const es = {
+  /** Large view of a Markdown file or image of a task. */
+  preview: {
+    open: 'Vista previa',
+    title: 'Vista previa de {file}',
+    loading: 'Cargando…',
+    empty: 'El archivo está vacío.',
+    missing: 'No se puede mostrar: el archivo ya no está en la carpeta de la tarea o pesa más de 8 MB.',
+  },
   /** What the agent is doing, in plain words (the simple view of its output). */
   activity: {
     showDetails: 'Ver detalles',
@@ -57,6 +65,7 @@ export const es = {
     testsFailed: 'Los tests fallan',
     openFile: 'Abrir en el editor',
     seeChange: 'Ver los cambios de este archivo',
+    seePreview: 'Ver la vista previa',
     copyCommand: 'Copiar el comando',
     copied: 'Copiado',
     didNotWork: 'no salió bien',

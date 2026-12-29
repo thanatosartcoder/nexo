@@ -25,6 +25,7 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
+import { previewKind } from '@hub/shared';
 import { useT } from '../i18n';
 import { isChange, isProblem, readActivity, summarize, type ActivityItem, type FileRef, type Phrase, type Step } from '../state/agentActivity';
 import { MarkdownView } from './MarkdownView';
@@ -59,8 +60,13 @@ function tone({ phrase, failed }: Step, waiting: boolean): string {
 /** `/a/long/way/to/file.ts` → `…/file.ts`; the open row and the details keep it whole. */
 export const shortPaths = (s: string): string => s.replace(/(?<![\w.:/~-])\/(?:[^/\s"'`]+\/){3,}(?=[^/\s"'`])/g, '…/');
 
-/** What a file does when clicked. Both take a path relative to the task's folder. */
-export type FileLinks = { taskId: string; openFile?: (path: string) => void; openChange?: (path: string) => void };
+/** What a file does when clicked, with its path relative to the task's folder. Markdown and images open their preview. */
+export type FileLinks = {
+  taskId: string;
+  openFile?: (path: string) => void;
+  openChange?: (path: string) => void;
+  openPreview?: (path: string, changed: boolean) => void;
+};
 
 /** The path inside the task's folder, or undefined when it is outside it or was cut when saved. */
 export function taskPath(path: string, taskId: string): string | undefined {
@@ -82,13 +88,14 @@ function Counts({ add, del }: { add?: number; del?: number }) {
 
 function FileRow({ file, change, links }: { file: FileRef; change: boolean; links?: FileLinks }) {
   const t = useT();
-  const open = change ? links?.openChange : links?.openFile;
   const path = links && taskPath(file.path, links.taskId);
+  const preview = path && previewKind(path) ? links?.openPreview : undefined;
+  const open = preview ? (p: string) => preview(p, change) : change ? links?.openChange : links?.openFile;
   const name = <span className="break-all font-mono text-[11px]">{path ?? file.path}</span>;
   return (
     <div className="min-w-0">
       {open && path ? (
-        <button type="button" onClick={() => open(path)} title={t(change ? 'activity.seeChange' : 'activity.openFile')} className="text-left text-text-2 underline hover:text-text">
+        <button type="button" onClick={() => open(path)} title={t(preview ? 'activity.seePreview' : change ? 'activity.seeChange' : 'activity.openFile')} className="text-left text-text-2 underline hover:text-text">
           {name}
         </button>
       ) : (

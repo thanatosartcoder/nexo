@@ -23,6 +23,7 @@ import { shouldSendLocale } from './i18n/localeSync';
 
 // Secondary screens and heavy overlays load on demand to keep initial startup & parse time small.
 const TaskDrawer = lazy(() => import('./components/TaskDrawer').then((m) => ({ default: m.TaskDrawer })));
+const FilePreview = lazy(() => import('./components/FilePreview').then((m) => ({ default: m.FilePreview })));
 const DiffView = lazy(() => import('./components/DiffView').then((m) => ({ default: m.DiffView })));
 const ArenaView = lazy(() => import('./components/ArenaView').then((m) => ({ default: m.ArenaView })));
 const StarterCard = lazy(() => import('./components/lumi/StarterCard'));
@@ -206,6 +207,7 @@ export function App() {
   const connected = useHub((s) => s.connected);
   const taskOpen = useHub((s) => Boolean(s.openTaskId));
   const diffOpen = useHub((s) => Boolean(s.diffTaskId));
+  const previewOpen = useHub((s) => Boolean(s.filePreview));
   const arenaOpen = useHub((s) => Boolean(s.arenaTaskId));
   const doctorOpen = useHub((s) => s.doctorOpen);
   const welcomeOpen = useHub((s) => s.welcomeOpen);
@@ -256,6 +258,11 @@ export function App() {
       {diffOpen && (
         <Suspense fallback={null}>
           <DiffView />
+        </Suspense>
+      )}
+      {previewOpen && (
+        <Suspense fallback={null}>
+          <FilePreview />
         </Suspense>
       )}
       {arenaOpen && (

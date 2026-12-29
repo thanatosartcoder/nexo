@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, sep } from 'node:path';
 import { newId, now, type GlobalDb, type HubDb } from '@hub/db';
 import { ContextStore, Memory, buildHandoffPrompt, syncInstructionFiles, type Embedder, type Handoff } from '@hub/context-hub';
 import type {
@@ -46,7 +46,7 @@ import {
   type SubCityModel,
 } from '@hub/city';
 import { budgetLevel, type FlowStep } from '@hub/workflows';
-import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, renderPromptTemplate, toErrorMsg, type MsgParams } from '@hub/shared';
+import { HubError, LOCAL_API_KEY_MASK, errorEvent, msg, nestMsg, noticeEvent, previewKind, renderPromptTemplate, toErrorMsg, type MsgParams } from '@hub/shared';
 import { LocalClient, RUN_CANCELLED, type LocalAdapter } from '@hub/adapters';
 import { SLOW_FIRST_TOKEN_MS, fitModel, recommend, rowKey, withServerContext } from '@hub/router';
 import { readMachine } from './machine';
@@ -856,6 +856,9 @@ export class Orchestrator {
         case 'browser.shot':
           this.browserShot(cmd.runId, cmd.file);
           break;
+        case 'task.file':
+          this.taskFile(cmd.taskId, cmd.file);
+          break;
         case 'task.diff':
           this.emit({ t: 'task.diff', diff: await this.diff(cmd.taskId) });
           break;
@@ -1457,6 +1460,23 @@ export class Orchestrator {
 
   private browserDir(runId: string): string {
     return join(this.cfg.repoPath, '.hub', 'runs', runId, 'browser');
+  }
+
+  /** A Markdown file or image of a task's worktree, for its preview. */
+  private taskFile(taskId: string, file: string): void {
+    let data: string | undefined;
+    try {
+      // A known task: its id can't point to another folder. Real paths: neither can `..` or a link.
+      if (this.repo.task(taskId)) {
+        const root = realpathSync(join(this.cfg.repoPath, '.hub', 'worktrees', taskId));
+        const path = realpathSync(join(root, file));
+        const info = statSync(path);
+        if (path.startsWith(root + sep) && previewKind(path) && info.isFile() && info.size <= 8 * 1024 * 1024) data = readFileSync(path).toString('base64');
+      }
+    } catch {
+      /* gone: the answer has no data */
+    }
+    this.emit({ t: 'task.file', taskId, file, ...(data !== undefined ? { data } : {}) });
   }
 
   /** A screenshot of a run, for the report card. */

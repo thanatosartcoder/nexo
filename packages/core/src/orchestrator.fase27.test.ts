@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -94,8 +94,9 @@ async function setup(yaml: string, reports: (BrowserCheck['result'][] | undefine
       return base.run(input);
     },
   };
+  const repo = gitRepo();
   const orch = new Orchestrator({
-    watchCity: false, repoPath: gitRepo(), db, dbPath: ':memory:', contextHubEntry: '/dev/null/context-hub.mjs', embedder: new HashEmbedder(),
+    watchCity: false, repoPath: repo, db, dbPath: ':memory:', contextHubEntry: '/dev/null/context-hub.mjs', embedder: new HashEmbedder(),
     quotaPollMs: 0, prPollMs: 0, adapters: [adapter], browser: windows, ...cfg,
   });
   const events: HubEvent[] = [];
@@ -119,7 +120,7 @@ async function setup(yaml: string, reports: (BrowserCheck['result'][] | undefine
   const ready = () => orch.handle({ c: 'workflow.browserReady', workflowRunId: wf().id! });
   const lastError = () => (events.findLast((e) => e.t === 'error') as Extract<HubEvent, { t: 'error' }> | undefined)?.msg?.code;
   const status = () => orch.snapshot().tasks.find((t) => t.id === task.id)!.status;
-  return { orch, db, events, task, wf, runs, windows, waiting, ready, until, lastError, status };
+  return { repo, orch, db, events, task, wf, runs, windows, waiting, ready, until, lastError, status };
 }
 
 describe('browser steps (Fase 27)', () => {
@@ -461,6 +462,26 @@ describe('browser steps (Fase 27)', () => {
     };
     expect(await shot('a.png')).toBe(Buffer.from('a.png').toString('base64'));
     for (const f of ['b.png', '../mcp.json', 'gone.png']) expect(await shot(f)).toBeUndefined();
+    s.orch.close();
+  });
+
+  it("reads only Markdown and images of the task's own folder for the preview", async () => {
+    const s = await setup(WEB);
+    const wt = join(s.repo, '.hub', 'worktrees', s.task.id);
+    mkdirSync(join(wt, 'docs'), { recursive: true });
+    writeFileSync(join(s.repo, 'outside.md'), 'secret');
+    for (const f of ['docs/plan.md', 'a.PNG', 'empty.md', '.env', 'code.ts']) writeFileSync(join(wt, f), f === 'empty.md' ? '' : f);
+    symlinkSync(join(s.repo, 'outside.md'), join(wt, 'link.md'));
+    symlinkSync(join(wt, '.env'), join(wt, 'env.md'));
+    const read = async (file: string, taskId = s.task.id) => {
+      await s.orch.handle({ c: 'task.file', taskId, file });
+      return (s.events.findLast((e) => e.t === 'task.file') as Extract<HubEvent, { t: 'task.file' }>).data;
+    };
+    expect(await read('docs/plan.md')).toBe(Buffer.from('docs/plan.md').toString('base64'));
+    expect(await read('a.PNG')).toBe(Buffer.from('a.PNG').toString('base64'));
+    expect(await read('empty.md')).toBe('');
+    for (const f of ['../../../outside.md', 'link.md', 'env.md', '.env', 'code.ts', 'docs', 'gone.md']) expect(await read(f), f).toBeUndefined();
+    expect(await read('outside.md', '../..')).toBeUndefined();
     s.orch.close();
   });
 

@@ -214,6 +214,8 @@ export type HubEvent =
   | { t: 'automation.skipped'; fix: FixRef; reason: AutomationSkipReason; repoPath?: string }
   /** Answer to `browser.shot`: `data` is base64, absent when the screenshot could not be read (Fase 27). */
   | { t: 'browser.shot'; runId: string; file: string; data?: string }
+  /** Answer to `task.file`: `data` is base64, absent when the file could not be read. */
+  | { t: 'task.file'; taskId: string; file: string; data?: string }
   | { t: 'error'; msg: Msg };
 
 /** Commands from UI to core. */
@@ -272,6 +274,8 @@ export type HubCommand =
   | { c: 'workflow.browserOpen'; workflowRunId: string }
   /** Read one screenshot of a run's browser report; answers with the `browser.shot` event. */
   | { c: 'browser.shot'; runId: string; file: string }
+  /** Read a Markdown file or image of the task's worktree for its preview; answers with the `task.file` event. */
+  | { c: 'task.file'; taskId: string; file: string }
   | { c: 'workflow.reject'; workflowRunId: string; note: string }
   | { c: 'task.diff'; taskId: string }
   | { c: 'game.claim'; goalId: string; week: string }
