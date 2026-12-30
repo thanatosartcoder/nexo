@@ -1,0 +1,64 @@
+# Nexo is developed on macOS: this is where Windows gets checked (see docs/PACKAGING.md).
+name: Windows
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'feat/windows-**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js:
+    name: TypeScript
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the Context Hub
+        run: pnpm --filter @hub/context-hub build
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: pnpm typecheck
+      # --continue: one run shows what fails in every package.
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: pnpm exec turbo run test --continue
+      - name: Interface build
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @hub/desktop build
+
+  rust:
+    name: Desktop shell
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      # Tauri checks at compile time that these folders exist; their content is not needed here.
+      - name: Placeholder folders
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/dist apps/desktop/src-tauri/resources/core
+          echo '<!doctype html>' > apps/desktop/dist/index.html
+          touch apps/desktop/src-tauri/resources/core/placeholder
+      - run: cargo test --locked
+        working-directory: apps/desktop/src-tauri
