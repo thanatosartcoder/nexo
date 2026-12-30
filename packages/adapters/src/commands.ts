@@ -1,5 +1,9 @@
 import { isAbsolute, relative, resolve } from 'node:path';
-import { msg, type Msg } from '@hub/shared';
+import { msg } from '@hub/shared';
+import { DANGEROUS_ARGS, DANGEROUS_ASSIGN, deny, words, type CommandVerdict } from './command-rules';
+import { windowsVerdict } from './commands-windows';
+
+export type { CommandVerdict };
 
 /**
  * Safe commands agents may run inside the task worktree (ADR-0008). Entries are
@@ -53,12 +57,6 @@ export const DEFAULT_ALLOWED_COMMANDS = [
 
 /** Chaining, pipes, redirection, substitution and background jobs. */
 const SHELL_META = /[;&|<>`\n\r]|\$\(|\$\{/;
-
-/** Arguments that would make an allowed tool write or delete. */
-const DANGEROUS_ARGS = /(^|\s)(-delete|-exec|-execdir|--output|--force|-f|--follow|--hard|--no-verify|--watch|--write|--fix|-u|--update)(\s|$)/;
-
-/** The same long flags joined to a value (`--output=x`); `=false` turns the flag off, except for a file name. */
-const DANGEROUS_ASSIGN = /^--(output=|(force|hard|watch|write|fix|update)=(?!false$))/;
 
 interface ShellWord {
   /** What the program receives: quotes and escapes removed. */
@@ -125,10 +123,6 @@ function pathPart(arg: string): string {
   return arg.startsWith('--') ? '' : arg.slice(2);
 }
 
-function words(cmd: string): string[] {
-  return cmd.trim().split(/\s+/).filter(Boolean);
-}
-
 function inside(root: string, p: string): boolean {
   const rel = relative(root, resolve(root, p));
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
@@ -150,24 +144,14 @@ export function suggestCommandPrefix(cmd: string): string {
   return a!;
 }
 
-/** A command decision: `reason` is English (agents read it), `reasonMsg` its code for the permission prompt. */
-export interface CommandVerdict {
-  allow: boolean;
-  reason?: string;
-  reasonMsg?: Msg;
-  canAlwaysAllow?: boolean;
-}
-
-function deny(m: Msg, canAlwaysAllow: boolean): CommandVerdict {
-  return { allow: false, reason: m.message, reasonMsg: m, canAlwaysAllow };
-}
-
 export function commandVerdict(
   cmd: string,
   allowed: readonly string[],
   cwd: string,
   runCwd?: string,
+  os: NodeJS.Platform = process.platform,
 ): CommandVerdict {
+  if (os === 'win32') return windowsVerdict(cmd, allowed, cwd, runCwd);
   const c = cmd.trim();
   if (!c) return deny(msg('permission.emptyCommand'), false);
   if (SHELL_META.test(c)) {
