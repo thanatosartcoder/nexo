@@ -1,6 +1,6 @@
 # Nexo en Windows · Etapa 1: lo esencial
 
-**Fecha:** 2026-12-30 · **Rama:** `feat/windows-essentials` · **Estado:** diseño aprobado en conversación, pendiente de revisión del spec
+**Fecha:** 2026-12-30 · **Rama:** `feat/windows-essentials` · **Estado:** diseño aprobado en conversación, spec aprobado
 
 ## 1. Objetivo
 
@@ -53,7 +53,7 @@ En la parte nativa (`core.rs`, `shell_path.rs`) se busca Node igual, se usa `USE
 
 `ClaudeCodeAdapter` recibe del adaptador de plataforma cómo entregar la tarea. En Windows, `-p` va sin texto y la tarea se escribe en la entrada estándar.
 
-`--append-system-prompt` sigue como argumento salvo que el CLI admita un archivo. **Por comprobar** al implementar. Si no lo admite y la línea supera el límite, la ejecución falla con un mensaje claro, sin recortar el texto.
+Las instrucciones extra van en un archivo temporal con `--append-system-prompt-file`, que se borra al terminar. Comprobado con Claude Code 2.1.358: una tarea de 59 000 caracteres y las instrucciones llegan intactas.
 
 La llamada `structured` sigue la misma regla.
 
