@@ -48,6 +48,16 @@ export const AGENT = {
   autoSwitchNote: (from: string): string => `Automatic provider switch: ${from} ran out of quota. Continue the task.`,
   undoSwitchNote: 'The user undid the provider switch: you continue the task.',
 
+  /** Outside a flow: a hook stopped the publication. */
+  publishFixTask: (title: string, output: string): string =>
+    [
+      `Nexo tried to publish the task "${title}" and a git hook of the project rejected it. Nothing was pushed.`,
+      '', 'Hook output:', '```', output.trim() || '(no output)', '```', '',
+      'Instructions:',
+      '- Reproduce the failure with the command the hook runs and fix its cause in this worktree.',
+      '- Do not commit, push, skip or change the hooks: the person publishes again from Nexo.',
+    ].join('\n'),
+
   mergeConflictTask: (a: { target: string; title: string; files: string[] }): string =>
     [
       `Resolve merge conflicts when bringing branch \`${a.target}\` into the worktree of the task "${a.title}".`,
