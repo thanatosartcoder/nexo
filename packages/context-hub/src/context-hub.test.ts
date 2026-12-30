@@ -232,6 +232,28 @@ describe('MCP code graph tools', () => {
   });
 });
 
+async function connect(ctx: RunContext) {
+  const { store, memory, db } = setup();
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await createContextHubServer(store, memory, ctx).connect(a);
+  const client = new Client({ name: 'test', version: '0' });
+  await client.connect(b);
+  return { client, db };
+}
+
+describe('write_publish_draft', () => {
+  it('offers write_publish_draft only to a publish step and stores the draft', async () => {
+    const plain = await connect({ taskId: 't1' });
+    expect((await plain.client.listTools()).tools.map((t) => t.name)).not.toContain('write_publish_draft');
+    const { client, db } = await connect({ taskId: 't1', publish: true });
+    const args = { title: 'Add owner', body: 'Why', commitMessage: 'feat: add owner', branch: 'feature/APP-1-owner' };
+    await client.callTool({ name: 'write_publish_draft', arguments: args });
+    expect(db.prepare('SELECT title, branch FROM publish_drafts WHERE task_id = ?').get('t1')).toEqual({ title: 'Add owner', branch: 'feature/APP-1-owner' });
+    const bad = await client.callTool({ name: 'write_publish_draft', arguments: { ...args, branch: 'a b' } });
+    expect(bad.isError).toBe(true);
+  });
+});
+
 describe('write_browser_report (Fase 27)', () => {
   const root = mkdtempSync(join(tmpdir(), 'hub-shots-'));
   const dir = join(root, 'run');
@@ -247,14 +269,6 @@ describe('write_browser_report (Fase 27)', () => {
   symlinkSync(dir, join(root, 'alias'));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  async function connect(ctx: RunContext) {
-    const { store, memory, db } = setup();
-    const [a, b] = InMemoryTransport.createLinkedPair();
-    await createContextHubServer(store, memory, ctx).connect(a);
-    const client = new Client({ name: 'test', version: '0' });
-    await client.connect(b);
-    return { client, db };
-  }
   async function run() {
     const c = await connect({ runId: 'r1', browserDir: dir });
     c.db.prepare("INSERT INTO browser_reports (run_id, url, at) VALUES ('r1', 'http://a.test/', 'now')").run();

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { newId, now, type HubDb } from '@hub/db';
 import { AGENT } from './agent-text';
 import type { Memory } from './memory';
-import { HubError, msg, type BrowserCheck } from '@hub/shared';
+import { HubError, msg, type BrowserCheck, type PublishDraft } from '@hub/shared';
 
 export interface Decision {
   id: string;
@@ -176,6 +176,18 @@ export class ContextStore {
          VALUES (?, ?, ?, ?, ?)`,
       )
       .run(taskId, summary.trim(), JSON.stringify(comments), authorModel ?? null, now());
+  }
+
+  /** Pull request draft of a publish step. Nothing is published: the person reviews it in Nexo first. */
+  writePublishDraft(taskId: string, d: PublishDraft, authorModel?: string): void {
+    // The target and the files the person chose survive a rewrite; the last failure does not.
+    this.db
+      .prepare(
+        `INSERT INTO publish_drafts (task_id, title, body, commit_message, branch, author_model, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(task_id) DO UPDATE SET title = excluded.title, body = excluded.body, commit_message = excluded.commit_message,
+           branch = excluded.branch, author_model = excluded.author_model, at = excluded.at, failure = NULL`,
+      )
+      .run(taskId, d.title.trim(), d.body.trim(), d.commitMessage.trim(), d.branch.trim(), authorModel ?? null, now());
   }
 
   readMasterContext(): string {

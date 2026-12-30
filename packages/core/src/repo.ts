@@ -1,5 +1,5 @@
 import { now, type GlobalDb, type HubDb } from '@hub/db';
-import type { BrowserReport, CheckpointView, FixRef, ModelPrice, ModelRef, Msg, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
+import type { BrowserReport, CheckpointView, FixRef, ModelPrice, ModelRef, Msg, PublishDraft, PublishFailure, QuotaWindow, ReviewDraft, Role, RouteStep, Run, RunStatus, Task, TaskStatus } from '@hub/shared';
 import { parseBrowserChecks } from './browser-report';
 
 type Row = Record<string, any>;
@@ -11,6 +11,15 @@ export interface AutomationJob {
   kind: FixRef['kind'];
   auto: boolean;
   createdAt: string;
+}
+
+/** The draft of a task's pull request with the person's choices and the last failed attempt. */
+export interface StoredPublishDraft {
+  draft: PublishDraft;
+  at: string;
+  base?: string;
+  excluded?: string[];
+  failure?: PublishFailure;
 }
 
 function toAutomationJob(r: Row): AutomationJob {
@@ -170,7 +179,7 @@ export class CoreRepo {
   }
 
   prForTask(taskId: string): { number: number; url: string } | undefined {
-    const r = this.db.prepare('SELECT number, url FROM pull_requests WHERE task_id = ? LIMIT 1').get(taskId) as
+    const r = this.db.prepare('SELECT number, url FROM pull_requests WHERE task_id = ? ORDER BY seen_at DESC LIMIT 1').get(taskId) as
       | { number: number; url: string }
       | undefined;
     return r ? { number: r.number, url: r.url } : undefined;
@@ -188,6 +197,37 @@ export class CoreRepo {
       ...(r.author_model ? { authorModel: r.author_model } : {}),
       at: r.at,
     };
+  }
+
+  publishDraft(taskId: string): StoredPublishDraft | undefined {
+    const r = this.db.prepare('SELECT * FROM publish_drafts WHERE task_id = ?').get(taskId) as Row | undefined;
+    if (!r) return undefined;
+    return {
+      draft: { title: r.title, body: r.body, commitMessage: r.commit_message, branch: r.branch },
+      at: r.at,
+      ...(r.base ? { base: r.base } : {}),
+      ...(r.excluded ? { excluded: JSON.parse(r.excluded) as string[] } : {}),
+      ...(r.failure ? { failure: JSON.parse(r.failure) as PublishFailure } : {}),
+    };
+  }
+
+  /** The person's edits: `at` stays, because it tells the card when an agent wrote a new draft. */
+  savePublishDraft(taskId: string, d: PublishDraft & { base?: string; excluded?: string[] }): void {
+    this.db
+      .prepare(
+        `INSERT INTO publish_drafts (task_id, title, body, commit_message, branch, base, excluded, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(task_id) DO UPDATE SET title = excluded.title, body = excluded.body, commit_message = excluded.commit_message,
+           branch = excluded.branch, base = COALESCE(excluded.base, base), excluded = COALESCE(excluded.excluded, publish_drafts.excluded)`,
+      )
+      .run(taskId, d.title, d.body, d.commitMessage, d.branch, d.base ?? null, d.excluded ? JSON.stringify(d.excluded) : null, now());
+  }
+
+  setPublishFailure(taskId: string, failure: PublishFailure | null): void {
+    this.db.prepare('UPDATE publish_drafts SET failure = ? WHERE task_id = ?').run(failure ? JSON.stringify(failure) : null, taskId);
+  }
+
+  deletePublishDraft(taskId: string): void {
+    this.db.prepare('DELETE FROM publish_drafts WHERE task_id = ?').run(taskId);
   }
 
   /** Created when the agent starts; its `write_browser_report` fills summary and checks (Fase 27). */

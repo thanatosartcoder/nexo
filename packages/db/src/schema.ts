@@ -235,6 +235,13 @@ export const MIGRATIONS: string[] = [
     run_id TEXT PRIMARY KEY, url TEXT NOT NULL, from_repo INTEGER NOT NULL DEFAULT 0, summary TEXT, checks TEXT, at TEXT NOT NULL
   );
   `,
+  // 22 · Publish step: the draft of a task's pull request, the person's choices and the last failed attempt.
+  `
+  CREATE TABLE publish_drafts (
+    task_id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, commit_message TEXT NOT NULL, branch TEXT NOT NULL,
+    base TEXT, excluded TEXT, failure TEXT, author_model TEXT, at TEXT NOT NULL
+  );
+  `,
 ];
 
 /** Created separately: vec0 needs the sqlite-vec extension loaded. */

@@ -45,7 +45,7 @@ const ICON: Partial<Record<Phrase, LucideIcon>> = {
   pageOpen: Globe, pageBack: Globe, pageLook: Eye, pageFind: Search, pageShot: Camera, pageLogs: FileText,
   pageClick: MousePointer2, pageType: Pencil, pageWait: Eye, pageSize: Eye, pageOther: Globe,
   projectNotes: BookOpen, memorySearch: BookOpen, handoffRead: BookOpen, handoffWrite: BookOpen, decision: BookOpen,
-  stepResult: ClipboardCheck, testReport: ClipboardCheck, tool: Wrench,
+  stepResult: ClipboardCheck, testReport: ClipboardCheck, publishDraft: ClipboardCheck, tool: Wrench,
   denied: Hand, deniedChained: Hand, deniedNotListed: Hand,
   failed: CircleAlert, commandFailed: CircleAlert, continuing: RotateCcw,
 };

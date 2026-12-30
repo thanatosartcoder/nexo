@@ -16,6 +16,8 @@ export interface RunContext {
   workflowRunId?: string;
   /** Present only for Reviewer steps on pull_request tasks (enables write_review_draft). */
   prReview?: boolean;
+  /** Publish step (enables write_publish_draft). */
+  publish?: boolean;
   /** Screenshots folder of a browser step (enables write_browser_report, Fase 27). */
   browserDir?: string;
 }
@@ -237,6 +239,25 @@ export function createContextHubServer(store: ContextStore, memory: Memory, ctx:
       async ({ summary, comments, taskId }) => {
         store.writeReviewDraft(requireTask(taskId, ctx), summary, comments, ctx.model);
         return text(AGENT.replies.reviewDraftSaved(comments.length));
+      },
+    );
+  }
+
+  if (ctx.publish) {
+    server.registerTool(
+      'write_publish_draft',
+      {
+        description: AGENT.tools.writePublishDraft,
+        inputSchema: {
+          title: z.string().trim().min(1).max(250).describe(AGENT.tools.publishTitle),
+          body: z.string().max(60_000).describe(AGENT.tools.publishBody),
+          commitMessage: z.string().trim().min(1).max(5000).describe(AGENT.tools.publishCommit),
+          branch: z.string().trim().regex(/^[^\s~^:?*[\\+@-][^\s~^:?*[\\]*$/).max(200).describe(AGENT.tools.publishBranch),
+        },
+      },
+      async (draft) => {
+        store.writePublishDraft(requireTask(undefined, ctx), draft, ctx.model);
+        return text(AGENT.replies.publishDraftSaved);
       },
     );
   }

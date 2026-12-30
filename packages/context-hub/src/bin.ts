@@ -27,6 +27,7 @@ const server = createContextHubServer(store, memory, {
   runId: process.env.HUB_RUN_ID || undefined,
   workflowRunId: process.env.HUB_WORKFLOW_RUN_ID || undefined,
   prReview: process.env.HUB_PR_REVIEW === '1',
+  publish: process.env.HUB_PUBLISH === '1',
   browserDir: process.env.HUB_BROWSER_DIR || undefined,
 }, new CodeIndex(db));
 

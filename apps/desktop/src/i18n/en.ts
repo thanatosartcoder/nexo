@@ -53,6 +53,7 @@ export const en: EnMessages = {
     decision: 'Saves a decision',
     stepResult: 'Reports the result of the step',
     testReport: 'Saves the test report',
+    publishDraft: 'Prepares the PR draft',
     tool: 'Uses the tool',
     denied: 'This action is not allowed:',
     deniedChained: 'Not allowed, because it joins several commands in one:',

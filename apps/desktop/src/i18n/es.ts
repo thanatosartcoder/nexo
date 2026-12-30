@@ -53,6 +53,7 @@ export const es = {
     decision: 'Guarda una decisión',
     stepResult: 'Informa del resultado del paso',
     testReport: 'Guarda el informe de la prueba',
+    publishDraft: 'Prepara el borrador del PR',
     tool: 'Usa la herramienta',
     denied: 'Esta acción no está permitida:',
     deniedChained: 'No permitido, porque junta varios comandos en uno:',
