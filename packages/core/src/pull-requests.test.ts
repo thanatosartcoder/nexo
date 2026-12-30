@@ -1,6 +1,6 @@
 import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import { openDb } from '@hub/db';
 import type { HubEvent, ModelInfo } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { flowForPr, type GhPullRequest } from './pull-requests';
-import { fakeAdapter, fixture, gitRepo } from './test-helpers';
+import { fakeAdapter, fakeProgram, fixture, gitRepo } from './test-helpers';
 
 const GEMINI: ModelInfo[] = [{ id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'gemini' }];
 const FILE = 'src/reportes/csv.ts';
@@ -58,9 +58,7 @@ describe('pull_request trigger (ADR-0015)', () => {
 
     const dir = mkdtempSync(join(tmpdir(), 'fake-gh-'));
     const list = join(dir, 'prs.json');
-    const gh = join(dir, 'gh');
-    writeFileSync(gh, `#!/bin/sh\n[ "$1 $2" = "pr list" ] || exit 2\ncat '${list}'\n`);
-    chmodSync(gh, 0o755);
+    const gh = fakeProgram(dir, 'gh', `if (args[0] + ' ' + args[1] !== 'pr list') process.exit(2);\nprocess.stdout.write(readFileSync(${JSON.stringify(list)}));`);
     writeFileSync(list, JSON.stringify([pr(1)]));
 
     const orch = new Orchestrator({

@@ -271,7 +271,8 @@ function running(pid: number): boolean {
   }
 }
 
-describe('windows left behind', () => {
+// Browser tests are not available on Windows yet (platform-features.ts).
+describe.skipIf(process.platform === 'win32')('windows left behind', () => {
   const oldTmp = process.env.TMPDIR;
   const children: ChildProcess[] = [];
   let root: string;

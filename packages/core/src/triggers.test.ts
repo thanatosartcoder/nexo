@@ -1,6 +1,6 @@
 import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import { openDb } from '@hub/db';
 import type { HubEvent, ModelInfo } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { globMatch, type GhCiRun } from './triggers';
-import { fakeAdapter, fixture, gitRepo } from './test-helpers';
+import { fakeAdapter, fakeProgram, fixture, gitRepo } from './test-helpers';
 
 const GEMINI: ModelInfo[] = [{ id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', provider: 'gemini' }];
 const FILE = 'src/reportes/csv.ts';
@@ -120,24 +120,15 @@ steps:
     const dir = mkdtempSync(join(tmpdir(), 'fake-gh-ci-'));
     const runsFile = join(dir, 'runs.json');
     const logFile = join(dir, 'failed.log');
-    const gh = join(dir, 'gh');
     const lines = Array.from({ length: 120 }, (_, i) => `log-line-${i + 1}`);
     writeFileSync(logFile, lines.join('\n') + '\n');
-    writeFileSync(
-      gh,
-      `#!/bin/sh
-if [ "$1 $2" = "run list" ]; then
-  cat '${runsFile}'
-  exit 0
-fi
-if [ "$1 $2" = "run view" ]; then
-  cat '${logFile}'
-  exit 0
-fi
-exit 2
-`,
+    const gh = fakeProgram(
+      dir,
+      'gh',
+      `const file = { 'run list': ${JSON.stringify(runsFile)}, 'run view': ${JSON.stringify(logFile)} }[args[0] + ' ' + args[1]];
+if (!file) process.exit(2);
+process.stdout.write(readFileSync(file));`,
     );
-    chmodSync(gh, 0o755);
     writeFileSync(runsFile, JSON.stringify([ciRun(100, failedSha)]));
 
     const orch = new Orchestrator({

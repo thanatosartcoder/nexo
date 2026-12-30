@@ -35,7 +35,7 @@ const log = (m) => process.env.FAKE_ACP_LOG && appendFileSync(process.env.FAKE_A
 const SID = 'sess-fake-1';
 if (process.env.FAKE_ACP_ENV) log({ env: Object.fromEntries(process.env.FAKE_ACP_ENV.split(',').map((k) => [k, process.env[k]])) });
 const script = process.env.FAKE_ACP_FIXTURE
-  ? readFileSync(process.env.FAKE_ACP_FIXTURE, 'utf8').replaceAll('/WT', process.cwd()).split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  ? readFileSync(process.env.FAKE_ACP_FIXTURE, 'utf8').replaceAll('/WT', JSON.stringify(process.cwd()).slice(1, -1)).split('\n').filter(Boolean).map((l) => JSON.parse(l))
   : [];
 let reqId = 1000;
 const waiting = new Map();

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ export const fixture = (n: string) => join(adaptersRoot, 'fixtures', n);
 
 /** A fake-cli backed adapter that claims to be another provider. */
 export function fakeAdapter(provider: 'claude' | 'gemini', models: ModelInfo[], env: NodeJS.ProcessEnv): ProviderAdapter {
-  const inner = new ClaudeCodeAdapter({ bin: FAKE, env, usageFile: null });
+  const inner = new ClaudeCodeAdapter({ bin: FAKE, env, usageFile: null, promptByStdin: false });
   return {
     id: provider === 'claude' ? 'claude-code' : 'gemini-cli',
     provider,
@@ -23,6 +23,14 @@ export function fakeAdapter(provider: 'claude' | 'gemini', models: ModelInfo[], 
     run: (input) => inner.run(input),
     cancel: (id) => inner.cancel(id),
   };
+}
+
+/** A program written in JS that runs on every system; `args` holds what it was called with. */
+export function fakeProgram(dir: string, name: string, body: string): string {
+  const file = join(dir, `${name}.mjs`);
+  writeFileSync(file, `#!/usr/bin/env node\nimport { readFileSync } from 'node:fs';\nconst args = process.argv.slice(2);\n${body}\n`);
+  chmodSync(file, 0o755);
+  return file;
 }
 
 export function gitRepo(): string {

@@ -195,18 +195,19 @@ describe('agy models', () => {
     expect(parseAgyModels('garbage\nno tabs here').models).toEqual([]);
   });
 
+  const PRINT_MODELS = `process.stdout.write(readFileSync(${JSON.stringify(fileURLToPath(new URL('./fixtures/agy-models.txt', import.meta.url)))}));`;
   function fakeBin(body: string) {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agy-models-')));
-    const bin = join(dir, 'agy');
-    writeFileSync(bin, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const bin = join(dir, 'agy.mjs');
+    writeFileSync(bin, `#!/usr/bin/env node\nimport { appendFileSync, existsSync, readFileSync } from 'node:fs';\n${body}\n`, { mode: 0o755 });
     return { bin, dir };
   }
 
   it('lists from the command, caches for an hour and refetches after clearModelCache', async () => {
-    const { bin, dir } = fakeBin(`echo x >> "${'$'}0.calls"\ncat "${fileURLToPath(new URL('./fixtures/agy-models.txt', import.meta.url))}"`);
+    const { bin, dir } = fakeBin(`appendFileSync(process.argv[1] + '.calls', 'x\\n');\n${PRINT_MODELS}`);
     let t = 0;
     const adapter = new AntigravityAdapter({ bin, quotaCheck: false, now: () => t });
-    const calls = () => readFileSync(join(dir, 'agy.calls'), 'utf8').split('\n').filter(Boolean).length;
+    const calls = () => readFileSync(join(dir, 'agy.mjs.calls'), 'utf8').split('\n').filter(Boolean).length;
     expect((await adapter.listModels()).map((m) => m.id)).toContain('gemini-helium');
     t = 30 * 60_000;
     await adapter.listModels();
@@ -219,19 +220,18 @@ describe('agy models', () => {
     expect(calls()).toBe(3);
   });
   it('falls back when the command fails or lists no Gemini model', async () => {
-    const failing = new AntigravityAdapter({ bin: fakeBin('exit 1').bin, quotaCheck: false });
+    const failing = new AntigravityAdapter({ bin: fakeBin('process.exit(1);').bin, quotaCheck: false });
     expect(await failing.listModels()).toEqual(FALLBACK_MODELS);
-    const empty = new AntigravityAdapter({ bin: fakeBin('echo "Fetching available models..."').bin, quotaCheck: false });
+    const empty = new AntigravityAdapter({ bin: fakeBin('console.log("Fetching available models...");').bin, quotaCheck: false });
     expect(await empty.listModels()).toEqual(FALLBACK_MODELS);
     expect(FALLBACK_MODELS.map((m) => m.label)).toEqual(['Gemini Neon', 'Gemini Carbon', 'Gemini Hydrogen']);
   });
   it('does not cache a failure: the next call re-reads agy and keeps variants across expiry', async () => {
-    const fixtureFile = fileURLToPath(new URL('./fixtures/agy-models.txt', import.meta.url));
-    const { bin, dir } = fakeBin(`if [ -f "${'$'}0.ok" ]; then cat "${fixtureFile}"; else exit 1; fi`);
+    const { bin, dir } = fakeBin(`if (!existsSync(process.argv[1] + '.ok')) process.exit(1);\n${PRINT_MODELS}`);
     let t = 0;
     const adapter = new AntigravityAdapter({ bin, quotaCheck: false, now: () => t });
     expect(await adapter.listModels()).toEqual(FALLBACK_MODELS);
-    writeFileSync(join(dir, 'agy.ok'), '');
+    writeFileSync(join(dir, 'agy.mjs.ok'), '');
     expect((await adapter.listModels()).map((m) => m.id)).toContain('gemini-helium');
     // Expiry and clearModelCache keep the last good variants.
     t = 2 * 60 * 60_000;
@@ -240,9 +240,9 @@ describe('agy models', () => {
     expect(modelIdFor({ model: 'gemini-4-carbon', effort: 'xhigh' })).toBe('gemini-4-carbon-high');
   });
   it('shares one probe between concurrent cold calls', async () => {
-    const { bin, dir } = fakeBin(`echo x >> "${'$'}0.calls"\ncat "${fileURLToPath(new URL('./fixtures/agy-models.txt', import.meta.url))}"`);
+    const { bin, dir } = fakeBin(`appendFileSync(process.argv[1] + '.calls', 'x\\n');\n${PRINT_MODELS}`);
     const adapter = new AntigravityAdapter({ bin, quotaCheck: false });
     await Promise.all([adapter.listModels(), adapter.listModels(), adapter.listModels()]);
-    expect(readFileSync(join(dir, 'agy.calls'), 'utf8').split('\n').filter(Boolean)).toHaveLength(1);
+    expect(readFileSync(join(dir, 'agy.mjs.calls'), 'utf8').split('\n').filter(Boolean)).toHaveLength(1);
   });
 });

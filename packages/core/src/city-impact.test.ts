@@ -12,7 +12,7 @@ import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 describe('Fase 10 · Repo languages & Impact X-Ray (city.impact)', () => {
   it('exposes repoLanguages in snapshot and highlights affected modules across branch, task and sub-city drill-down', async () => {
     const repo = gitRepo();
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' });
 
     // Add a nested sub-module inside src/pagos so we can also test drill-down projection.
     mkdirSync(join(repo, 'src/pagos/stripe'), { recursive: true });

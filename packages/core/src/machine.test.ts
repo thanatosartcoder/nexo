@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   formFactorFromChassis,
@@ -37,7 +38,7 @@ describe('readMachine', () => {
     const seen: string[] = [];
     const m = await readMachine({ os: os('darwin', 'arm64'), env: {}, run: noRun, readFile: noFile, statfs: async (p) => { seen.push(p); return { bavail: 84 * 2 ** 18, bsize: 4096, blocks: 460 * 2 ** 18 }; } });
     expect(m).toEqual({ totalRamGb: 24, freeRamGb: 10, chip: 'Apple M4', unifiedMemory: true, diskFreeGb: 84, diskTotalGb: 460, formFactor: 'unknown' });
-    expect(seen[0]).toBe('/home/u/.ollama/models');
+    expect(seen[0]).toBe(join('/home/u', '.ollama', 'models'));
   });
   it('honours OLLAMA_MODELS, falls back to the parent and omits disk when unreadable', async () => {
     const seen: string[] = [];

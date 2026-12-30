@@ -31,7 +31,7 @@ for (const line of lines) {
   await new Promise((r) => setTimeout(r, delay));
 }
 if (process.env.FAKE_CLI_HANG === '1') {
-  setInterval(() => {}, 1000);
+  setTimeout(() => {}, 60_000); // Longer than any test, but a run nobody stopped must not live forever.
 } else {
   process.stderr.write(process.env.FAKE_CLI_STDERR ?? '');
   process.exit(Number(process.env.FAKE_CLI_EXIT ?? 0));

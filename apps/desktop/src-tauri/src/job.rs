@@ -64,7 +64,9 @@ mod tests {
     let job = Job::new().unwrap();
     job.add(&child).unwrap();
     assert!(child.try_wait().unwrap().is_none());
+    let started = std::time::Instant::now();
     drop(job);
-    assert!(!child.wait().unwrap().success());
+    child.wait().unwrap(); // Windows reports code 0 for a process its job closed.
+    assert!(started.elapsed().as_secs() < 30);
   }
 }

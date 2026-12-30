@@ -63,6 +63,7 @@ describe('core WebSocket (ADR-0012)', () => {
     const a = coreToken(file);
     expect(a.length).toBeGreaterThanOrEqual(43);
     expect(coreToken(file)).toBe(a);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    // Windows has no such bits: the user's folder is already private there.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });

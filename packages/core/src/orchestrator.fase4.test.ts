@@ -251,7 +251,7 @@ steps:
     const arena = arenaOf(orch, t.id);
     expect(arena.workflow).toMatchObject({ name: 'Con arena', step: 2, total: 3 });
     // Both contenders built on top of step 1, and their diffs only show their own work.
-    expect(readFileSync(join(repoPath, '.hub', 'worktrees', `${t.id}--2`, FILE), 'utf8')).toBe('// gemini-4-hydrogen\n// claude-haiku-5-5\n');
+    expect(readFileSync(join(repoPath, '.hub', 'worktrees', `${t.id}--2`, FILE), 'utf8').replaceAll('\r\n', '\n')).toBe('// gemini-4-hydrogen\n// claude-haiku-5-5\n');
     expect(arena.entries.map((e) => [e.files, e.additions])).toEqual([[1, 1], [1, 1]]);
     expect(wf(orch, t.id).status).toBe('running');
 

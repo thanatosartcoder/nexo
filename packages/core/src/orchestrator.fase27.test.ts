@@ -97,7 +97,7 @@ async function setup(yaml: string, reports: (BrowserCheck['result'][] | undefine
   const repo = gitRepo();
   const orch = new Orchestrator({
     watchCity: false, repoPath: repo, db, dbPath: ':memory:', contextHubEntry: '/dev/null/context-hub.mjs', embedder: new HashEmbedder(),
-    quotaPollMs: 0, prPollMs: 0, adapters: [adapter], browser: windows, ...cfg,
+    quotaPollMs: 0, prPollMs: 0, adapters: [adapter], browser: windows, unsupported: [], ...cfg,
   });
   const events: HubEvent[] = [];
   orch.subscribe((e) => events.push(coded(e)));

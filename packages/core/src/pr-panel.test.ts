@@ -1,6 +1,6 @@
 import { coded } from './test-coded-events';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,7 +9,7 @@ import { openDb, openGlobalDb } from '@hub/db';
 import { HubError, type HubEvent, type PrCheckRun, type PrReviewComment } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { Workspace } from './workspace';
-import { fakeAdapter, fixture, gitRepo } from './test-helpers';
+import { fakeAdapter, fakeProgram, fixture, gitRepo } from './test-helpers';
 import {
   PrPanelService,
   classifyGhError,
@@ -701,17 +701,14 @@ describe('PrPanelService', () => {
   it('preserves multi-byte UTF-8 characters split across stdout pipe chunks in defaultGhProbe', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'fake-gh-utf8-'));
     try {
-      const bin = join(dir, 'gh');
       const script = [
-        `#!${process.execPath}`,
         `const buf = Buffer.from('diff --git a/a.ts b/a.ts\\nindex 1..2 100644\\n--- a/a.ts\\n+++ b/a.ts\\n@@ -1 +1 @@\\n+const msg = "🚀 señalización";\\n', 'utf8');`,
         `const splitAt = buf.indexOf(Buffer.from('🚀', 'utf8')) + 2;`,
         `process.stdout.write(buf.subarray(0, splitAt), () => {`,
         `  setTimeout(() => process.stdout.write(buf.subarray(splitAt)), 15);`,
         `});`,
       ].join('\n');
-      writeFileSync(bin, script);
-      chmodSync(bin, 0o755);
+      const bin = fakeProgram(dir, 'gh', script);
 
       const svc = new PrPanelService(dir, bin);
       const files = await svc.diff(1);

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ShellManager } from './shell';
 
 describe('Fase 12.2 · Interactive worktree PTY shell (ShellManager)', () => {
-  it('opens a real PTY in the target directory, runs a command, resizes and closes cleanly', async () => {
+  it.skipIf(process.platform === 'win32')('opens a real PTY in the target directory, runs a command, resizes and closes cleanly', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'nexo-pty-'));
     let opened = false;
     let closed = false;

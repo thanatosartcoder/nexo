@@ -42,7 +42,7 @@ async function setup(yaml = WEB) {
   };
   const orch = new Orchestrator({
     watchCity: false, repoPath: gitRepo(), db, dbPath: ':memory:', contextHubEntry: '/dev/null/context-hub.mjs', embedder: new HashEmbedder(),
-    quotaPollMs: 0, prPollMs: 0, adapters: [adapter], browser: windows,
+    quotaPollMs: 0, prPollMs: 0, adapters: [adapter], browser: windows, unsupported: [],
   });
   const host = (orch.workflows as unknown as { h: EngineHost }).h;
   let open = false;

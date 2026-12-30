@@ -88,6 +88,7 @@ describe('ClaudeCodeAdapter with fake-cli', () => {
     const argsOut = join(tmp, 'args.json');
     const adapter = new ClaudeCodeAdapter({
       bin: FAKE,
+      promptByStdin: false,
       env: { FAKE_CLI_FIXTURE: fixture('claude-edit.jsonl'), FAKE_CLI_ARGS_OUT: argsOut },
     });
     const events = await collect(
@@ -173,4 +174,15 @@ describe('how Claude gets the task', () => {
     // Read by the CLI at start; removed when the run ends.
     expect(existsSync(file)).toBe(false);
   });
+
+  it('stops a run cancelled while it is still getting ready', async () => {
+    const adapter = new ClaudeCodeAdapter({ bin: FAKE, usageFile: null, promptByStdin: true, env: { FAKE_CLI_HANG: '1' } });
+    const events: AdapterEvent[] = [];
+    const run = (async () => {
+      for await (const e of adapter.run({ runId: 'early', prompt: 'x', cwd: tmpdir(), model: 'claude-haiku-5-5', systemAppend: 'y' } as RunInput)) events.push(e);
+    })();
+    await adapter.cancel('early');
+    await run;
+    expect(events).toMatchObject([{ type: 'error', retryable: false }, { type: 'done', ok: false }]);
+  }, 5_000);
 });

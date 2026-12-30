@@ -12,7 +12,7 @@ import { fakeAdapter, fixture, gitRepo } from './test-helpers';
 describe('Per-task baseBranch (existing branch worktree, diff & merge without switching HEAD)', () => {
   it('branches from an existing feature branch, diffs against it, and merges back into it while HEAD stays on main', async () => {
     const repo = gitRepo();
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' });
 
     // Create existing feature branch with its own file, then return HEAD to main.
     git('checkout', '-q', '-b', 'feature/APP-101-audit-owner');

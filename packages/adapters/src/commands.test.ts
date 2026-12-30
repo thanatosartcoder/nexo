@@ -5,7 +5,8 @@ import { decidePermission } from './antigravity/adapter';
 const WT = '/repo/.hub/worktrees/task_1';
 const ok = (cmd: string, cwd?: string) => commandVerdict(cmd, A, WT, cwd).allow;
 
-describe('command allowlist (ADR-0008)', () => {
+// Unix shell rules; commands-windows.test.ts has the others.
+describe.skipIf(process.platform === 'win32')('command allowlist (ADR-0008)', () => {
   it('allows tests, typecheck and read-only inspection inside the worktree', () => {
     for (const c of [
       'pnpm test',
