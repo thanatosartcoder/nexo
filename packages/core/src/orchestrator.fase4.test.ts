@@ -223,7 +223,7 @@ describe('Orchestrator (Fase 4) · Arena', () => {
     await orch.handle({ c: 'arena.pick', arenaId: arena.id, runId: arena.entries[1]!.runId });
     expect(arenaOf(orch, t.id)).toMatchObject({ status: 'done', winnerRunId: arena.entries[1]!.runId });
     expect(existsSync(join(repoPath, '.hub', 'worktrees', `${t.id}--1`))).toBe(false);
-    expect(readFileSync(join(repoPath, '.hub', 'worktrees', t.id, FILE), 'utf8')).toMatch(/claude-sonnet-5-5/);
+    expect(readFileSync(join(repoPath, '.hub', 'worktrees', t.id, FILE), 'utf8').replaceAll('\r\n', '\n')).toMatch(/claude-sonnet-5-5/);
     await orch.handle({ c: 'task.merge', taskId: t.id });
     expect(readFileSync(join(repoPath, FILE), 'utf8')).toMatch(/claude-sonnet-5-5/);
     orch.close();
@@ -258,7 +258,7 @@ steps:
     await orch.handle({ c: 'arena.pick', arenaId: arena.id, runId: arena.entries[0]!.runId });
     await until(() => wf(orch, t.id)?.status === 'done');
     await orch.idle();
-    expect(readFileSync(join(repoPath, '.hub', 'worktrees', t.id, FILE), 'utf8')).toBe('// gemini-4-hydrogen\n// gemini-4-neon\n// gemini-4-hydrogen\n');
+    expect(readFileSync(join(repoPath, '.hub', 'worktrees', t.id, FILE), 'utf8').replaceAll('\r\n', '\n')).toBe('// gemini-4-hydrogen\n// gemini-4-neon\n// gemini-4-hydrogen\n');
     orch.close();
   });
 
@@ -366,7 +366,7 @@ describe('Adding a step from the canvas (live)', () => {
     await until(() => wf(orch, t.id)?.status === 'done' && wf(orch, t.id).steps.length === 2 && wf(orch, t.id).steps[1]!.state === 'done');
     await orch.idle();
     expect(wf(orch, t.id).steps.map((s) => s.role)).toEqual(['implementer', 'tester']);
-    expect(readFileSync(join(repoPath, '.hub', 'worktrees', t.id, FILE), 'utf8')).toBe('// gemini-4-hydrogen\n// gemini-4-neon\n');
+    expect(readFileSync(join(repoPath, '.hub', 'worktrees', t.id, FILE), 'utf8').replaceAll('\r\n', '\n')).toBe('// gemini-4-hydrogen\n// gemini-4-neon\n');
     // The saved flow is unchanged: the step belongs to this run only.
     expect(readFileSync(join(repoPath, '.hub', 'flujos', 'uno.yaml'), 'utf8')).not.toMatch(/tester/);
 
