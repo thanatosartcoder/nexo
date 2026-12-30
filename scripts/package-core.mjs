@@ -26,11 +26,14 @@ const version = (name) => {
   return JSON.parse(readFileSync(pkg, 'utf8')).version;
 };
 
+/** npm and pnpm are .cmd files on Windows, which only a shell runs. The arguments are fixed: nothing from the user gets here. */
+const pm = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
 console.log('· Context Hub');
-execFileSync('pnpm', ['--filter', '@hub/context-hub', 'build'], { cwd: root, stdio: 'inherit' });
+pm('pnpm', ['--filter', '@hub/context-hub', 'build'], root);
 copyFileSync(join(root, 'packages/context-hub/dist/context-hub.mjs'), join(out, 'context-hub.mjs'));
 
 console.log('· núcleo');
@@ -52,7 +55,7 @@ writeFileSync(
   join(out, 'package.json'),
   JSON.stringify({ name: 'hub-core', private: true, type: 'module', dependencies: Object.fromEntries(EXTERNAL.map((n) => [n, version(n)])) }, null, 2) + '\n',
 );
-execFileSync('npm', ['install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock'], { cwd: out, stdio: 'inherit' });
+pm('npm', ['install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock'], out);
 console.log('· recorte');
 // Only this machine's platform and architecture ship: the app is built per platform.
 const ort = join(out, 'node_modules/onnxruntime-node/bin/napi-v6');

@@ -75,5 +75,5 @@ A phase list for Nexo (formerly "Hub IA") and what was verified when each one wa
 
 ## Pending
 
-- Tested packaging on Linux and Windows support (see [PACKAGING.md](PACKAGING.md)).
+- Tested packaging on Linux, a real Windows test of stage 1 (experimental) and its stage 2: per-task terminal, browser tests and Claude's quota (see [PACKAGING.md](PACKAGING.md)).
 - "Night autopilot mode" and per-task budget (backlog in [PLAN-4](PLAN-4.md)).

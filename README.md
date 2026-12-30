@@ -310,7 +310,7 @@ This builds the interface, bundles the orchestrator with `scripts/package-core.m
 
 - **macOS:** tested.
 - **Linux:** should work, but it **has not been tested yet**: `tauri build --bundles deb,rpm,appimage` with the WebKitGTK dependencies.
-- **Windows:** not supported yet (the shell uses process groups and a Unix shell to locate `node` and the CLIs).
+- **Windows:** experimental, stage 1; not tested on a real computer yet (see [PACKAGING.md](docs/PACKAGING.md)).
 - You have to package on each system: `onnxruntime-node` and `sqlite-vec` are native, per-platform binaries. The app uses the system `node` (22.13+).
 
 The full step-by-step guide for each system, with troubleshooting, is in **[docs/PACKAGING.md](docs/PACKAGING.md)**.

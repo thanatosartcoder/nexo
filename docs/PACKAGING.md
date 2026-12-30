@@ -8,7 +8,7 @@ This guide explains how to build the Nexo installer from source. There are no pu
 |---|---|---|
 | macOS (Apple Silicon and Intel) | Tested | `.app`, `.dmg` |
 | Linux | **Not tested yet** | `.deb`, `.rpm`, `.AppImage` |
-| Windows | **Not supported** for now | — |
+| Windows (x64) | **Experimental**, not tested on a real computer yet | `.exe` |
 
 > If you try it on Linux (whether it works or not), please open an issue or a pull request with what you found. It helps a lot.
 
@@ -200,15 +200,35 @@ chmod +x Nexo_*.AppImage && ./Nexo_*.AppImage
 
 ---
 
-## Windows (not supported yet)
+## Windows (experimental)
 
-Today Nexo does not run on Windows. The reasons are in the desktop shell:
+The app is written for Windows x64 but **has not been tested on a real Windows computer yet**. ARM is not supported: `sqlite-vec` has no Windows ARM build.
 
-- **Stopping the orchestrator:** `apps/desktop/src-tauri/src/core.rs` launches the core in its own process group (`process_group(0)`, Unix only) and stops it with `kill -TERM -<pid>` so the AI CLIs it opened are closed too. On Windows this would need a Job Object or `taskkill /T`.
-- **Finding `node` and the CLIs:** `find_node()` in `core.rs` and `find_cli()` in `apps/desktop/src-tauri/src/lib.rs` search the `PATH` that `shell_path.rs` asks a Unix shell for (`$SHELL -ilc`): apps opened from Finder don't get it. On Windows they would need the `%PATH%` directories.
-- **Per-worktree terminal:** `packages/core/src/shell.ts` assumes a Unix shell and `python3`.
+### Requirements
 
-If you want to adapt it, open an issue to discuss it first; pull requests are welcome (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+- [Git for Windows](https://git-scm.com/download/win) and Node 22.13 or newer.
+- At least one AI CLI installed and signed in (`claude`, `agy` or `opencode`).
+- To build: pnpm 11, Rust with the MSVC toolchain and the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/#windows).
+
+### Build
+
+```bash
+pnpm --filter @hub/desktop tauri build
+```
+
+This produces `bundle/nsis/Nexo_<version>_x64-setup.exe`, which installs for the current user without administrator rights. The formats come from `apps/desktop/src-tauri/tauri.windows.conf.json`. The `Windows` workflow in GitHub Actions also builds it and keeps it as an artifact.
+
+### Opening an unsigned app
+
+The installer is not signed, so SmartScreen warns the first time: **More info** → **Run anyway**.
+
+### Not available on Windows yet
+
+- The per-task terminal inside Nexo (opening an external terminal is supported).
+- Browser tests in workflows.
+- Claude's quota monitor.
+
+If something fails, open Doctor → **Copy diagnostics**, check the text and add it to your issue.
 
 ---
 

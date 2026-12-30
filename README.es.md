@@ -310,7 +310,7 @@ Compila la interfaz, empaqueta el orquestador con `scripts/package-core.mjs` (AD
 
 - **macOS:** probado.
 - **Linux:** debería funcionar, pero **aún no se ha probado**: `tauri build --bundles deb,rpm,appimage` con las dependencias de WebKitGTK.
-- **Windows:** no soportado todavía (el shell usa grupos de procesos y un shell Unix para encontrar `node` y los CLIs).
+- **Windows:** experimental, etapa 1; sin probar todavía en un equipo real (ver [EMPAQUETAR.md](docs/EMPAQUETAR.md)).
 - Hay que empaquetar en cada sistema: `onnxruntime-node` y `sqlite-vec` son binarios nativos de cada plataforma. La app usa el `node` del sistema (22.13+).
 
 La guía completa, paso a paso para cada sistema y con solución de problemas, está en **[docs/EMPAQUETAR.md](docs/EMPAQUETAR.md)**.

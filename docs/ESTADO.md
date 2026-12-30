@@ -75,5 +75,5 @@ Lista de fases de Nexo (antes «Hub IA») y lo que se verificó al cerrar cada u
 
 ## Pendiente
 
-- Empaquetado probado en Linux y soporte de Windows (ver [EMPAQUETAR.md](EMPAQUETAR.md)).
+- Empaquetado probado en Linux, prueba real de la etapa 1 de Windows (experimental) y su etapa 2: terminal por tarea, pruebas con navegador y cuota de Claude (ver [EMPAQUETAR.md](EMPAQUETAR.md)).
 - «Modo piloto nocturno» y presupuesto por tarea (backlog de [PLAN-4](PLAN-4.md)).
