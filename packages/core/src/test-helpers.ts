@@ -38,3 +38,16 @@ export function gitRepo(): string {
   return repo;
 }
 
+/** gitRepo() with a local bare repository as `origin`, main pushed and set as its default branch. */
+export function repoWithRemote(): { repo: string; remote: string } {
+  const repo = gitRepo();
+  const remote = mkdtempSync(join(tmpdir(), 'hub-remote-'));
+  const g = (...a: string[]) => execFileSync('git', a, { cwd: repo, stdio: 'ignore' });
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+  g('config', 'user.email', 't@t');
+  g('config', 'user.name', 't');
+  g('remote', 'add', 'origin', remote);
+  g('push', '-q', 'origin', 'main');
+  g('remote', 'set-head', 'origin', 'main');
+  return { repo, remote };
+}
