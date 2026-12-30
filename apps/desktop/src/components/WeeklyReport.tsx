@@ -16,6 +16,7 @@ const ROLE: Record<string, MessageKey> = {
   docs: 'roles.docs',
   arena: 'roles.arena',
   approval: 'roles.approval',
+  publish: 'roles.publish',
   custom: 'roles.custom',
 };
 

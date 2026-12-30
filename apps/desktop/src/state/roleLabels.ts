@@ -15,6 +15,7 @@ const ROLE_SET = {
   docs: true,
   arena: true,
   approval: true,
+  publish: true,
   custom: true,
 } satisfies Record<FlowRole, true>;
 

@@ -454,3 +454,13 @@ describe('browser steps (Fase 27)', () => {
     expect(prompt).toContain('write_browser_report');
   });
 });
+
+describe('publish step', () => {
+  it('publish is an agent step that cannot run in parallel', () => {
+    const base = { name: 'Ship', trigger: { type: 'manual' } };
+    const ok = { role: 'publish', model: 'claude-haiku-5-5' };
+    expect(validateFlow({ ...base, steps: [ok] }).ok).toBe(true);
+    expect(validateFlow({ ...base, steps: [{ role: 'publish' }] }).ok).toBe(false);
+    expect(validateFlow({ ...base, steps: [{ parallel: [ok, { role: 'docs', model: 'claude-haiku-5-5' }] }] }).ok).toBe(false);
+  });
+});

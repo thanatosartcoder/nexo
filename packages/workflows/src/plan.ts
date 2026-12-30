@@ -13,6 +13,7 @@ const ROLE_TOKENS: Record<FlowRole, number> = {
   docs: 25_000,
   arena: 150_000,
   approval: 0,
+  publish: 25_000,
   custom: 60_000,
 };
 

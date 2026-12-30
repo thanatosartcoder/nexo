@@ -185,6 +185,12 @@ export const AGENT = {
     retry: (label: string, attempt: number, max: number, reason: string): string =>
       `Retry after failure in ${label} (attempt ${attempt}/${max}): ${reason}. Review the handoff and fix the problem.`,
     modelFailed: (error: string | undefined): string => `The previous model failed (${error ?? 'no detail'}). Continue the step.`,
+    publishRejected: (output: string): string =>
+      [
+        'The person tried to publish and a git hook of the project rejected it. Nothing was pushed. This time you may change code: reproduce the failure with the command the hook runs and fix its cause.',
+        `Hook output:\n\`\`\`\n${output.trim() || '(no output)'}\n\`\`\``,
+        'Do not commit, push, skip or change the hooks. The person may have edited the draft: call write_publish_draft again only if your fix changes what it says.',
+      ].join('\n\n'),
     stepBudgetExhausted: (model: string): string => `Step budget exhausted with ${model}. Finish the step concisely.`,
     browserBlocked: (reason: string): string => `Your previous check was blocked (${reason}). The person logged in again: check the task from the start.`,
   },

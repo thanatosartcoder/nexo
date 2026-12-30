@@ -798,6 +798,7 @@ export const en: EnMessages = {
     floorGained: '· +1 floor',
     roleInvestigator: 'Investigator',
     roleApproval: 'Approval',
+    rolePublish: 'Publish',
     roleParallel: 'In parallel',
     rolePlanner: 'Planner',
     roleImplementer: 'Implementer',
@@ -1464,6 +1465,7 @@ export const en: EnMessages = {
     docs: 'Docs',
     arena: 'Arena',
     approval: 'Approval',
+    publish: 'Publish',
     custom: 'Custom',
     guide: {
       planner:
@@ -1479,6 +1481,7 @@ export const en: EnMessages = {
       docs: 'You are the documenter. Update the affected documentation (README, comments, CONTEXT.md) briefly and precisely.',
       arena: 'Several models solve the same step in parallel; the user picks the best result.',
       approval: 'Pause the flow until the user approves or asks for changes. Uses no tokens.',
+      publish: 'Prepares the PR draft and stops for your review. Nexo commits, pushes and opens the PR when you press Publish.',
       custom: 'Follow the instructions of this step.',
     },
   },

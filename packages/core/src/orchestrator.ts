@@ -432,9 +432,15 @@ export class Orchestrator {
       // The status covers an agent that is still being prepared.
       taskBusy: (taskId) => !!this.runningFor(taskId) || !!this.arenas.openFor(taskId) || this.repo.taskRow(taskId)?.status === 'running',
       doneList: (taskId) => this.store.getHandoff(taskId)?.payload.done ?? [],
-      flowState: (taskId) => (this.repo.openWorkflowFor(taskId) ? 'other' : 'none'),
-      cancelFlow: async () => undefined,
+      flowState: (taskId) => this.workflows.publishState(taskId),
+      cancelFlow: async (taskId) => {
+        await this.workflows.cancel(taskId);
+        // Not publishing is not undoing: the work stays for review.
+        this.repo.updateTask(taskId, { status: 'review' });
+        this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+      },
       startFix: async (taskId, output) => {
+        if (this.workflows.publishState(taskId) === 'waiting') return this.workflows.fixPublish(taskId, output);
         await this.startRun(taskId, { prompt: AGENT.publishFixTask(this.repo.taskRow(taskId)!.title, output) });
       },
       onPublished: (taskId, pr) => this.onPublished(taskId, pr),
@@ -1466,7 +1472,7 @@ export class Orchestrator {
       prompt,
       model: model.model,
       cwd,
-      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview, browserEndpoint),
+      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview, browserEndpoint, step?.role === 'publish'),
       systemAppend: [baseSystem, AGENT.replyLanguage(this.locale()), login && AGENT.browserTarget(login.url), graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
       effort: this.routing.settings().effort,
       browser: !!browserEndpoint,
@@ -2167,7 +2173,7 @@ export class Orchestrator {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false, browserEndpoint?: string): string {
+  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false, browserEndpoint?: string, publish = false): string {
     const dir = join(this.cfg.repoPath, '.hub', 'runs', runId);
     mkdirSync(dir, { recursive: true });
     const args = [this.cfg.contextHubEntry, '--db', this.cfg.dbPath, '--repo', this.cfg.repoPath];
@@ -2178,6 +2184,7 @@ export class Orchestrator {
       env.HUB_WORKFLOW_RUN_ID = workflowRunId;
     }
     if (prReview) env.HUB_PR_REVIEW = '1';
+    if (publish) env.HUB_PUBLISH = '1';
     const servers: Record<string, object> = { 'context-hub': { command: process.execPath, args, env } };
     if (browserEndpoint) {
       const shots = this.browserDir(runId);
@@ -3088,6 +3095,7 @@ export class Orchestrator {
       .prepare('INSERT OR REPLACE INTO pull_requests (number, title, url, head_oid, task_id, flow, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(pr.number, pr.title, pr.url, null, taskId, null, now());
     this.track(this.refreshPrList('open', true).catch(() => undefined));
+    await this.workflows.published(taskId);
   }
 
   private refusePublishing(taskId: string): void {

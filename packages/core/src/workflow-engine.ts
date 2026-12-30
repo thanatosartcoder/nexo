@@ -265,6 +265,16 @@ export class WorkflowEngine {
     return !!step && !isParallelStep(step) && !!step.browser;
   }
 
+  /** Stopped at the publish card. */
+  private isPublish(row: Record<string, any>): boolean {
+    return row.status === 'paused' && row.note === 'publish';
+  }
+
+  private onPublishStep(row: Record<string, any>): boolean {
+    const step = this.def(row).steps[row.step];
+    return !!step && !isParallelStep(step) && step.role === 'publish';
+  }
+
   /** The model of a step's last run, to go on with it, if its provider still has quota. */
   private sameModel(id: string, auto: boolean): string | undefined {
     return this.h.routing.hasQuota(this.h.modelRef(id).provider, { auto }) ? id : undefined;
@@ -294,12 +304,13 @@ export class WorkflowEngine {
     const waitingApproval = this.isWaitingApproval(row, flow);
     const checkpoint = this.isCheckpoint(row);
     const browserLogin = this.isBrowserLogin(row);
+    const publish = this.isPublish(row);
     const steps: WorkflowStepView[] = flow.steps.map((s, i) => {
       const mine = runs.filter((r) => r.step === i);
       let state: WorkflowStepView['state'] = 'pending';
       if (i < row.step || (i === row.step && (row.status === 'done' || checkpoint))) state = 'done';
       else if (i === row.step) {
-        state = waitingApproval
+        state = waitingApproval || publish
           ? 'waiting_approval'
           : row.status === 'running'
             ? 'active'
@@ -388,13 +399,15 @@ export class WorkflowEngine {
     const approvalText = waitingApproval && !checkpoint && curStep && !isParallelStep(curStep) ? curStep.message?.trim() || undefined : undefined;
     const noteMsg = browserLogin
       ? msg('flow.browserLoginWaiting')
-      : checkpoint && curStep
-        ? msg('flow.checkpointWaiting', stepParams(curStep))
-        : waitingApproval
-          ? approvalText
-            ? undefined
-            : msg('flow.approvalWaiting')
-          : noteMsgOf(row);
+      : publish
+        ? msg('flow.publishWaiting')
+        : checkpoint && curStep
+          ? msg('flow.checkpointWaiting', stepParams(curStep))
+          : waitingApproval
+            ? approvalText
+              ? undefined
+              : msg('flow.approvalWaiting')
+            : noteMsgOf(row);
     const checkpointView = checkpoint ? parseCheckpoint(row.checkpoint) : undefined;
     const note = approvalText ?? noteMsg?.message ?? row.note;
     return {
@@ -403,7 +416,7 @@ export class WorkflowEngine {
       name: row.name,
       module: task?.module ?? '—',
       taskId: row.task_id,
-      status: waitingApproval || browserLogin ? 'waiting_approval' : row.status,
+      status: waitingApproval || browserLogin || publish ? 'waiting_approval' : row.status,
       step: row.step,
       steps,
       tokens: runs.reduce((a, r) => a + r.tokens, 0),
@@ -413,6 +426,7 @@ export class WorkflowEngine {
       startedAt: row.started_at,
       supervised: row.supervised === 1,
       ...(checkpointView ? { checkpoint: checkpointView } : {}),
+      ...(publish ? { publish: true as const } : {}),
       ...(browserLogin
         ? { browserLogin: { ...parseJson<Omit<BrowserLoginView, 'opening'>>(row.browser_wait), opening: this.openingLogin.has(row.id) } }
         : {}),
@@ -447,7 +461,7 @@ export class WorkflowEngine {
       system: stepSystemPrompt(flow, i, branchIndex) + guide,
       maxTokens: step.maxTokens,
       worktree: flow.options.worktree,
-      contextHub: !!step.browser || !step.mcp || step.mcp.includes('context-hub'),
+      contextHub: !!step.browser || step.role === 'publish' || !step.mcp || step.mcp.includes('context-hub'),
       ...(step.prompt ? { promptSlug: step.prompt } : {}),
       ...(step.browser ? { browser: true } : {}),
       ruleSlugs: [...new Set([...(flow.rules ?? []), ...(step.rules ?? [])])],
@@ -822,6 +836,9 @@ export class WorkflowEngine {
     const next = flow.steps[i + 1];
     if (!step || !next) return false;
     if (!isParallelStep(next) && next.role === 'approval') return false;
+    // The publish card is the review, and its own step only writes a draft.
+    if (!isParallelStep(step) && step.role === 'publish') return false;
+    if (!isParallelStep(next) && next.role === 'publish') return !isParallelStep(step) && step.pause === true;
     if (!isParallelStep(step) && (step.role === 'arena' || step.role === 'approval')) return false;
     if (row.supervised === 1 && !row.auto) return true;
     return !isParallelStep(step) && step.pause === true;
@@ -915,6 +932,53 @@ export class WorkflowEngine {
     const files = base && this.h.stepDiff ? await this.h.stepDiff(row.task_id, base).catch(() => undefined) : undefined;
     if (!files) return { taskId: row.task_id, available: false, ...diffReason(msg('flow.checkpointGone')), files: [], scope };
     return { taskId: row.task_id, available: true, files, scope };
+  }
+
+  // ── Publish step: the person reviews the card ──────────────────────────────
+
+  private waitForPublish(wfId: string, i: number): void {
+    this.h.repo.updateWorkflowRun(wfId, { step: i, status: 'paused', note: 'publish', waitUntil: null });
+    const row = this.h.repo.workflowRun(wfId)!;
+    this.h.emit(noticeEvent('warn', msg('flow.publishPending', { flow: this.def(row).name })));
+    this.emitView(wfId);
+  }
+
+  publishState(taskId: string): 'none' | 'waiting' | 'other' {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    return !row ? 'none' : this.isPublish(row) ? 'waiting' : 'other';
+  }
+
+  /** The PR is on GitHub: the flow goes on, or ends with the task in review. */
+  async published(taskId: string): Promise<void> {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row || !this.isPublish(row)) return;
+    const next = row.step + 1;
+    const step = this.def(row).steps[next];
+    if (!step) return this.finish(row.id, 'done');
+    if (isParallelStep(step) || step.role !== 'approval') this.setTaskRunning(taskId);
+    await this.startStep(row.id, next).catch((err) => {
+      this.finish(row.id, 'failed', toErrorMsg(err));
+      throw err;
+    });
+  }
+
+  /** A hook rejected the publication: the step's agent fixes it, and the card comes back. */
+  async fixPublish(taskId: string, output: string): Promise<void> {
+    const row = this.h.repo.openWorkflowFor(taskId);
+    if (!row || !this.isPublish(row)) throw new HubError(msg('flow.notWaitingApproval'));
+    this.setTaskRunning(taskId);
+    await this.startStep(row.id, row.step, { note: AGENT.stepNotes.publishRejected(output), keepBase: true }).catch((err) => {
+      // The card must not be lost because an agent could not start (no quota, for example).
+      this.h.repo.updateTask(taskId, { status: 'review' });
+      this.h.emit({ t: 'task.updated', task: this.h.repo.task(taskId)! });
+      this.waitForPublish(row.id, row.step);
+      throw err;
+    });
+  }
+
+  private setTaskRunning(taskId: string): void {
+    this.h.repo.updateTask(taskId, { status: 'running' });
+    this.h.emit({ t: 'task.updated', task: this.h.repo.task(taskId)! });
   }
 
   // ── Browser steps: the person logs in first (Fase 27) ─────────────────────
@@ -1173,6 +1237,7 @@ export class WorkflowEngine {
     const budgetStop = noteMsg ? noteMsg.code === 'flow.budgetExhausted' : typeof row.note === 'string' && row.note.startsWith('Presupuesto');
     const flow = this.def(row);
     if (this.isBrowserLogin(row)) throw new HubError(msg('flow.browserLoginFirst'));
+    if (this.isPublish(row)) throw new HubError(msg('flow.publishFirst'));
     if (this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.approveFirst'));
     if (budgetStop) {
       // +50 % of the original budget on top of what's already spent, at least +50 % of the limit.
@@ -1197,6 +1262,7 @@ export class WorkflowEngine {
     if (!row) throw new HubError(msg('flow.runGone'));
     const flow = this.def(row);
     if (this.isBrowserLogin(row)) throw new HubError(msg('flow.browserLoginFirst'));
+    if (this.isPublish(row)) throw new HubError(msg('flow.publishFirst'));
     if (!this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.notWaitingApproval'));
     if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
     if (this.isCheckpoint(row)) return this.approveCheckpoint(wfId, row, flow, note, opts);
@@ -1265,6 +1331,7 @@ export class WorkflowEngine {
     if (!row) throw new HubError(msg('flow.runGone'));
     const flow = this.def(row);
     if (this.isBrowserLogin(row)) throw new HubError(msg('flow.browserLoginFirst'));
+    if (this.isPublish(row)) throw new HubError(msg('flow.publishFirst'));
     if (!this.isWaitingApproval(row, flow)) throw new HubError(msg('flow.notWaitingApproval'));
     if (!note?.trim()) throw new HubError(msg('flow.changesMissing'));
     if (this.h.isRunning(row.task_id)) throw new HubError(msg('flow.taskBusy'));
@@ -1383,6 +1450,8 @@ export class WorkflowEngine {
 
     // Paused (budget, user) while the step was finishing well: resume goes to the next step.
     if (row.status === 'paused' && outcome.ok && !outcome.browserBlocked && i === row.step) {
+      // Its card was never shown: resuming drafts again instead of skipping the publication.
+      if (this.onPublishStep(row)) return false;
       if (i + 1 < flow.steps.length) this.h.repo.updateWorkflowRun(wfId, { step: i + 1 });
       else this.finish(wfId, 'done');
       return false;
@@ -1399,6 +1468,10 @@ export class WorkflowEngine {
       return true;
     }
     if (outcome.ok) {
+      if (this.onPublishStep(row)) {
+        this.waitForPublish(wfId, i);
+        return false;
+      }
       if (i + 1 < flow.steps.length) {
         if (this.wantsCheckpoint(row, flow, i)) {
           this.pauseAtCheckpoint(wfId, i);

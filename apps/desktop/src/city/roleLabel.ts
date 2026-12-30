@@ -11,6 +11,7 @@ export function roleLabel(role: string): string {
     docs: 'city.roleDocs',
     arena: 'city.roleArena',
     approval: 'city.roleApproval',
+    publish: 'city.rolePublish',
     parallel: 'city.roleParallel',
     custom: 'city.roleCustom',
   };
