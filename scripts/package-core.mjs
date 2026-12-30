@@ -5,7 +5,7 @@
 //     context-hub.mjs    the Context Hub MCP server
 //     node_modules/      deps that stay outside the bundle: native (sqlite-vec, transformers) and
 //                        the browser MCP server, run as its own process (@playwright/mcp)
-// The app runs it with the user's Node (22.13+ for node:sqlite).
+// The app runs it with the user's Node (22.16+ for node:sqlite).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

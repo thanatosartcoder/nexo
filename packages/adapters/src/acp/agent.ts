@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
+import { slashed } from '../platform';
 import type { AdapterEvent, AdapterId, ModelInfo, Provider, ProviderAdapter, RunInput } from '@hub/shared';
 import { suggestCommandPrefix } from '../commands';
 import { AcpClient } from './client';
@@ -199,7 +200,7 @@ export abstract class AcpAgentAdapter implements ProviderAdapter {
           if (u.status === 'completed' && info.kind === 'edit') {
             for (const p of info.paths) {
               const rel = relative(input.cwd, resolve(input.cwd, p));
-              if (!rel.startsWith('..') && !isAbsolute(rel)) q.push({ type: 'file_changed', path: rel });
+              if (!rel.startsWith('..') && !isAbsolute(rel)) q.push({ type: 'file_changed', path: slashed(rel) });
             }
           } else if (u.status === 'failed') {
             flushText(true);

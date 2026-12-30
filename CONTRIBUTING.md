@@ -6,7 +6,7 @@ Before starting something big (a new screen, an adapter, Windows support…), op
 
 ## 1. Set up your environment
 
-Requirements: Node 22.13+, pnpm 11, stable Rust (1.92+) and, for the desktop app, the Tauri dependencies for your system (see [docs/PACKAGING.md](docs/PACKAGING.md)).
+Requirements: Node 22.16+, pnpm 11, stable Rust (1.92+) and, for the desktop app, the Tauri dependencies for your system (see [docs/PACKAGING.md](docs/PACKAGING.md)).
 
 ```bash
 git clone https://github.com/thanatosartcoder/nexo.git

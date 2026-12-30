@@ -1,4 +1,4 @@
-import { dirname, join, normalize } from 'node:path';
+import { posix } from 'node:path';
 import type { Psr4Entry } from './modules';
 
 export interface FileResolveContext {
@@ -8,6 +8,9 @@ export interface FileResolveContext {
   packages: Map<string, string>;
   psr4: Psr4Entry[];
 }
+
+// Paths inside the repo come from git: always `/`, also on Windows.
+const { dirname, join, normalize } = posix;
 
 const JS_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '.astro'];
 

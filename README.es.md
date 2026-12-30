@@ -8,7 +8,7 @@
 
 [![Licencia: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/licencia-PolyForm%20Noncommercial%201.0.0-c98a5e)](LICENSE)
 ![Plataformas: macOS · Linux sin probar](https://img.shields.io/badge/plataformas-macOS%20%C2%B7%20Linux%20(sin%20probar)-6b7280)
-![Node 22.13+](https://img.shields.io/badge/node-22.13%2B-3c873a)
+![Node 22.16+](https://img.shields.io/badge/node-22.16%2B-3c873a)
 ![pnpm 11](https://img.shields.io/badge/pnpm-11-f69220)
 ![Tauri 2](https://img.shields.io/badge/tauri-2-24c8db)
 
@@ -261,7 +261,7 @@ Un servidor MCP local que Nexo conecta a cada agente, con 11 herramientas (`get_
 
 | Herramienta | Versión | Para qué |
 |---|---|---|
-| Node.js | 22.13 o más reciente | El orquestador (usa `node:sqlite`). También en la máquina donde se use la app empaquetada. |
+| Node.js | 22.16 o más reciente | El orquestador (usa `node:sqlite`). También en la máquina donde se use la app empaquetada. |
 | pnpm | 11 | Monorepo (`packageManager: pnpm@11.1.2`). |
 | Rust | estable, 1.92+ | La app de escritorio (Tauri 2). No hace falta para la UI en el navegador. |
 | git | cualquiera reciente | Worktrees, diff, fusión, churn. |
@@ -311,7 +311,7 @@ Compila la interfaz, empaqueta el orquestador con `scripts/package-core.mjs` (AD
 - **macOS:** probado.
 - **Linux:** debería funcionar, pero **aún no se ha probado**: `tauri build --bundles deb,rpm,appimage` con las dependencias de WebKitGTK.
 - **Windows:** experimental, etapa 1; sin probar todavía en un equipo real (ver [EMPAQUETAR.md](docs/EMPAQUETAR.md)).
-- Hay que empaquetar en cada sistema: `onnxruntime-node` y `sqlite-vec` son binarios nativos de cada plataforma. La app usa el `node` del sistema (22.13+).
+- Hay que empaquetar en cada sistema: `onnxruntime-node` y `sqlite-vec` son binarios nativos de cada plataforma. La app usa el `node` del sistema (22.16+).
 
 La guía completa, paso a paso para cada sistema y con solución de problemas, está en **[docs/EMPAQUETAR.md](docs/EMPAQUETAR.md)**.
 

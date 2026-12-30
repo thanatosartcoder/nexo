@@ -20,14 +20,14 @@ Antes de empaquetar conviene saber qué hay dentro (ADR-0001 y ADR-0013):
 
 - **Shell de escritorio** (Tauri 2, Rust): la ventana, el icono de la bandeja, las notificaciones y el atajo global. Arranca, vigila y detiene el orquestador.
 - **Núcleo / orquestador** (Node.js): toda la lógica. Se empaqueta como JavaScript con `scripts/package-core.mjs` y se guarda dentro de la app en `resources/core/`.
-- **El núcleo corre con el `node` del sistema**, no con uno incluido. La máquina donde se use la app necesita **Node 22.13 o más reciente** (usa `node:sqlite`).
+- **El núcleo corre con el `node` del sistema**, no con uno incluido. La máquina donde se use la app necesita **Node 22.16 o más reciente** (usa `node:sqlite`).
 - **Dependencias nativas por plataforma:** `sqlite-vec` y `onnxruntime-node` (lo usa `@huggingface/transformers` para la búsqueda semántica) traen binarios compilados para un sistema y una arquitectura concretos. `package-core.mjs` instala solo los de la máquina donde se ejecuta y borra los demás. Por eso **hay que empaquetar en el mismo sistema operativo y arquitectura donde se usará la app** (no se puede generar el paquete de Linux desde un Mac).
 
 ---
 
 ## Pasos comunes
 
-1. Instala los requisitos de tu sistema (ver más abajo): Node 22.13+, pnpm 11, Rust estable (1.92 o más reciente) y las dependencias del sistema.
+1. Instala los requisitos de tu sistema (ver más abajo): Node 22.16+, pnpm 11, Rust estable (1.92 o más reciente) y las dependencias del sistema.
 2. Clona e instala:
 
    ```bash
@@ -160,7 +160,7 @@ Para otras distribuciones (openSUSE, Alpine, Gentoo…) consulta la [página de 
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-# Node 22.13+ con tu gestor preferido (nvm, fnm, el paquete de tu distro si es lo bastante nuevo)
+# Node 22.16+ con tu gestor preferido (nvm, fnm, el paquete de tu distro si es lo bastante nuevo)
 corepack enable && corepack prepare pnpm@11 --activate
 ```
 
@@ -206,7 +206,7 @@ La app está escrita para Windows x64, pero **todavía no se ha probado en un Wi
 
 ### Requisitos
 
-- [Git para Windows](https://git-scm.com/download/win) y Node 22.13 o más reciente.
+- [Git para Windows](https://git-scm.com/download/win) y Node 22.16 o más reciente.
 - Al menos un CLI de IA instalado y con sesión iniciada (`claude`, `agy` u `opencode`).
 - Para compilar: pnpm 11, Rust con las herramientas MSVC y los [prerrequisitos de Tauri para Windows](https://v2.tauri.app/start/prerequisites/#windows).
 
@@ -236,8 +236,8 @@ Si algo falla, abre Doctor → **Copiar diagnóstico**, revisa el texto y añád
 
 | Síntoma | Causa y solución |
 |---|---|
-| La app dice «No encuentro Node.js» | No hay `node` en el `PATH` de tu shell. Instala Node 22.13+ o abre la app con `HUB_NODE=/ruta/a/node`. |
-| El orquestador se cierra al arrancar con un error de `node:sqlite` | Tu Node es anterior a 22.13. Actualízalo. |
+| La app dice «No encuentro Node.js» | No hay `node` en el `PATH` de tu shell. Instala Node 22.16+ o abre la app con `HUB_NODE=/ruta/a/node`. |
+| El orquestador se cierra al arrancar con un error de `node:sqlite` | Tu Node es anterior a 22.16. Actualízalo. |
 | «Falta compilar el Context Hub» | En desarrollo: `pnpm --filter @hub/context-hub build`. En la app empaquetada: vuelve a compilar; falta `resources/core/context-hub.mjs`. |
 | La app empaquetada usa el código fuente o no encuentra `hub-core.mjs` | No se generó `apps/desktop/src-tauri/resources/core/`. Ejecuta `node scripts/package-core.mjs` (o el `tauri build` completo) y revisa que termine con «listo». |
 | Error al cargar `onnxruntime-node` o `sqlite-vec` («wrong ELF class», «not a valid mach-o», módulo no encontrado) | El núcleo se empaquetó en otro sistema o arquitectura. Borra `apps/desktop/src-tauri/resources/core/` y vuelve a compilar en la máquina de destino. |

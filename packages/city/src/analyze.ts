@@ -1,7 +1,7 @@
 import type { BuildingFileStat, ExternalDep, LanguageSlice } from '@hub/shared';
 import { execFile } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
-import { dirname, extname, join, normalize } from 'node:path';
+import { extname, join, posix } from 'node:path';
 import { promisify } from 'node:util';
 import { isTestFile, languageOf, summarizeLanguages } from './languages';
 import { docOf, symbolsOf } from './symbols';
@@ -49,7 +49,7 @@ export async function tokeiLoc(repo: string): Promise<Map<string, number> | unde
     const json = JSON.parse(stdout) as Record<string, { reports?: { name: string; stats: { code: number } }[] }>;
     const out = new Map<string, number>();
     for (const lang of Object.values(json)) {
-      for (const r of lang.reports ?? []) out.set(normalize(r.name).replace(/^\.\//, ''), r.stats.code);
+      for (const r of lang.reports ?? []) out.set(posix.normalize(process.platform === 'win32' ? r.name.replaceAll('\\', '/') : r.name).replace(/^\.\//, ''), r.stats.code);
     }
     return out;
   } catch {
@@ -165,11 +165,11 @@ export function resolveImport(
   if (spec.startsWith('.')) {
     if (extname(from) === '.py') {
       const dots = spec.match(/^\.+/)![0].length;
-      let dir = dirname(from);
-      for (let i = 1; i < dots; i++) dir = dirname(dir);
-      return rootForPath(roots, normalize(join(dir, spec.slice(dots).replace(/\./g, '/'))));
+      let dir = posix.dirname(from);
+      for (let i = 1; i < dots; i++) dir = posix.dirname(dir);
+      return rootForPath(roots, posix.normalize(posix.join(dir, spec.slice(dots).replace(/\./g, '/'))));
     }
-    return rootForPath(roots, normalize(join(dirname(from), spec)));
+    return rootForPath(roots, posix.normalize(posix.join(posix.dirname(from), spec)));
   }
   // "@scope/name/sub" or "name/sub" → package name.
   const parts = spec.split('/');

@@ -8,7 +8,7 @@ English · [Español](README.es.md)
 
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-c98a5e)](LICENSE)
 ![Platforms: macOS · Linux untested](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Linux%20(untested)-6b7280)
-![Node 22.13+](https://img.shields.io/badge/node-22.13%2B-3c873a)
+![Node 22.16+](https://img.shields.io/badge/node-22.16%2B-3c873a)
 ![pnpm 11](https://img.shields.io/badge/pnpm-11-f69220)
 ![Tauri 2](https://img.shields.io/badge/tauri-2-24c8db)
 
@@ -261,7 +261,7 @@ A local MCP server that Nexo connects to every agent, with 11 tools (`get_projec
 
 | Tool | Version | Used for |
 |---|---|---|
-| Node.js | 22.13 or newer | The orchestrator (uses `node:sqlite`). Also needed on the machine where the packaged app runs. |
+| Node.js | 22.16 or newer | The orchestrator (uses `node:sqlite`). Also needed on the machine where the packaged app runs. |
 | pnpm | 11 | Monorepo (`packageManager: pnpm@11.1.2`). |
 | Rust | stable, 1.92+ | The desktop app (Tauri 2). Not needed for the browser UI. |
 | git | any recent version | Worktrees, diff, merge, churn. |
@@ -311,7 +311,7 @@ This builds the interface, bundles the orchestrator with `scripts/package-core.m
 - **macOS:** tested.
 - **Linux:** should work, but it **has not been tested yet**: `tauri build --bundles deb,rpm,appimage` with the WebKitGTK dependencies.
 - **Windows:** experimental, stage 1; not tested on a real computer yet (see [PACKAGING.md](docs/PACKAGING.md)).
-- You have to package on each system: `onnxruntime-node` and `sqlite-vec` are native, per-platform binaries. The app uses the system `node` (22.13+).
+- You have to package on each system: `onnxruntime-node` and `sqlite-vec` are native, per-platform binaries. The app uses the system `node` (22.16+).
 
 The full step-by-step guide for each system, with troubleshooting, is in **[docs/PACKAGING.md](docs/PACKAGING.md)**.
 

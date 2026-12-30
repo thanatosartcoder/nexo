@@ -1,4 +1,5 @@
 import { isAbsolute, relative } from 'node:path';
+import { slashed } from '../platform';
 import type { AdapterEvent } from '@hub/shared';
 import { RUN_LINES } from '../agent-text';
 
@@ -148,8 +149,8 @@ export class ClaudeStreamParser {
   }
 
   private rel(file: string): string {
-    if (!isAbsolute(file)) return file;
+    if (!isAbsolute(file)) return slashed(file);
     const r = relative(this.cwd, file);
-    return r.startsWith('..') ? file : r;
+    return r.startsWith('..') || isAbsolute(r) ? file : slashed(r);
   }
 }

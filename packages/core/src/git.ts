@@ -637,11 +637,11 @@ export async function listHubWorktrees(repo: string, baseBranchOf: (key: string)
   for (const block of porcelain.split('\n\n')) {
     const path = /^worktree (.+)$/m.exec(block)?.[1];
     if (!path) continue;
-    entries.push({ path, head: /^HEAD (\w+)$/m.exec(block)?.[1], branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] });
+    entries.push({ path: resolve(path), head: /^HEAD (\w+)$/m.exec(block)?.[1], branch: /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] });
   }
   const real = (p: string) => {
     try {
-      return realpathSync(p);
+      return realpathSync.native(p); // The native one also expands Windows short names (RUNNER~1).
     } catch {
       return p;
     }

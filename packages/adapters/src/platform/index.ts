@@ -17,6 +17,11 @@ function resolve(bin: string): Program {
   return p.error ? { file: process.execPath, args: ['-e', 'process.stderr.write(process.argv[1]); process.exit(127)', p.error] } : p;
 }
 
+/** Repo paths always use `/`, like git's: that is what Nexo stores and compares. */
+export function slashed(p: string): string {
+  return isWindows ? p.replaceAll('\\', '/') : p;
+}
+
 /** Starts a CLI. Never goes through a shell. */
 export function launch(bin: string, args: string[], opts: SpawnOptions): ChildProcess {
   const p = resolve(bin);

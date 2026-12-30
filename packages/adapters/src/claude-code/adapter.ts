@@ -63,6 +63,8 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
   private running = new Map<string, ChildProcess>();
   /** Runs the person stopped: Windows does not report the signal. */
   private cancelled = new Set<string>();
+  /** Runs whose files are being written: there is no process to stop yet. */
+  private starting = new Set<string>();
   private readonly usageFile: string | null;
   private readonly promptByStdin: boolean;
   private usageSeen = 0;
@@ -133,10 +135,17 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
 
   async *run(input: RunInput): AsyncIterable<AdapterEvent> {
     const parser = new ClaudeStreamParser(input.cwd);
+    if (this.promptByStdin) this.starting.add(input.runId);
     const dir = this.promptByStdin && input.systemAppend ? await mkdtemp(join(tmpdir(), 'nexo-claude-')) : undefined;
     const systemFile = dir && join(dir, 'system.txt');
     try {
       if (systemFile) await writeFile(systemFile, input.systemAppend!, { mode: 0o600 });
+      this.starting.delete(input.runId);
+      if (this.cancelled.delete(input.runId)) {
+        yield { type: 'error', message: RUN_CANCELLED, retryable: false };
+        yield { type: 'done', ok: false };
+        return;
+      }
       for await (const item of spawnLines({
         bin: this.bin,
         args: this.buildArgs(input, systemFile),
@@ -162,15 +171,16 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
         }
       }
     } finally {
+      this.starting.delete(input.runId);
       if (dir) await rm(dir, { recursive: true, force: true });
     }
   }
 
   async cancel(runId: string): Promise<void> {
     const child = this.running.get(runId);
-    if (!child) return;
+    if (!child && !this.starting.has(runId)) return;
     this.cancelled.add(runId);
-    stop(child);
+    if (child) stop(child);
   }
 
   /** `claude -p --output-format json --json-schema` puts the object in `structured_output`. */

@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { AntigravityAdapter, ClaudeCodeAdapter, LocalAdapter, OpenCodeAdapter } from '@hub/adapters';
 import { LocalEmbedder } from '@hub/context-hub';
@@ -27,6 +28,16 @@ const globalDbPath = resolve(arg('global-db') ?? process.env.HUB_GLOBAL_DB ?? jo
 const modelsDir = process.env.HUB_MODELS_DIR ?? join(homedir(), '.hub-ia', 'models');
 const contextHubEntry =
   process.env.HUB_CONTEXT_HUB ?? fileURLToPath(new URL('../../context-hub/dist/context-hub.mjs', import.meta.url));
+
+// Node's own SQLite has full-text search since 22.16: without it, memory cannot work.
+try {
+  const probe = new DatabaseSync(':memory:');
+  probe.exec('CREATE VIRTUAL TABLE t USING fts5(x)');
+  probe.close();
+} catch {
+  console.error(`Nexo needs Node 22.16 or newer (or 24+): ${process.version} has no full-text search in node:sqlite.`);
+  process.exit(1);
+}
 
 if (!existsSync(contextHubEntry)) {
   console.error(`Context Hub not found at ${contextHubEntry}. Run: pnpm --filter @hub/context-hub build`);

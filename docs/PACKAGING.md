@@ -20,14 +20,14 @@ Before packaging, it helps to know what is inside (ADR-0001 and ADR-0013):
 
 - **Desktop shell** (Tauri 2, Rust): the window, the tray icon, notifications and the global shortcut. It starts, watches and stops the orchestrator.
 - **Core / orchestrator** (Node.js): all the logic. It is bundled as JavaScript with `scripts/package-core.mjs` and stored inside the app at `resources/core/`.
-- **The core runs on the system `node`**, not a bundled one. The machine where the app is used needs **Node 22.13 or newer** (it uses `node:sqlite`).
+- **The core runs on the system `node`**, not a bundled one. The machine where the app is used needs **Node 22.16 or newer** (it uses `node:sqlite`).
 - **Per-platform native dependencies:** `sqlite-vec` and `onnxruntime-node` (used by `@huggingface/transformers` for semantic search) ship binaries compiled for a specific OS and architecture. `package-core.mjs` installs only those for the machine it runs on and deletes the rest. That is why **you must package on the same operating system and architecture where the app will be used** (you cannot build the Linux package from a Mac).
 
 ---
 
 ## Common steps
 
-1. Install your system's requirements (see below): Node 22.13+, pnpm 11, stable Rust (1.92 or newer) and the system dependencies.
+1. Install your system's requirements (see below): Node 22.16+, pnpm 11, stable Rust (1.92 or newer) and the system dependencies.
 2. Clone and install:
 
    ```bash
@@ -160,7 +160,7 @@ For other distributions (openSUSE, Alpine, Gentoo…) see [Tauri's prerequisites
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-# Node 22.13+ with your preferred manager (nvm, fnm, your distro's package if it is new enough)
+# Node 22.16+ with your preferred manager (nvm, fnm, your distro's package if it is new enough)
 corepack enable && corepack prepare pnpm@11 --activate
 ```
 
@@ -206,7 +206,7 @@ The app is written for Windows x64 but **has not been tested on a real Windows c
 
 ### Requirements
 
-- [Git for Windows](https://git-scm.com/download/win) and Node 22.13 or newer.
+- [Git for Windows](https://git-scm.com/download/win) and Node 22.16 or newer.
 - At least one AI CLI installed and signed in (`claude`, `agy` or `opencode`).
 - To build: pnpm 11, Rust with the MSVC toolchain and the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/#windows).
 
@@ -236,8 +236,8 @@ If something fails, open Doctor → **Copy diagnostics**, check the text and add
 
 | Symptom | Cause and fix |
 |---|---|
-| The app says "No encuentro Node.js" (can't find Node.js) | There is no `node` on your shell's `PATH`. Install Node 22.13+ or open the app with `HUB_NODE=/path/to/node`. |
-| The orchestrator exits at startup with a `node:sqlite` error | Your Node is older than 22.13. Upgrade it. |
+| The app says "No encuentro Node.js" (can't find Node.js) | There is no `node` on your shell's `PATH`. Install Node 22.16+ or open the app with `HUB_NODE=/path/to/node`. |
+| The orchestrator exits at startup with a `node:sqlite` error | Your Node is older than 22.16. Upgrade it. |
 | "Falta compilar el Context Hub" (the Context Hub needs building) | In development: `pnpm --filter @hub/context-hub build`. In the packaged app: build again; `resources/core/context-hub.mjs` is missing. |
 | The packaged app uses the source code or can't find `hub-core.mjs` | `apps/desktop/src-tauri/resources/core/` was not generated. Run `node scripts/package-core.mjs` (or the full `tauri build`) and check that it ends with "listo" (done). |
 | Error loading `onnxruntime-node` or `sqlite-vec` ("wrong ELF class", "not a valid mach-o", module not found) | The core was bundled on a different OS or architecture. Delete `apps/desktop/src-tauri/resources/core/` and rebuild on the target machine. |

@@ -1,4 +1,5 @@
 import { isAbsolute, relative } from 'node:path';
+import { slashed } from '@hub/adapters';
 
 /**
  * One styled line per agent tool call for the run output (ANSI colours, xterm palette): what the agent touched,
@@ -54,7 +55,7 @@ function lines(s: unknown): number {
 function displayPath(p: string, cwd: string | undefined): string {
   if (cwd && isAbsolute(p)) {
     const rel = relative(cwd, p);
-    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return rel;
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return slashed(rel);
   }
   return p;
 }
