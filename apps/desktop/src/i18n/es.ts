@@ -2657,6 +2657,7 @@ export const es = {
       dangerousArgs: 'argumentos que escriben o borran no están permitidos',
       outsideCwd: 'el comando debe ejecutarse dentro del worktree de la tarea',
       pathOutside: 'ruta fuera del worktree ({path})',
+      expansion: 'la terminal cambiaría este argumento y no se puede comprobar su ruta ({arg}); escribe la ruta relativa al worktree',
       notAllowed: 'comando no está en la lista permitida (Ajustes · Comandos permitidos): {command}',
       notInList: 'comando fuera de la lista permitida',
     },
