@@ -30,13 +30,14 @@ import { flowHoldKey, useSendHold } from '../state/sendHold';
 import { describeMsg, useT } from '../i18n';
 
 const GAP_X = 290;
-const PALETTE: FlowRole[] = ['planner', 'investigator', 'implementer', 'reviewer', 'tester', 'docs', 'approval', 'custom'];
+const PALETTE: FlowRole[] = ['planner', 'investigator', 'implementer', 'reviewer', 'tester', 'docs', 'approval', 'publish', 'custom'];
 /** Sensible model per role when dropped from the palette (matches the templates). */
 const ROLE_MODEL: Partial<Record<FlowRole, string>> = {
   planner: 'gemini-4-carbon',
   reviewer: 'claude-sonnet-5-5',
   tester: 'gemini-4-hydrogen',
   docs: 'gemini-4-hydrogen',
+  publish: 'gemini-4-hydrogen',
 };
 
 /** What the canvas shows: the draft being edited, or a flow execution (live). */
@@ -351,7 +352,11 @@ export function LiveInspector({ wf, index }: { wf: WorkflowView; index?: number 
         </button>
         {wf.note && <p className="mt-2 rounded-[12px] border border-warning/40 px-3 py-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
       </div>
-      {wf.browserLogin && wf.id ? (
+      {wf.publish ? (
+        <Pill variant="cta" className="w-full" onClick={() => openTask(wf.taskId)}>
+          {t('tasks.publish.inTask')}
+        </Pill>
+      ) : wf.browserLogin && wf.id ? (
         <BrowserLoginCard wf={wf as typeof wf & { browserLogin: NonNullable<typeof wf.browserLogin> }} live={live} />
       ) : waitingApproval && wf.id ? (
         <div className="flex flex-col gap-2.5 rounded-[14px] border border-warning/45 p-3">

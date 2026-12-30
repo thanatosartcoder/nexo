@@ -71,7 +71,21 @@ import type {
   CodeIndexStatus,
   BuildingPlan,
   RoutePreview, RunningCommand,
+  PublishPhase,
+  PublishView,
 } from '@hub/shared';
+
+/** The publish card of a task: its last content, what it is doing now, or why there is none. */
+export interface PublishEntry {
+  view?: PublishView;
+  phase?: PublishPhase;
+  error?: Msg;
+}
+
+function without<T>(map: Record<string, T>, key: string): Record<string, T> {
+  const { [key]: _gone, ...rest } = map;
+  return rest;
+}
 
 /** Max output chunks kept per run in memory (the core keeps the full log). */
 const OUTPUT_CAP = 4000;
@@ -201,6 +215,8 @@ interface HubState {
   diffs: Record<string, TaskDiff>;
   /** Fase 27: report screenshots by `runId/file`, base64; null when one could not be read. Kept only for the open drawer. */
   browserShots: Record<string, string | null>;
+  /** Publish cards the core built, by task; gone once published or discarded. */
+  publish: Record<string, PublishEntry>;
   /** Shell commands running now, by run. */
   runningCommands: Record<string, RunningCommand[]>;
   /** Fase 4: Arenas, the task whose Arena view is open and diffs per contender run. */
@@ -487,6 +503,7 @@ export const useHub = create<HubState>((set, get) => ({
   organizingCity: false,
   diffs: {},
   browserShots: {},
+  publish: {},
   runningCommands: {},
   arenas: [],
   arenaDiffs: {},
@@ -870,6 +887,7 @@ export const useHub = create<HubState>((set, get) => ({
                 output: {},
                 diffs: {},
                 browserShots: {},
+                publish: {},
                 arenaDiffs: {},
                 diffTaskId: undefined,
                 diffFile: undefined,
@@ -1100,6 +1118,17 @@ export const useHub = create<HubState>((set, get) => ({
       }
       case 'browser.shot':
         set({ browserShots: { ...get().browserShots, [`${e.runId}/${e.file}`]: e.data ?? null } });
+        break;
+      case 'publish.view':
+        // Neither a card nor an error: it was discarded.
+        if (!e.view && !e.error) set({ publish: without(get().publish, e.taskId) });
+        else set({ publish: { ...get().publish, [e.taskId]: { view: e.view, phase: e.view?.phase, error: e.error } } });
+        break;
+      case 'publish.phase':
+        set({ publish: { ...get().publish, [e.taskId]: { ...get().publish[e.taskId], phase: e.phase } } });
+        break;
+      case 'publish.done':
+        set({ publish: without(get().publish, e.taskId) });
         break;
       case 'git.branches':
         set({ currentBranch: e.current, branches: e.branches });

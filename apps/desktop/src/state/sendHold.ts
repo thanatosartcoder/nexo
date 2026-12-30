@@ -18,9 +18,9 @@ export function sendHoldEnds(hold: SendHold, key: string, errorSeq: number): boo
 }
 
 /** What a flow button waits on: the flow appearing, or its status, step or checkpoint changing. */
-export function flowHoldKey(wf?: Pick<WorkflowView, 'id' | 'status' | 'step' | 'checkpoint' | 'browserLogin'>): string {
+export function flowHoldKey(wf?: Pick<WorkflowView, 'id' | 'status' | 'step' | 'checkpoint' | 'browserLogin' | 'publish'>): string {
   const login = wf?.browserLogin ? (wf.browserLogin.opening ? 'opening' : 'login') : '';
-  return wf ? `${wf.id ?? ''}|${wf.status ?? ''}|${wf.step ?? ''}|${wf.checkpoint ? 'cp' : ''}${login}` : '';
+  return wf ? `${wf.id ?? ''}|${wf.status ?? ''}|${wf.step ?? ''}|${wf.checkpoint ? 'cp' : ''}${login}${wf.publish ? 'publish' : ''}` : '';
 }
 
 /**

@@ -96,6 +96,7 @@ export class PublishService {
   async discard(taskId: string): Promise<void> {
     if (this.isBusy(taskId)) throw new HubError(msg('publish.busy'));
     this.h.repo.deletePublishDraft(taskId);
+    this.h.emit({ t: 'publish.view', taskId });
     if (this.h.flowState(taskId) === 'waiting') await this.h.cancelFlow(taskId);
   }
 
