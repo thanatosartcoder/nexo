@@ -758,6 +758,8 @@ export interface DoctorReport {
   repoPath: string;
   checks: DoctorCheck[];
   summary: { ok: number; warn: number; error: number };
+  /** The computer the core runs on, for the diagnostic. */
+  system?: { os: string; release: string; arch: string; node: string };
 }
 
 /** Health of an external CLI tool used by Hub IA (SPEC §12.1 #7). */

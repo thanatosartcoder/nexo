@@ -1285,6 +1285,13 @@ export const es = {
   doctor: {
     aria: 'Nexo Doctor y guía de inicio',
     title: 'Nexo Doctor',
+    diagnostic: {
+      open: 'Copiar diagnóstico',
+      hint: 'Ocultamos tu usuario, tus proyectos y los tokens que reconocemos. Revísalo antes de compartirlo: Nexo no lo envía a ningún sitio.',
+      copy: 'Copiar',
+      copied: 'Copiado',
+      back: 'Volver',
+    },
     subtitle: 'Diagnóstico de CLIs, cuotas de Claude, SQLite y worktrees en 1 clic.',
     guideTitle: 'Puesta a punto rápida',
     guideSubtitle: 'Deja tu entorno listo en menos de un minuto.',

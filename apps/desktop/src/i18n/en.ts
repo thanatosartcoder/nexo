@@ -1284,6 +1284,13 @@ export const en: EnMessages = {
   doctor: {
     aria: 'Nexo Doctor and getting started guide',
     title: 'Nexo Doctor',
+    diagnostic: {
+      open: 'Copy diagnostics',
+      hint: 'We hide your user name, your projects and the tokens we recognize. Check it before sharing: Nexo does not send it anywhere.',
+      copy: 'Copy',
+      copied: 'Copied',
+      back: 'Back',
+    },
     subtitle: 'One-click diagnostics for CLIs, Claude quotas, SQLite and worktrees.',
     guideTitle: 'Quick setup',
     guideSubtitle: 'Get your environment ready in under a minute.',

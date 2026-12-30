@@ -17,7 +17,9 @@ import {
 } from 'lucide-react';
 import type { DoctorCheck, DoctorFixAction } from '@hub/shared';
 import { describeMsg, useT, type MessageKey } from '../i18n';
+import { version } from '../../package.json';
 import { inTauri } from '../state/core';
+import { buildDiagnostic } from '../state/diagnostic';
 import { useHub } from '../state/store';
 import { formatShortcutBadge, useSetupChecks } from '../state/setupChecks';
 import { Pill, cx } from './primitives';
@@ -75,10 +77,13 @@ export function DoctorModal() {
   const [activeTab, setActiveTab] = useState<'doctor' | 'onboarding'>(tab);
   const [fixing, setFixing] = useState<string | undefined>();
   const [copiedId, setCopiedId] = useState<string | undefined>();
+  const [diagnostic, setDiagnostic] = useState<string | undefined>();
 
   useEffect(() => {
     setActiveTab(tab);
   }, [tab]);
+
+  useEffect(() => setDiagnostic(undefined), [open, activeTab]);
 
   useEffect(() => {
     if (!loading) setFixing(undefined);
@@ -120,6 +125,13 @@ export function DoctorModal() {
     void navigator.clipboard?.writeText(cmd).catch(() => undefined);
     setCopiedId(id);
     setTimeout(() => setCopiedId((prev) => (prev === id ? undefined : prev)), 1600);
+  };
+
+  const prepareDiagnostic = async () => {
+    if (!report) return;
+    const status = inTauri() ? await invoke<{ logTail: string[] }>('core_status').catch(() => undefined) : undefined;
+    const { cliTools, repos } = useHub.getState();
+    setDiagnostic(buildDiagnostic({ version, report, cliTools, log: status?.logTail ?? [], repos }));
   };
 
   // Live onboarding completion state
@@ -194,6 +206,27 @@ export function DoctorModal() {
               <p className="py-8 text-center text-sm text-text-muted">
                 {t('doctor.offline')}
               </p>
+            ) : diagnostic !== undefined ? (
+              <div className="space-y-3">
+                <p className="text-xs text-text-muted">{t('doctor.diagnostic.hint')}</p>
+                <textarea
+                  readOnly
+                  aria-label={t('doctor.diagnostic.open')}
+                  rows={16}
+                  spellCheck={false}
+                  value={diagnostic}
+                  className="glass w-full rounded-[14px] p-4 font-mono text-[12.5px] leading-relaxed text-text-2 focus:outline-none"
+                />
+                <div className="flex items-center gap-2">
+                  <Pill variant="cta" className="h-8 text-xs" onClick={() => copyCommand('diagnostic', diagnostic)}>
+                    {copiedId === 'diagnostic' ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedId === 'diagnostic' ? t('doctor.diagnostic.copied') : t('doctor.diagnostic.copy')}
+                  </Pill>
+                  <Pill className="h-8 text-xs" onClick={() => setDiagnostic(undefined)}>
+                    {t('doctor.diagnostic.back')}
+                  </Pill>
+                </div>
+              </div>
             ) : (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-line bg-surface px-4 py-3">
@@ -373,9 +406,16 @@ export function DoctorModal() {
 
         <footer className="flex items-center justify-between border-t border-line px-5 py-3 text-xs text-text-muted">
           <span className="truncate font-mono text-[11px]">{report?.repoPath ?? ''}</span>
-          <Pill className="h-8 text-xs" onClick={closeDoctor}>
-            {t('common.close')}
-          </Pill>
+          <div className="flex shrink-0 items-center gap-2">
+            {activeTab === 'doctor' && mode === 'live' && report && diagnostic === undefined && (
+              <Pill className="h-8 text-xs" onClick={() => void prepareDiagnostic()}>
+                <Copy size={12} /> {t('doctor.diagnostic.open')}
+              </Pill>
+            )}
+            <Pill className="h-8 text-xs" onClick={closeDoctor}>
+              {t('common.close')}
+            </Pill>
+          </div>
         </footer>
       </div>
     </div>

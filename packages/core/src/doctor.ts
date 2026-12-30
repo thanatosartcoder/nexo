@@ -1,5 +1,5 @@
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, release } from 'node:os';
 import { join } from 'node:path';
 import { execProgram } from '@hub/adapters';
 import type { GlobalDb, HubDb } from '@hub/db';
@@ -434,5 +434,6 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     repoPath: opts.repoPath,
     checks,
     summary,
+    system: { os: process.platform, release: release(), arch: process.arch, node: process.version },
   };
 }
