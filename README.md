@@ -157,6 +157,20 @@ The same index gives agents a building's **key files** when they start a task, p
 - **A checkpoint card shows what the step did**: what the agent did and left pending, the risks it saw, the files it changed with `+/−`, the test result and the tokens, plus «View step diff» for exactly that step's changes.
 - **You decide how it continues**: approve with instructions for the next step, redo this step with your corrections, edit the next step's instructions or skip it. Comments on the step diff redo the step with them.
 
+### Publish step
+
+End a flow with a **Publish** step, or press **Publish…** on any task that has already run. Nexo prepares the pull request and waits for you.
+
+1. In a flow, an agent reads the changes and writes a draft: title, description, commit message and branch name. From a task, Nexo prepares a basic one without spending tokens.
+2. The card shows the draft, the target and the files. Edit what you want and untick what should stay out. Files that look like secrets (`.env`, keys) start unticked.
+3. Press **Publish as a draft**. Only then does Nexo commit, push the branch and open the pull request as a draft, or update the one the branch already has.
+
+If something fails, the card says at which step and keeps what was done: publishing again continues from there. When a git hook rejects the change, **Send to an agent** has it fixed and the card comes back.
+
+- Nexo never forces a push, skips hooks or pushes to the target or to a protected branch.
+- It publishes to the `origin` remote only. Pull requests from forks are not supported, and the step cannot go inside a parallel step.
+- It uses your `gh` session, like the PRs screen.
+
 ### Browser testing
 
 A Tester or custom step can open your app in a browser and check the task on screen. It is off by default.
