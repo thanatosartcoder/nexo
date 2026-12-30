@@ -215,7 +215,7 @@ export function DoctorModal() {
                   rows={16}
                   spellCheck={false}
                   value={diagnostic}
-                  className="glass w-full rounded-[14px] p-4 font-mono text-[12.5px] leading-relaxed text-text-2 focus:outline-none"
+                  className="w-full rounded-[14px] border border-line bg-surface p-4 font-mono text-[12.5px] leading-relaxed text-text-2 focus:outline-none"
                 />
                 <div className="flex items-center gap-2">
                   <Pill variant="cta" className="h-8 text-xs" onClick={() => copyCommand('diagnostic', diagnostic)}>
