@@ -1,9 +1,10 @@
 mod core;
 mod editor;
 mod i18n;
+mod shell_path;
 
 use core::{CoreManager, CoreStatus};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -130,17 +131,7 @@ fn find_cli(bin: &str) -> Option<PathBuf> {
   if !bin.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
     return None;
   }
-  let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-  if let Ok(out) = Command::new(shell).args(["-lc", &format!("command -v {bin}")]).output() {
-    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if !p.is_empty() && Path::new(&p).exists() {
-      return Some(PathBuf::from(p));
-    }
-  }
-  ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
-    .iter()
-    .map(|dir| Path::new(dir).join(bin))
-    .find(|p| p.exists())
+  shell_path::find(bin)
 }
 
 /// Opens a Hub IA worktree in the user's editor or Terminal (Fase 7.2, 9.4).
