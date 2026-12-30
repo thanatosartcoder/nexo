@@ -274,7 +274,7 @@ steps:
     model: gemini-4-hydrogen
 ```
 
-Roles: `planner`, `investigator`, `implementer`, `reviewer`, `tester`, `docs`, `arena` (2–3 modelos en paralelo; el usuario elige el mejor) y `custom`.
+Roles: `planner`, `investigator`, `implementer`, `reviewer`, `tester`, `docs`, `arena` (2–3 modelos en paralelo; el usuario elige el mejor), `approval` (espera a la persona), `publish` (un agente entrega el borrador del PR con `write_publish_draft` y el flujo se detiene en la tarjeta Publicar; solo la persona publica) y `custom`.
 
 ### 9.2 Creación (tres caminos, todos en la UI)
 1. **Describirlo en palabras** → un LLM genera el YAML → vista previa editable.
@@ -467,6 +467,11 @@ CREATE TABLE memory_chunks (id TEXT PRIMARY KEY, source TEXT, text TEXT);  -- + 
 CREATE TABLE city_buildings (
   module TEXT PRIMARY KEY, x REAL, y REAL, w REAL, d REAL,
   loc INTEGER, files INTEGER, churn30d INTEGER, floors_earned INTEGER DEFAULT 0, updated_at TEXT
+);
+
+CREATE TABLE publish_drafts (  -- borrador del PR de una tarea; se borra al publicar, descartar o fusionar
+  task_id TEXT PRIMARY KEY, title TEXT, body TEXT, commit_message TEXT, branch TEXT,
+  base TEXT, excluded TEXT, failure TEXT, author_model TEXT, at TEXT
 );
 
 CREATE TABLE xp_events (id INTEGER PRIMARY KEY, kind TEXT, amount INTEGER, ref TEXT, at TEXT);

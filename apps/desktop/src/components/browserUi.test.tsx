@@ -51,7 +51,7 @@ describe('browser testing fields', () => {
     const after = (role: string) => ({ ...step, ...roleChange(step, role, 'm') }).browser;
     expect(after('custom')).toBe(true);
     expect(after('tester')).toBe(true);
-    for (const role of ['implementer', 'reviewer', 'arena', 'approval']) expect(after(role), role).toBeUndefined();
+    for (const role of ['implementer', 'reviewer', 'arena', 'approval', 'publish']) expect(after(role), role).toBeUndefined();
   });
   it('settings warn about a password among the allowed sites', () => {
     Object.assign(initial, { settings: { browser: { hosts: ['a.test', 'https://me:secret@b.test'] } } });

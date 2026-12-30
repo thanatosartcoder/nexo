@@ -18,6 +18,13 @@ export const ROLE_GUIDE_EN: Record<FlowRole, string> = {
   docs: 'You are the documenter. Update the affected documentation (README, comments, CONTEXT.md) briefly and precisely.',
   arena: 'Several models solve the same step in parallel; the user picks the best result.',
   approval: 'Pause the flow until the user approves or asks for changes. Uses no tokens.',
+  publish: [
+    "You prepare the publication of this task's work. You do not publish it: Nexo commits, pushes and opens the pull request after the person reviews your draft.",
+    'Read all the changes, committed or not (git status, git diff, git log), and the previous handoffs.',
+    'Look for the conventions of the project: CLAUDE.md, CONTRIBUTING, the pull request template and the latest commits and branch names.',
+    "Then call write_publish_draft with the title, the description, the commit message and the branch name. The branch must contain the task's ticket when there is one. Write them in the language the project uses.",
+    'Do not change code, commit, push, switch branches or use gh. If the work should not be published, call report_step_result with { ok: false, reason }.',
+  ].join('\n'),
   custom: 'Follow the instructions of this step.',
 };
 
@@ -41,6 +48,7 @@ export const ROLE_NAME_EN: Record<FlowRole, string> = {
   docs: 'Docs',
   arena: 'Arena',
   approval: 'Approval',
+  publish: 'Publish',
   custom: 'Custom',
 };
 
@@ -69,7 +77,7 @@ export const GENERATE_PROMPT_EN = {
   intro: 'Design a workflow of coding agents for Nexo from the user description.',
   steps: 'Each step is run by an agent in the same worktree and hands its context to the next one.',
   roles:
-    'Roles: planner (plan by file, no code), investigator (finds the cause), implementer (writes the code), reviewer (reviews the diff), tester (tests), docs (documentation), custom (needs instructions).',
+    'Roles: planner (plan by file, no code), investigator (finds the cause), implementer (writes the code), reviewer (reviews the diff), tester (tests), docs (documentation), publish (last step: drafts the pull request, which the person reviews and publishes; only when the description asks for a PR), custom (needs instructions).',
   models: (list: string) => `Available models (use only these ids): ${list}.`,
   rules: (lang: ReplyLanguage) =>
     `Rules: cheap steps (simple tests, docs) use light models; planning and reviewing, strong models. Make the reviewer a different provider from the implementer. Put a fallback from another provider on every step. Manual trigger unless the description asks for something else (schedule uses a 5-field cron and task = title of the task it creates). Short name in ${LANGUAGE_NAME[lang]}. Write the description, the schedule task title and the brief step instructions in ${LANGUAGE_NAME[lang]}.`,

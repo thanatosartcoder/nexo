@@ -55,6 +55,7 @@ import { MAX_RULES_BLOCK_CHARS, PromptLibrary, applyLibraryCommand, type Library
 import { Arenas } from './arena';
 import { PullRequestWatcher, prTaskDescription } from './pull-requests';
 import { PrPanelService, hasRunningChecks, stripAnsi, type GhProbe } from './pr-panel';
+import { PublishService } from './publish';
 import { TASK_CONFLICT_KEY_PREFIX, errorKey } from './fix-key';
 import { AutomationService, isFailedCheck } from './automation';
 import { TriggerWatcher } from './triggers';
@@ -239,6 +240,7 @@ export class Orchestrator {
   readonly pullRequests: PullRequestWatcher;
   readonly triggers: TriggerWatcher;
   private readonly prPanel: PrPanelService;
+  private readonly publish: PublishService;
   /** The automatic mode (Fase 22 §5): sends errors to an agent on its own. */
   readonly automation: AutomationService;
   private prWatch: {
@@ -421,6 +423,28 @@ export class Orchestrator {
       locale: () => this.locale(),
     });
     this.prPanel = new PrPanelService(cfg.repoPath, cfg.ghBin ?? 'gh', cfg.ghProbe);
+    this.publish = new PublishService({
+      repoPath: cfg.repoPath,
+      repo: this.repo,
+      gh: this.prPanel,
+      emit: (e) => this.emit(e),
+      worktrees: () => this.useWorktrees,
+      // The status covers an agent that is still being prepared.
+      taskBusy: (taskId) => !!this.runningFor(taskId) || !!this.arenas.openFor(taskId) || this.repo.taskRow(taskId)?.status === 'running',
+      doneList: (taskId) => this.store.getHandoff(taskId)?.payload.done ?? [],
+      flowState: (taskId) => this.workflows.publishState(taskId),
+      cancelFlow: async (taskId) => {
+        await this.workflows.cancel(taskId);
+        // Not publishing is not undoing: the work stays for review.
+        this.repo.updateTask(taskId, { status: 'review' });
+        this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
+      },
+      startFix: async (taskId, output) => {
+        if (this.workflows.publishState(taskId) === 'waiting') return this.workflows.fixPublish(taskId, output);
+        await this.startRun(taskId, { prompt: AGENT.publishFixTask(this.repo.taskRow(taskId)!.title, output) });
+      },
+      onPublished: (taskId, pr) => this.onPublished(taskId, pr),
+    });
     this.triggers = new TriggerWatcher({
       db: cfg.db,
       repoPath: cfg.repoPath,
@@ -875,6 +899,18 @@ export class Orchestrator {
           break;
         case 'task.file':
           this.taskFile(cmd.taskId, cmd.file);
+          break;
+        case 'publish.open':
+          await this.publish.open(cmd.taskId, cmd.base);
+          break;
+        case 'publish.send':
+          await this.publish.send(cmd.taskId, cmd.input);
+          break;
+        case 'publish.discard':
+          await this.publish.discard(cmd.taskId);
+          break;
+        case 'publish.fix':
+          await this.publish.fix(cmd.taskId);
           break;
         case 'task.diff':
           this.emit({ t: 'task.diff', diff: await this.diff(cmd.taskId) });
@@ -1355,6 +1391,7 @@ export class Orchestrator {
     if (pending) await pending;
     const row = this.repo.taskRow(taskId);
     if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    this.refusePublishing(taskId);
     // Arena contenders and parallel workflow branches run side by side; anything else waits for the task's run.
     if (!opts.arena && !opts.worktreeKey && this.runningFor(taskId)) throw new HubError(msg('flow.taskAlreadyRunning'));
     if (!opts.arena && this.arenas.openFor(taskId)) throw new HubError(msg('task.arenaOpen'));
@@ -1386,6 +1423,8 @@ export class Orchestrator {
     if (step?.browser && !(await this.cfg.browser?.isOpen(taskId))) throw new HubError(msg('flow.browserWindowClosed'));
     // Paused, cancelled or launched again while all that was awaited. A browser step awaits nothing from here to its agent.
     const browserEndpoint = this.browserEndpoint(taskId, step);
+    // The worktree took a while to create, and the person may have published meanwhile.
+    this.refusePublishing(taskId);
 
     const runId = newId('run');
     this.repo.insertRun({
@@ -1433,7 +1472,7 @@ export class Orchestrator {
       prompt,
       model: model.model,
       cwd,
-      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview, browserEndpoint),
+      mcpConfigPath: step?.contextHub === false ? undefined : this.writeMcpConfig(runId, taskId, model.model, step?.workflow?.runId, prReview, browserEndpoint, step?.role === 'publish'),
       systemAppend: [baseSystem, AGENT.replyLanguage(this.locale()), login && AGENT.browserTarget(login.url), graphBlock?.text, rulesBlock].filter(Boolean).join('\n\n'),
       effort: this.routing.settings().effort,
       browser: !!browserEndpoint,
@@ -2051,6 +2090,7 @@ export class Orchestrator {
   private async merge(taskId: string): Promise<void> {
     const row = this.repo.taskRow(taskId);
     if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    this.refusePublishing(taskId);
     if (this.runningFor(taskId)) throw new HubError(msg('merge.waitRun'));
     if (this.arenas.openFor(taskId)) throw new HubError(msg('merge.arenaOpen'));
     if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new HubError(msg('merge.flowRunning'));
@@ -2068,6 +2108,7 @@ export class Orchestrator {
     }
     const { target, files } = merged;
     this.workflows.onMerged(taskId);
+    this.repo.deletePublishDraft(taskId);
     this.repo.updateTask(taskId, { status: 'done' });
     this.onTaskDone(taskId);
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
@@ -2090,6 +2131,7 @@ export class Orchestrator {
     if (!this.useWorktrees) throw new HubError(msg('task.noWorktrees'));
     const row = this.repo.taskRow(taskId);
     if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    this.refusePublishing(taskId);
     if (this.runningFor(taskId)) throw new HubError(msg('flow.taskBusy'));
     if (this.repo.openWorkflowFor(taskId)?.status === 'running') throw new HubError(msg('task.flowRunning'));
 
@@ -2118,10 +2160,12 @@ export class Orchestrator {
   private async discard(taskId: string): Promise<void> {
     const row = this.repo.taskRow(taskId);
     if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
+    this.refusePublishing(taskId);
     if (this.runningFor(taskId)) throw new HubError(msg('task.stopBeforeDiscard'));
     if (this.repo.openWorkflowFor(taskId)) await this.workflows.cancel(taskId);
     this.shells.close(taskId);
     if (this.useWorktrees) await removeTaskWorktree(this.cfg.repoPath, taskId);
+    this.repo.deletePublishDraft(taskId);
     this.repo.updateTask(taskId, { status: 'todo' });
     this.emit({ t: 'task.updated', task: this.repo.task(taskId)! });
     this.emit({ t: 'task.diff', diff: { taskId, available: false, ...diffReason(msg('diff.discarded')), files: [] } });
@@ -2129,7 +2173,7 @@ export class Orchestrator {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false, browserEndpoint?: string): string {
+  private writeMcpConfig(runId: string, taskId: string, model: string, workflowRunId?: string, prReview = false, browserEndpoint?: string, publish = false): string {
     const dir = join(this.cfg.repoPath, '.hub', 'runs', runId);
     mkdirSync(dir, { recursive: true });
     const args = [this.cfg.contextHubEntry, '--db', this.cfg.dbPath, '--repo', this.cfg.repoPath];
@@ -2140,6 +2184,7 @@ export class Orchestrator {
       env.HUB_WORKFLOW_RUN_ID = workflowRunId;
     }
     if (prReview) env.HUB_PR_REVIEW = '1';
+    if (publish) env.HUB_PUBLISH = '1';
     const servers: Record<string, object> = { 'context-hub': { command: process.execPath, args, env } };
     if (browserEndpoint) {
       const shots = this.browserDir(runId);
@@ -3042,6 +3087,19 @@ export class Orchestrator {
         msg: m,
       });
     }
+  }
+
+  /** Links the PR to its task: CI and review fixes reuse this worktree, and no "new PR" flow starts for it. */
+  private async onPublished(taskId: string, pr: { number: number; url: string; title: string }): Promise<void> {
+    this.cfg.db
+      .prepare('INSERT OR REPLACE INTO pull_requests (number, title, url, head_oid, task_id, flow, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(pr.number, pr.title, pr.url, null, taskId, null, now());
+    this.track(this.refreshPrList('open', true).catch(() => undefined));
+    await this.workflows.published(taskId);
+  }
+
+  private refusePublishing(taskId: string): void {
+    if (this.publish.isBusy(taskId)) throw new HubError(msg('publish.busy'));
   }
 
   private async handlePrCreate(cmd: { title: string; body?: string; head: string; base?: string; draft?: boolean }): Promise<void> {

@@ -48,6 +48,16 @@ export const AGENT = {
   autoSwitchNote: (from: string): string => `Automatic provider switch: ${from} ran out of quota. Continue the task.`,
   undoSwitchNote: 'The user undid the provider switch: you continue the task.',
 
+  /** Outside a flow: a hook stopped the publication. */
+  publishFixTask: (title: string, output: string): string =>
+    [
+      `Nexo tried to publish the task "${title}" and a git hook of the project rejected it. Nothing was pushed.`,
+      '', 'Hook output:', '```', output.trim() || '(no output)', '```', '',
+      'Instructions:',
+      '- Reproduce the failure with the command the hook runs and fix its cause in this worktree.',
+      '- Do not commit, push, skip or change the hooks: the person publishes again from Nexo.',
+    ].join('\n'),
+
   mergeConflictTask: (a: { target: string; title: string; files: string[] }): string =>
     [
       `Resolve merge conflicts when bringing branch \`${a.target}\` into the worktree of the task "${a.title}".`,
@@ -175,6 +185,12 @@ export const AGENT = {
     retry: (label: string, attempt: number, max: number, reason: string): string =>
       `Retry after failure in ${label} (attempt ${attempt}/${max}): ${reason}. Review the handoff and fix the problem.`,
     modelFailed: (error: string | undefined): string => `The previous model failed (${error ?? 'no detail'}). Continue the step.`,
+    publishRejected: (output: string): string =>
+      [
+        'The person tried to publish and a git hook of the project rejected it. Nothing was pushed. This time you may change code: reproduce the failure with the command the hook runs and fix its cause.',
+        `Hook output:\n\`\`\`\n${output.trim() || '(no output)'}\n\`\`\``,
+        'Do not commit, push, skip or change the hooks. The person may have edited the draft: call write_publish_draft again only if your fix changes what it says.',
+      ].join('\n\n'),
     stepBudgetExhausted: (model: string): string => `Step budget exhausted with ${model}. Finish the step concisely.`,
     browserBlocked: (reason: string): string => `Your previous check was blocked (${reason}). The person logged in again: check the task from the start.`,
   },

@@ -55,6 +55,7 @@ import type {
   WorkflowView,
   WorkspaceProfile,
 } from './types';
+import type { PublishInput, PublishPhase, PublishView } from './publish';
 
 /** Events from core to UI (SPEC §14, plus snapshot/task.updated/workflow.updated for state sync). */
 /** One row of the priority table as the router would walk it now (`key` is 'default' or the row's levels). */
@@ -169,6 +170,10 @@ export type HubEvent =
   | { t: 'shell.closed'; taskId: string; code?: number }
   | { t: 'workspace.profiles'; profiles: WorkspaceProfile[]; repos: RepoRef[] }
   | { t: 'task.diff'; diff: TaskDiff }
+  /** The publish card of a task: what `publish.open` answers, and each change after it. */
+  | { t: 'publish.view'; taskId: string; view?: PublishView; error?: Msg }
+  | { t: 'publish.phase'; taskId: string; phase: PublishPhase }
+  | { t: 'publish.done'; taskId: string; number: number; url: string }
   | { t: 'git.branches'; current?: string; branches: string[] }
   | { t: 'cli.status'; tools: CliToolStatus[] }
   /** System & workspace diagnostic report (Plan 4, Fase 14.3). */
@@ -281,6 +286,13 @@ export type HubCommand =
   /** Read a Markdown file or image of the task's worktree for its preview; answers with the `task.file` event. */
   | { c: 'task.file'; taskId: string; file: string }
   | { c: 'workflow.reject'; workflowRunId: string; note: string }
+  /** Build the publish card. `base` recomputes the file list against another target. */
+  | { c: 'publish.open'; taskId: string; base?: string }
+  /** The person pressed Publish: the only command that commits, pushes and opens the PR. */
+  | { c: 'publish.send'; taskId: string; input: PublishInput }
+  | { c: 'publish.discard'; taskId: string }
+  /** Send the hook error of the last attempt to an agent. */
+  | { c: 'publish.fix'; taskId: string }
   | { c: 'task.diff'; taskId: string }
   | { c: 'game.claim'; goalId: string; week: string }
   | { c: 'cosmetic.equip'; id: string; equipped: boolean }

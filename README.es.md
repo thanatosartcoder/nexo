@@ -157,6 +157,20 @@ El mismo índice da a los agentes los **archivos clave** del edificio al empezar
 - **Una tarjeta de punto de control enseña qué hizo el paso**: lo que hizo el agente y lo que dejó pendiente, los riesgos que vio, los archivos que cambió con `+/−`, el resultado de los tests y los tokens, y «Ver diff del paso» con exactamente los cambios de ese paso.
 - **Tú decides cómo sigue**: aprobar con instrucciones para el siguiente paso, rehacer este paso con tus correcciones, editar las instrucciones del siguiente o saltarlo. Los comentarios en el diff del paso rehacen el paso con ellos.
 
+### Paso Publicar
+
+Termina un flujo con un paso **Publicar**, o pulsa **Publicar…** en cualquier tarea que ya haya corrido. Nexo prepara el pull request y te espera.
+
+1. En un flujo, un agente lee los cambios y escribe un borrador: título, descripción, mensaje de commit y nombre de rama. Desde una tarea, Nexo prepara uno básico sin gastar tokens.
+2. La tarjeta muestra el borrador, el destino y los archivos. Edita lo que quieras y desmarca lo que no deba entrar. Los archivos que parecen secretos (`.env`, claves) empiezan desmarcados.
+3. Pulsa **Publicar como borrador**. Solo entonces Nexo hace el commit, sube la rama y abre el pull request como borrador, o actualiza el que la rama ya tenga.
+
+Si algo falla, la tarjeta dice en qué paso y conserva lo hecho: publicar otra vez sigue desde ahí. Cuando un hook de git rechaza el cambio, **Enviar a un agente** lo manda a arreglar y la tarjeta vuelve.
+
+- Nexo nunca fuerza una subida, ni se salta los hooks, ni sube a la rama de destino o a una protegida.
+- Solo publica en el remoto `origin`. No admite pull requests de forks, y el paso no puede ir dentro de un paso en paralelo.
+- Usa tu sesión de `gh`, como la pantalla de PRs.
+
 ### Pruebas en el navegador
 
 Un paso Tester o personalizado puede abrir tu aplicación en un navegador y comprobar la tarea en pantalla. Está apagado por defecto.

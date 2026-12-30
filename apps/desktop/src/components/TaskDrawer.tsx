@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
+import { ArrowRightLeft, Check, CheckSquare, Clock, Code2, Copy, ExternalLink, GitBranch, GitCompare, GitPullRequestCreate, LayoutGrid, Loader2, Maximize2, Minimize2, Minus, Pause, Pencil, Play, Plus, Route, Square, Swords, Terminal as TerminalIcon, X } from 'lucide-react';
 import { appendChecklistItem, parseChecklist, toggleChecklistItem, type HubCommand, type ModelRef, type ReviewDraft, type Run, type Task } from '@hub/shared';
 import { color, providerColor } from '@hub/ui';
 import { openWorktree } from '../state/openWorktree';
@@ -12,6 +12,7 @@ import { Pill, ProviderBadge, Toggle, cx } from './primitives';
 import { BrowserLoginCard } from './BrowserLoginCard';
 import { BrowserReportCard } from './BrowserReportCard';
 import { CheckpointCard } from './CheckpointCard';
+import { PublishCard } from './PublishCard';
 import { PromptPickerButton, SlashPromptMenu, appendPromptText, type PromptContext } from './PromptPicker';
 import { RuleChipsPicker } from './RuleChipsPicker';
 import { StatusBadge } from './TaskCard';
@@ -138,7 +139,9 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
           ))}
         </ol>
         {wf.note && <p className="mt-2 text-[12px] text-warning">{describeMsg(wf.noteMsg, wf.note)}</p>}
-        {wf.status === 'waiting_approval' && wf.id && wf.browserLogin ? (
+        {wf.status === 'waiting_approval' && wf.publish ? (
+          <PublishCard taskId={taskId} live={live} />
+        ) : wf.status === 'waiting_approval' && wf.id && wf.browserLogin ? (
           <BrowserLoginCard wf={wf as typeof wf & { browserLogin: NonNullable<typeof wf.browserLogin> }} live={live} />
         ) : wf.status === 'waiting_approval' && wf.id && wf.checkpoint ? (
           <CheckpointCard wf={wf as typeof wf & { checkpoint: NonNullable<typeof wf.checkpoint> }} live={live} />
@@ -220,6 +223,21 @@ export function FlowSection({ taskId, busy }: { taskId: string; busy: boolean })
         <Toggle checked={supervised} label={t('tasks.flow.supervised')} onChange={setSupervised} disabled={!live} />
       </div>
     </div>
+  );
+}
+
+/** The publish card outside a flow, from any task that already ran. */
+function PublishSection({ taskId, live }: { taskId: string; live: boolean }) {
+  const t = useT();
+  const inFlow = useHub((s) => s.workflows.some((w) => w.taskId === taskId && (w.status === 'running' || w.status === 'paused' || w.status === 'waiting_approval')));
+  // Still open after an agent fixed a hook error, which hides this section while it runs.
+  const [open, setOpen] = useState(() => !!useHub.getState().publish[taskId]);
+  if (inFlow) return null;
+  if (open) return <PublishCard taskId={taskId} live={live} onClose={() => setOpen(false)} />;
+  return (
+    <Pill disabled={!live} onClick={() => setOpen(true)}>
+      <GitPullRequestCreate size={14} /> {t('tasks.publish.open')}
+    </Pill>
   );
 }
 
@@ -431,7 +449,7 @@ export function TaskDrawer() {
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
   const drag = useRef<{ startX: number; base: number } | undefined>(undefined);
   const needsYou = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && w.status === 'waiting_approval'));
-  const waitingLogin = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && !!w.browserLogin));
+  const waitingCard = useHub((s) => s.workflows.some((w) => w.taskId === s.openTaskId && (!!w.browserLogin || !!w.publish)));
   const [consoleExpanded, setConsoleExpanded] = useState(false);
   const [rawOutput, setRawOutput] = useRawOutput();
   const [editingDetails, setEditingDetails] = useState(false);
@@ -1090,6 +1108,7 @@ export function TaskDrawer() {
         <FlowSection taskId={task.id} busy={!!running} />
         {task.reviewDraft && <ReviewDraftCard draft={task.reviewDraft} />}
         {task.browserReport && <BrowserReportCard report={task.browserReport} active={running?.id === task.browserReport.runId} />}
+        {latest && !running && <PublishSection key={task.id} taskId={task.id} live={live} />}
 
         {running ? (
           <Pill onClick={() => send({ c: 'run.cancel', runId: running.id })} disabled={!live}>
@@ -1108,8 +1127,8 @@ export function TaskDrawer() {
                 send({ c: 'task.update', taskId: task.id, model: v || null });
               }}
             />
-            {/* A flow waiting for the login starts only from its card. */}
-            {!waitingLogin && (
+            {/* A flow waiting for the login or the publication goes on only from its card. */}
+            {!waitingCard && (
               <Pill variant="cta" disabled={!live} onClick={() => send({ c: 'run.start', taskId: task.id })}>
                 <Play size={14} /> {latest ? t('tasks.drawer.resume') : t('tasks.drawer.start')}
               </Pill>

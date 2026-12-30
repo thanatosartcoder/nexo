@@ -11,7 +11,7 @@ export type Phrase =
   | 'read' | 'folder' | 'search' | 'edit' | 'write' | 'plan' | 'helper' | 'web'
   | 'command' | 'runTests' | 'check' | 'build' | 'install' | 'gitLook' | 'commit' | 'git' | 'github'
   | 'pageOpen' | 'pageBack' | 'pageLook' | 'pageFind' | 'pageClick' | 'pageType' | 'pageWait' | 'pageSize' | 'pageLogs' | 'pageShot' | 'pageOther'
-  | 'projectNotes' | 'memorySearch' | 'handoffRead' | 'handoffWrite' | 'decision' | 'stepResult' | 'testReport' | 'tool'
+  | 'projectNotes' | 'memorySearch' | 'handoffRead' | 'handoffWrite' | 'decision' | 'stepResult' | 'testReport' | 'publishDraft' | 'tool'
   | 'denied' | 'deniedChained' | 'deniedNotListed' | 'failed' | 'commandFailed' | 'continuing'
   | 'tests' | 'testsPassed' | 'testsFailed';
 
@@ -52,7 +52,7 @@ const TOOLS: Record<string, Phrase> = {
   bash: 'command', shell: 'command', run_shell_command: 'command', run_command: 'command', exec: 'command', execute: 'command',
   todowrite: 'plan', update_steps: 'plan', task: 'helper', agent: 'helper',
   get_project_context: 'projectNotes', search_memory: 'memorySearch', get_handoff: 'handoffRead', write_handoff: 'handoffWrite',
-  save_decision: 'decision', report_step_result: 'stepResult', write_browser_report: 'testReport',
+  save_decision: 'decision', report_step_result: 'stepResult', write_browser_report: 'testReport', write_publish_draft: 'publishDraft',
   browser_navigate: 'pageOpen', browser_navigate_back: 'pageBack', browser_snapshot: 'pageLook', browser_find: 'pageFind',
   browser_click: 'pageClick', browser_hover: 'pageClick', browser_type: 'pageType', browser_fill_form: 'pageType',
   browser_select_option: 'pageType', browser_press_key: 'pageType', browser_wait_for: 'pageWait', browser_resize: 'pageSize',

@@ -11,6 +11,7 @@ export type Role =
   | 'docs'
   | 'arena'
   | 'approval'
+  | 'publish'
   | 'parallel'
   | 'custom';
 
@@ -359,6 +360,8 @@ export interface WorkflowView {
   checkpoint?: CheckpointView;
   /** Set while a browser step waits for the person to log in (Fase 27). */
   browserLogin?: BrowserLoginView;
+  /** Set while a publish step waits for the person to review the card and publish. */
+  publish?: true;
 }
 
 /** One flow validation issue (same shape as @hub/workflows FlowIssue): `msg` lets the UI translate it. */

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HashEmbedder } from '@hub/context-hub';
 import { openDb, openGlobalDb } from '@hub/db';
-import type { HubEvent, PrCheckRun, PrReviewComment } from '@hub/shared';
+import { HubError, type HubEvent, type PrCheckRun, type PrReviewComment } from '@hub/shared';
 import { Orchestrator } from './orchestrator';
 import { Workspace } from './workspace';
 import { fakeAdapter, fixture, gitRepo } from './test-helpers';
@@ -425,6 +425,41 @@ describe('pr-panel pure helpers', () => {
 });
 
 describe('PrPanelService', () => {
+  describe('publishing', () => {
+    const answering = (reply: (args: string[]) => { ok?: boolean; stdout?: string; stderr?: string }) => {
+      const calls: string[][] = [];
+      const probe: GhProbe = async (_bin, args) => (calls.push(args), { ok: true, stdout: '', stderr: '', ...reply(args) });
+      return { calls, svc: new PrPanelService('/repo', 'gh', probe) };
+    };
+
+    it('finds the open PR of a branch and ignores a fork with the same branch name', async () => {
+      const pr = { number: 7, url: 'https://github.com/acme/app/pull/7', title: 'T', body: 'B', baseRefName: 'main' };
+      const { svc, calls } = answering(() => ({ stdout: JSON.stringify([{ ...pr, number: 6, isCrossRepository: true }, { ...pr, isCrossRepository: false }]) }));
+      expect(await svc.openPr('feature/x')).toEqual({ number: 7, url: pr.url, title: 'T', body: 'B', base: 'main' });
+      expect(calls[0]!.slice(0, 6)).toEqual(['pr', 'list', '--head', 'feature/x', '--state', 'open']);
+      expect(await answering(() => ({ stdout: '[]' })).svc.openPr('x')).toBeUndefined();
+    });
+
+    it('treats a branch GitHub does not have as unprotected, and any other failure as a failure', async () => {
+      const { svc, calls } = answering(() => ({ stdout: 'true\n' }));
+      expect(await svc.isProtected('release/2')).toBe(true);
+      expect(calls[0]).toEqual(['api', 'repos/{owner}/{repo}/branches/release%2F2', '--jq', '.protected']);
+      expect(await answering(() => ({ ok: false, stderr: 'gh: Branch not found (HTTP 404)' })).svc.isProtected('new')).toBe(false);
+      await expect(answering(() => ({ ok: false, stderr: 'HTTP 502' })).svc.isProtected('x')).rejects.toBeInstanceOf(HubError);
+    });
+
+    it('updates title, body and base, keeping a value that starts with @ as text', async () => {
+      const { svc, calls } = answering(() => ({ stdout: '{}' }));
+      await svc.update(7, { title: 'T', body: '@file', base: 'main' });
+      expect(calls[0]).toEqual(['api', '--method', 'PATCH', 'repos/{owner}/{repo}/pulls/7', '--raw-field', 'title=T', '--raw-field', 'body=@file', '--raw-field', 'base=main', '--silent']);
+    });
+
+    it('says which branch a PR comes from', async () => {
+      const { svc } = answering(() => ({ stdout: JSON.stringify({ headRefName: 'fix/y', isCrossRepository: true, state: 'OPEN' }) }));
+      expect(await svc.headOf(7)).toEqual({ branch: 'fix/y', open: true, fork: true });
+    });
+  });
+
   it('lists PRs with exact gh arguments, normalizes fields, and caches viewerLogin', async () => {
     const calls: string[][] = [];
     const probe: GhProbe = vi.fn(async (_bin, args) => {

@@ -3,7 +3,7 @@ import { Cron } from 'croner';
 import { z } from 'zod';
 
 /** SPEC §9.1 + Plan 2 Fase 6.2 (approval). */
-export const ROLES = ['planner', 'investigator', 'implementer', 'reviewer', 'tester', 'docs', 'arena', 'approval', 'custom'] as const;
+export const ROLES = ['planner', 'investigator', 'implementer', 'reviewer', 'tester', 'docs', 'arena', 'approval', 'publish', 'custom'] as const;
 
 /**
  * `onFail.goto` may name a role by its label. English labels are the role ids (ROLE_NAME_EN), and saved flows
@@ -93,7 +93,7 @@ export const ParallelStepSchema = z
   .strict()
   .superRefine((g, ctx) => {
     g.parallel.forEach((s, j) => {
-      if (s.role === 'arena' || s.role === 'approval') {
+      if (s.role === 'arena' || s.role === 'approval' || s.role === 'publish') {
         ctx.addIssue({ code: 'custom', path: ['parallel', j, 'role'], message: 'flow.issue.parallelRole' });
       }
       if (s.onFail) {

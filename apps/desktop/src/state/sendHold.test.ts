@@ -19,6 +19,7 @@ describe('sendHold', () => {
       flowHoldKey({ ...waiting, status: 'running' }),
       flowHoldKey({ ...waiting, status: 'running', step: 1 }),
       flowHoldKey({ ...waiting, step: 1, checkpoint: { step: 1 } as never }),
+      flowHoldKey({ ...waiting, publish: true }),
     ];
     expect(new Set(keys).size).toBe(keys.length);
     expect(flowHoldKey(waiting)).toBe(flowHoldKey({ ...waiting }));
