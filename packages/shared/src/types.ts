@@ -815,6 +815,9 @@ export interface WorkspaceProfile {
   favoriteFlows?: string[];
 }
 
+/** Features a system may lack (Windows, stage 1). */
+export type PlatformFeature = 'terminal' | 'browser' | 'claudeQuota';
+
 export interface Snapshot {
   /** 'live' = real orchestrator; 'simulated' = FakeCore. */
   mode: 'live' | 'simulated';
@@ -831,6 +834,8 @@ export interface Snapshot {
   branches?: string[];
   /** Installed CLI tools and login state (SPEC §12.1 #7). */
   cliTools?: CliToolStatus[];
+  /** What this version cannot do on this system; absent or empty when it can do everything. */
+  unsupported?: PlatformFeature[];
   /** Suggested project test command detected from package.json / composer.json (Fase 7.3). */
   detectedTestCommand?: string;
   models: ModelRef[];

@@ -401,6 +401,7 @@ export const MSG_EN = {
   'git.baseBranchMissing': 'Base branch “{branch}” was not found locally or on origin.',
   'git.branchMissing': 'Branch “{branch}” was not found.',
   'git.targetBranchMissing': 'Target branch “{branch}” was not found.',
+  'platform.unavailable': 'Not available on Windows yet.',
   'shell.worktreeMissing': 'The worktree folder does not exist: {path}',
   // Workspace.
   'workspace.folderMissing': 'Folder “{path}” does not exist.',

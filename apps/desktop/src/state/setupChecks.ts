@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { DoctorCheck } from '@hub/shared';
+import { shortcutText } from '../i18n/shortcuts';
 import { useHub } from './store';
 
 /** Setup readiness shared by the Doctor's guide and the first-install welcome. */
@@ -24,10 +25,10 @@ export function useSetupChecks(): {
 export function formatShortcutBadge(raw: string | undefined, off: string): string {
   const s = raw === undefined ? 'CommandOrControl+Alt+N' : raw;
   if (!s) return off;
-  return s
+  return shortcutText(s
     .replace(/CommandOrControl/gi, '⌘')
     .replace(/Shift/gi, '⇧')
     .replace(/Alt|Option/gi, '⌥')
     .replace(/Control/gi, '⌃')
-    .replace(/\+/g, '');
+    .replace(/\+/g, ''));
 }

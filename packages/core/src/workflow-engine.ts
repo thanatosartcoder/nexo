@@ -113,6 +113,8 @@ export interface EngineHost {
   stepDiff?(taskId: string, fromTree: string): Promise<FileDiff[] | undefined>;
   /** Window for browser steps; without it they pause instead of starting (Fase 27). */
   browser?: BrowserHost;
+  /** The system cannot open one yet: a flow that needs it does not start. */
+  browserUnsupported?: boolean;
 }
 
 /** What the login card says about last time; the agent gets `reason`. */
@@ -520,6 +522,7 @@ export class WorkflowEngine {
     const loaded = this.h.library.get(slug);
     if (!loaded) throw new HubError(msg('flow.notFound', { slug }));
     const { flow } = loaded;
+    if (this.h.browserUnsupported && flow.steps.some((s) => !isParallelStep(s) && s.browser)) throw new HubError(msg('platform.unavailable'));
 
     const id = newId('wf');
     const supervised = !opts.auto && (opts.supervised ?? true);

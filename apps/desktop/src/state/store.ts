@@ -35,6 +35,7 @@ import type {
   CityImpact,
   CityRoad,
   CliToolStatus,
+  PlatformFeature,
   DocCandidate,
   DoctorReport,
   FileDiff,
@@ -142,6 +143,8 @@ interface HubState {
   currentBranch?: string;
   branches: string[];
   cliTools: CliToolStatus[];
+  /** What this system cannot do yet. */
+  unsupported: PlatformFeature[];
   detectedTestCommand?: string;
   defaultModel?: ModelRef;
   models: ModelRef[];
@@ -447,6 +450,7 @@ export const useHub = create<HubState>((set, get) => ({
   profiles: [],
   branches: [],
   cliTools: [],
+  unsupported: [],
   tasks: [],
   buildings: [],
   roads: [],
@@ -850,6 +854,7 @@ export const useHub = create<HubState>((set, get) => ({
           currentBranch: s.currentBranch,
           branches: s.branches ?? [],
           ...(s.cliTools ? { cliTools: s.cliTools } : {}),
+          unsupported: s.unsupported ?? [],
           detectedTestCommand: s.detectedTestCommand,
           defaultModel: s.defaultModel,
           tasks: s.tasks,

@@ -1,4 +1,5 @@
 import type { Messages } from './es';
+import { shortcutText } from './shortcuts';
 
 /** English never carries `core.*`: the core already sends English in `msg.message` (plan amendment 3). */
 export type EnMessages = Omit<Messages, 'core'>;
@@ -6,7 +7,7 @@ export type EnMessages = Omit<Messages, 'core'>;
 /** Nested dictionary → flat `a.b.c` map, built once per locale. */
 export function flatten(tree: object, prefix = '', out = new Map<string, string>()): Map<string, string> {
   for (const [k, v] of Object.entries(tree)) {
-    if (typeof v === 'string') out.set(prefix + k, v);
+    if (typeof v === 'string') out.set(prefix + k, shortcutText(v));
     else if (v && typeof v === 'object') flatten(v, `${prefix}${k}.`, out);
   }
   return out;

@@ -8,6 +8,7 @@ import { themeText } from '../../state/themeLabel';
 import { askNotificationPermission, notificationPermission } from '../../state/notifications';
 import { playSound } from '../../state/sounds';
 import { useT, setLocale, useLocale } from '../../i18n';
+import { shortcutText } from '../../i18n/shortcuts';
 import { useHub } from '../../state/store';
 import { Pill, Toggle, cx } from '../../components/primitives';
 import { Lumi } from '../../components/lumi/Lumi';
@@ -223,8 +224,8 @@ export function GeneralSection() {
             {(
               [
                 ['CommandOrControl+Alt+N', t('settings.tray.shortcut.defaultOption')],
-                ['Alt+Shift+N', '⌥⇧N'],
-                ['CommandOrControl+Shift+Space', '⌘⇧Space'],
+                ['Alt+Shift+N', shortcutText('⌥⇧N')],
+                ['CommandOrControl+Shift+Space', shortcutText('⌘⇧Space')],
                 ['', t('settings.tray.shortcut.off')],
               ] as const
             ).map(([value, label]) => {

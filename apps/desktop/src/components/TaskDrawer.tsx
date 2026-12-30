@@ -438,6 +438,7 @@ export function TaskDrawer() {
   const [note, setNote] = useState('');
   const [now, setNow] = useState(Date.now());
   const [consoleTab, setConsoleTab] = useState<'agent' | 'shell'>('agent');
+  const noTerminal = useHub((s) => s.unsupported.includes('terminal'));
   // Side panel, full screen or minimized; the side panel can be dragged sideways (remembered between sessions).
   const [layout, setLayoutState] = useState<DrawerLayout>(readDrawerLayout);
   const layoutRef = useRef(layout);
@@ -1066,14 +1067,16 @@ export function TaskDrawer() {
                 <TerminalIcon size={12} /> {t('tasks.drawer.terminal')}
               </button>
             </div>
-            {consoleTab === 'shell' && (
+            {consoleTab === 'shell' && !noTerminal && (
               <span className="font-mono text-[10.5px] text-text-muted">{t('tasks.drawer.interactive')}</span>
             )}
           </div>
         )}
 
         <div className={cx('flex-1', consoleTab === 'shell' ? 'min-h-[280px]' : 'min-h-[220px]')}>
-          {consoleTab === 'shell' && live ? (
+          {consoleTab === 'shell' && noTerminal ? (
+            <p className="py-8 text-center text-sm text-text-muted">{t('terminal.unavailable')}</p>
+          ) : consoleTab === 'shell' && live ? (
             <WorktreeTerminal taskId={task.id} />
           ) : shown ? (
             <div className="relative h-full">

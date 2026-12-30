@@ -9,6 +9,7 @@ import type {
   Building,
   CityImpact,
   CliToolStatus,
+  PlatformFeature,
   CommandApprovalDecision,
   CommandApprovalRequest,
   FixFailReason,
@@ -105,6 +106,7 @@ import {
 import { WorkflowEngine, type StepContext } from './workflow-engine';
 import { browserVerdict } from './browser-report';
 import { browserMcpServer, findBrowser, installChromium, type BrowserWindows } from './browser-session';
+import { unsupportedFeatures } from './platform-features';
 import { checkAddress, cleanHosts, parseTestUrl } from './browser-target';
 import { CoreRepo, parseRuleSlugs } from './repo';
 import { Routing } from './routing';
@@ -159,6 +161,8 @@ export interface OrchestratorConfig {
   fetchFn?: typeof fetch;
   /** Windows for browser steps, shared by every repository; without it those steps pause (Fase 27). */
   browser?: BrowserWindows;
+  /** Features the system lacks; tests replace it. */
+  unsupported?: PlatformFeature[];
   /** Downloads the browser Doctor offers when there is none; tests replace it. */
   installBrowser?: () => Promise<void>;
 }
@@ -301,8 +305,10 @@ export class Orchestrator {
   private activeImpact?: { kind: 'task' | 'branch'; id: string; label: string; baseBranch: string; files: string[] };
   private cachedBranches: { current?: string; branches: string[] } = { branches: [] };
   private cachedCliTools: CliToolStatus[] = [];
+  private readonly unsupported: PlatformFeature[];
 
   constructor(private readonly cfg: OrchestratorConfig) {
+    this.unsupported = cfg.unsupported ?? unsupportedFeatures();
     this.memory = new Memory(cfg.db, cfg.embedder);
     this.store = new ContextStore(cfg.db, this.memory, cfg.repoPath);
     this.repo = new CoreRepo(cfg.db, (id) => this.modelRef(id), cfg.globalDb, cfg.tokensSince);
@@ -394,6 +400,7 @@ export class Orchestrator {
         isOpen: async (taskId) => (await cfg.browser?.isOpen(taskId)) ?? false,
         close: async (taskId) => cfg.browser?.close(taskId),
       },
+      browserUnsupported: this.unsupported.includes('browser'),
     });
     this.arenas = new Arenas({
       db: cfg.db,
@@ -850,6 +857,7 @@ export class Orchestrator {
           await this.handleTicketImport(cmd.input);
           break;
         case 'shell.open': {
+          if (this.unsupported.includes('terminal')) throw new HubError(msg('platform.unavailable'));
           const wt = taskWorktreePath(this.cfg.repoPath, cmd.taskId);
           const cwd = existsSync(wt) ? wt : this.cfg.repoPath;
           this.shells.open(cmd.taskId, cwd, cmd.cols, cmd.rows);
@@ -1125,6 +1133,7 @@ export class Orchestrator {
       currentBranch: this.cachedBranches.current,
       branches: this.cachedBranches.branches,
       cliTools: this.cachedCliTools,
+      unsupported: this.unsupported,
       detectedTestCommand: detectTestCommand(this.cfg.repoPath),
       models: this.offeredModels(),
       opencodeCatalog: [...this.catalog.values()].filter((m) => m.provider === 'opencode'),
@@ -2577,9 +2586,10 @@ export class Orchestrator {
       local: await this.localDoctorState(settings.local),
       opencodeInstalled: this.cachedCliTools.some((t) => t.id === 'opencode' && t.installed),
       staleSteps,
+      unsupported: this.unsupported,
       // Only for a repository that uses browser tests: a test address, or a saved flow with a browser step.
       // Parallel groups cannot use the browser, so the top-level steps are all there is to look at.
-      ...(settings.browser?.url || this.library.valid().some((f) => f.flow.steps.some((s) => 'browser' in s && s.browser)) ? { browser: { path: findBrowser() } } : {}),
+      ...(!this.unsupported.includes('browser') && (settings.browser?.url || this.library.valid().some((f) => f.flow.steps.some((s) => 'browser' in s && s.browser))) ? { browser: { path: findBrowser() } } : {}),
     });
     this.emit({ t: 'doctor.report', report });
   }
@@ -2598,6 +2608,7 @@ export class Orchestrator {
   private async applyDoctorFix(action: DoctorFixAction): Promise<void> {
     if (action === 'install-browser') return this.installBrowser();
     if (action === 'install-statusline') {
+      if (this.unsupported.includes('claudeQuota')) throw new HubError(msg('platform.unavailable'));
       const res = installClaudeStatusLine();
       this.emit(
         noticeEvent('info', msg(res.backedUp ? 'doctor.statusLineInstalledBackup' : 'doctor.statusLineInstalled', { path: res.scriptPath })),

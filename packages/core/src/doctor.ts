@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execProgram } from '@hub/adapters';
 import type { GlobalDb, HubDb } from '@hub/db';
-import { msg, type CliToolStatus, type DoctorCheck, type DoctorReport, type WorktreeView } from '@hub/shared';
+import { msg, type CliToolStatus, type DoctorCheck, type DoctorReport, type PlatformFeature, type WorktreeView } from '@hub/shared';
 import { AGENT_MIN_CONTEXT } from '@hub/router';
 import { isGitRepo } from './git';
 
@@ -146,6 +146,8 @@ export interface DoctorOptions {
   probe?: ProbeFn;
   /** Local model server state (Fase 19). Without `configured`, no `local.*` check is shown. */
   local?: { configured: boolean; ok: boolean; models: number; url: string; loadedContext?: number };
+  /** Features the system lacks. */
+  unsupported?: PlatformFeature[];
   /** OpenCode is on the PATH (it runs agent tasks on local models). */
   opencodeInstalled?: boolean;
   /** Priority table steps whose model is no longer in the catalog; `row` is `default` or the row key. */
@@ -292,7 +294,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   const usagePath = join(homeDir, '.hub', 'claude-usage.json');
   const quota = { id: 'quota:statusline', category: 'quota' as const, code: 'claudeQuotaMonitor' as const, title: 'Monitor de cuota Claude (statusLine)' };
 
-  if (!claudeCli?.installed) {
+  if (opts.unsupported?.includes('claudeQuota')) {
+    checks.push({ ...quota, status: 'ok', detailMsg: msg('platform.unavailable'), detail: 'Todavía no disponible en Windows.' });
+  } else if (!claudeCli?.installed) {
     checks.push({
       ...quota,
       status: 'ok',

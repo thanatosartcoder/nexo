@@ -1259,6 +1259,7 @@ export const es = {
   },
   terminal: {
     sessionEnded: '[sesión finalizada]',
+    unavailable: 'Todavía no disponible en Windows.',
     restart: 'Reiniciar',
     worktreeLabel: 'Terminal interactiva del worktree',
   },
@@ -2686,6 +2687,7 @@ export const es = {
       branchMissing: 'No encuentro la rama «{branch}».',
       targetBranchMissing: 'No encuentro la rama destino «{branch}».',
     },
+    platform: { unavailable: 'Todavía no disponible en Windows.' },
     shell: { worktreeMissing: 'La carpeta del worktree no existe: {path}' },
     permission: {
       emptyCommand: 'comando vacío',

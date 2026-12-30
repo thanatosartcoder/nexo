@@ -1258,6 +1258,7 @@ export const en: EnMessages = {
   },
   terminal: {
     sessionEnded: '[session ended]',
+    unavailable: 'Not available on Windows yet.',
     restart: 'Restart',
     worktreeLabel: 'Interactive worktree terminal',
   },
