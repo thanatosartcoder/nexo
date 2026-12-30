@@ -1,5 +1,6 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { launch, stop } from '../platform';
 
 type Json = Record<string, unknown>;
 
@@ -25,7 +26,7 @@ export class AcpClient {
     private readonly onNotification: (method: string, params: Json) => void,
     private readonly onRequest: AcpRequestHandler,
   ) {
-    this.child = spawn(bin, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child = launch(bin, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stderr?.on('data', (d: Buffer) => {
       this.stderr = (this.stderr + d.toString()).slice(-8_000);
     });
@@ -60,7 +61,7 @@ export class AcpClient {
   }
 
   kill(signal: NodeJS.Signals = 'SIGTERM'): void {
-    if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill(signal);
+    if (this.child.exitCode === null && this.child.signalCode === null) stop(this.child, signal);
   }
 
   private write(msg: Json): void {

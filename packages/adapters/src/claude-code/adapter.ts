@@ -5,6 +5,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { AdapterEvent, ModelInfo, ProviderAdapter, RunInput, StructuredRequest, UsageEvent } from '@hub/shared';
+import { stop } from '../platform';
 import { probe, spawnLines } from '../process';
 import { ClaudeStreamParser } from './parser';
 import { RUN_CANCELLED } from '../agent-text';
@@ -58,6 +59,8 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
   private readonly bin: string;
   private readonly env?: NodeJS.ProcessEnv;
   private running = new Map<string, ChildProcess>();
+  /** Runs the person stopped: Windows does not report the signal. */
+  private cancelled = new Set<string>();
   private readonly usageFile: string | null;
   private usageSeen = 0;
   /** Reading the quota is a local file read: cheap enough to do every minute. */
@@ -136,8 +139,9 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
         continue;
       }
       this.running.delete(input.runId);
+      const stopped = this.cancelled.delete(input.runId);
       if (!parser.done) {
-        const cancelled = item.signal === 'SIGTERM';
+        const cancelled = stopped || item.signal === 'SIGTERM';
         yield {
           type: 'error',
           message: cancelled ? RUN_CANCELLED : item.stderr.trim() || `claude exited with code ${item.code}`,
@@ -149,7 +153,10 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
   }
 
   async cancel(runId: string): Promise<void> {
-    this.running.get(runId)?.kill('SIGTERM');
+    const child = this.running.get(runId);
+    if (!child) return;
+    this.cancelled.add(runId);
+    stop(child);
   }
 
   /** `claude -p --output-format json --json-schema` puts the object in `structured_output`. */

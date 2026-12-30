@@ -306,6 +306,8 @@ describe('pr-panel pure helpers', () => {
       expect(classifyGhError('zsh: command not found: gh').code).toBe('no-gh');
       expect(classifyGhError('sh: gh: not found').code).toBe('no-gh');
       expect(classifyGhError('gh: not found').code).toBe('no-gh');
+      // What `launch` answers on Windows.
+      expect(classifyGhError('gh was not found on this computer').code).toBe('no-gh');
     });
 
     it('does not misclassify HTTP 404 or resource not-found API responses as no-gh', () => {

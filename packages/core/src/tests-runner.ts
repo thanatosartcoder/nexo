@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { stop } from '@hub/adapters';
 
 export interface TestRunResult {
   ok: boolean;
@@ -64,8 +65,8 @@ export function runProjectTests(command: string, cwd: string, timeoutMs = DEFAUL
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGTERM');
-      setTimeout(() => child.kill('SIGKILL'), 3000).unref?.();
+      stop(child);
+      setTimeout(() => stop(child, 'SIGKILL'), 3000).unref?.();
     }, timeoutMs);
     timer.unref?.();
 

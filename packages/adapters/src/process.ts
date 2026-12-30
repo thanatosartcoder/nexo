@@ -1,5 +1,6 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { launch, stop } from './platform';
 
 export interface SpawnLinesOptions {
   bin: string;
@@ -18,7 +19,7 @@ export type ProcessItem =
  * stdout line by line, then a final exit item with the captured stderr tail.
  */
 export async function* spawnLines(opts: SpawnLinesOptions): AsyncGenerator<ProcessItem> {
-  const child = spawn(opts.bin, opts.args, {
+  const child = launch(opts.bin, opts.args, {
     cwd: opts.cwd,
     env: { ...process.env, ...opts.env },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -50,9 +51,9 @@ export async function* spawnLines(opts: SpawnLinesOptions): AsyncGenerator<Proce
 export function probe(bin: string, args: string[], timeoutMs = 5_000, cwd?: string, env?: NodeJS.ProcessEnv): Promise<{ ok: boolean; stdout: string }> {
   return new Promise((resolve) => {
     let stdout = '';
-    const child = spawn(bin, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = launch(bin, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'ignore'] });
     const timer = setTimeout(() => {
-      child.kill();
+      stop(child);
       resolve({ ok: false, stdout });
     }, timeoutMs);
     child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()));

@@ -767,6 +767,8 @@ export interface CliToolStatus {
   bin: string;
   installed: boolean;
   version?: string;
+  /** Where the program was found; shown by Doctor's diagnostic. */
+  path?: string;
   authenticated?: boolean;
   /** Coded status note (Fase 18): `cli.*` codes. */
   noteMsg?: Msg;

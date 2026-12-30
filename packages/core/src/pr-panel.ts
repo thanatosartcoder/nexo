@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { launch, stop } from '@hub/adapters';
 import type {
   FileDiff,
   GhProfile,
@@ -64,14 +64,14 @@ function defaultGhProbe(bin: string, args: string[], timeoutMs: number, cwd: str
       resolve({ ok, stdout, stderr: errOut });
     };
 
-    const child = spawn(bin, args, {
+    const child = launch(bin, args, {
       cwd,
       env: { ...process.env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
     const timer = setTimeout(() => {
-      child.kill();
+      stop(child);
       finish(false, 'Tiempo de espera agotado al ejecutar `gh`.');
     }, timeoutMs);
 
@@ -347,7 +347,7 @@ export function classifyGhError(stderr: string, stdout?: string): PrPanelError {
   const combined = stripAnsi(`${stderr ?? ''}\n${stdout ?? ''}`).trim();
 
   const isMissingBinary =
-    /\benoent\b|command not found|no such file or directory/i.test(combined) ||
+    /\benoent\b|command not found|no such file or directory|was not found on this computer/i.test(combined) ||
     (!/\bhttp\s*\d{3}\b|\b404\b|\bgraphql\b/i.test(combined) &&
       /^(?:[\w./-]+:\s*(?:\d+:\s*)?)?[\w./-]*gh:\s*not found$/m.test(combined));
 

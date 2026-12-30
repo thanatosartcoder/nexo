@@ -1,12 +1,9 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { execProgram, locate } from '@hub/adapters';
 import { msg, type CliToolStatus, type ProviderAdapter } from '@hub/shared';
-
-const run = promisify(execFile);
 
 async function probeBin(bin: string, args: string[], timeout = 3_000): Promise<{ ok: boolean; out: string }> {
   try {
-    const { stdout, stderr } = await run(bin, args, { timeout, maxBuffer: 512 * 1024 });
+    const { stdout, stderr } = await execProgram(bin, args, { timeout, maxBuffer: 512 * 1024 });
     return { ok: true, out: `${stdout}\n${stderr}`.trim() };
   } catch (err: any) {
     const out = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim();
@@ -59,6 +56,7 @@ export async function probeCliTools(
       bin: meta.bin,
       installed: true,
       version: verRes.ok ? firstVersionLine(verRes.out) : undefined,
+      path: locate(meta.bin),
       authenticated: auth,
       noteMsg: auth ? msg('cli.modelsAvailable', { count }) : msg('cli.loginPending'),
       note: auth ? `${count} modelo${count === 1 ? '' : 's'} disponible${count === 1 ? '' : 's'}` : 'Sesión pendiente',
@@ -77,6 +75,7 @@ export async function probeCliTools(
       bin: ghBin,
       installed: true,
       version: firstVersionLine(ver.out),
+      path: locate(ghBin),
       authenticated: auth.ok,
       noteMsg: msg(auth.ok ? 'cli.sessionActive' : 'cli.runGhLogin'),
       note: auth.ok ? 'Sesión activa' : 'Ejecuta gh auth login',
@@ -91,6 +90,7 @@ export async function probeCliTools(
       bin: 'tokei',
       installed: ver.ok,
       version: ver.ok ? firstVersionLine(ver.out) : undefined,
+      path: locate('tokei'),
       noteMsg: msg(ver.ok ? 'cli.tokeiActive' : 'cli.tokeiOptional'),
       note: ver.ok ? 'Conteo rápido activo' : 'Opcional (usa contador propio)',
     };

@@ -1,14 +1,11 @@
 import { accessSync, chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { execProgram } from '@hub/adapters';
 import type { GlobalDb, HubDb } from '@hub/db';
 import { msg, type CliToolStatus, type DoctorCheck, type DoctorReport, type WorktreeView } from '@hub/shared';
 import { AGENT_MIN_CONTEXT } from '@hub/router';
 import { isGitRepo } from './git';
-
-const run = promisify(execFile);
 
 /** Exact ADR-0011 Claude Code statusLine helper script (mirrors scripts/claude-statusline.sh). */
 export const CLAUDE_STATUSLINE_SCRIPT = `#!/bin/sh
@@ -38,7 +35,7 @@ export type ProbeFn = (bin: string, args: string[]) => Promise<{ ok: boolean; ou
 
 async function defaultProbe(bin: string, args: string[]): Promise<{ ok: boolean; out: string }> {
   try {
-    const { stdout, stderr } = await run(bin, args, { timeout: 3_000, maxBuffer: 256 * 1024 });
+    const { stdout, stderr } = await execProgram(bin, args, { timeout: 3_000, maxBuffer: 256 * 1024 });
     return { ok: true, out: `${stdout}\n${stderr}`.trim() };
   } catch (err: any) {
     return { ok: false, out: `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim() };

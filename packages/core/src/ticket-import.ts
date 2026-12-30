@@ -1,9 +1,6 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { execProgram } from '@hub/adapters';
 import { HubError, msg, type ImportedTicket, type IntegrationSettings } from '@hub/shared';
 import { TASK_TEXT, type TaskLocale } from './task-text';
-
-const run = promisify(execFile);
 
 export interface ParsedTicketRef {
   source: 'github' | 'jira' | 'linear';
@@ -155,7 +152,7 @@ export async function importTicket(input: string, opts: ImportTicketOptions): Pr
     const args = ['issue', 'view', num, '--json', 'number,title,body,url,labels'];
     if (ref.ownerRepo) args.push('--repo', ref.ownerRepo);
     try {
-      const { stdout } = await run(opts.ghBin ?? 'gh', args, { cwd: opts.repoPath, timeout: 15_000 });
+      const { stdout } = await execProgram(opts.ghBin ?? 'gh', args, { cwd: opts.repoPath, timeout: 15_000 });
       const data = JSON.parse(stdout) as {
         number?: number;
         title?: string;
