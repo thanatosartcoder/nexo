@@ -57,6 +57,74 @@ const SHELL_META = /[;&|<>`\n\r]|\$\(|\$\{/;
 /** Arguments that would make an allowed tool write or delete. */
 const DANGEROUS_ARGS = /(^|\s)(-delete|-exec|-execdir|--output|--force|-f|--follow|--hard|--no-verify|--watch|--write|--fix|-u|--update)(\s|$)/;
 
+/** The same long flags joined to a value (`--output=x`); `=false` turns the flag off, except for a file name. */
+const DANGEROUS_ASSIGN = /^--(output=|(force|hard|watch|write|fix|update)=(?!false$))/;
+
+interface ShellWord {
+  /** What the program receives: quotes and escapes removed. */
+  text: string;
+  /** The shell would replace part of it (home, variable, braces, a glob that can match `..`). */
+  expands: boolean;
+}
+
+/**
+ * Splits a simple command as bash and zsh would, so paths are judged as the program sees them.
+ * Undefined when a quote or escape is left open, or with unquoted parentheses.
+ */
+function shellWords(cmd: string): ShellWord[] | undefined {
+  const out: ShellWord[] = [];
+  let text = '';
+  /** `text` with quoted characters masked: only unquoted ones can be special. */
+  let bare = '';
+  let started = false;
+  let variable = false;
+  let quote = '';
+  const flush = () => {
+    if (!started) return;
+    const special = /^~|^=.|=~|\{[^}]*(,|\.\.)|(^|[/=])\.{1,2}[*?[]/.test(bare);
+    out.push({ text, expands: variable || special });
+    text = bare = '';
+    started = variable = false;
+  };
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i]!;
+    if (!quote && /\s/.test(ch)) {
+      flush();
+      continue;
+    }
+    started = true;
+    if (quote ? ch === quote : ch === '"' || ch === "'") {
+      quote = quote ? '' : ch;
+      continue;
+    }
+    if (ch === '\\' && quote !== "'") {
+      const next = cmd[++i];
+      if (next === undefined) return undefined;
+      // Inside double quotes a backslash only escapes these.
+      text += quote && !'"\\$`'.includes(next) ? `\\${next}` : next;
+      bare += '_';
+      continue;
+    }
+    // Subshells, and in zsh `=(cmd)` and glob qualifiers, run code.
+    if (!quote && (ch === '(' || ch === ')')) return undefined;
+    // zsh also expands `$^x`, `$~x` and `$=x`: only a `$` that ends the word is plain text.
+    if (ch === '$' && quote !== "'" && /\S/.test(cmd[i + 1] ?? '') && !(quote && cmd[i + 1] === quote)) variable = true;
+    text += ch;
+    bare += quote ? '_' : ch;
+  }
+  if (quote) return undefined;
+  flush();
+  return out;
+}
+
+/** The part of an argument that can be a path: the value of `--flag=value` and `-Xvalue`, or the whole word. */
+function pathPart(arg: string): string {
+  if (!arg.startsWith('-')) return arg;
+  const eq = arg.indexOf('=');
+  if (eq >= 0) return arg.slice(eq + 1);
+  return arg.startsWith('--') ? '' : arg.slice(2);
+}
+
 function words(cmd: string): string[] {
   return cmd.trim().split(/\s+/).filter(Boolean);
 }
@@ -105,14 +173,21 @@ export function commandVerdict(
   if (SHELL_META.test(c)) {
     return deny(msg('permission.compound'), false);
   }
-  if (DANGEROUS_ARGS.test(` ${c} `)) return deny(msg('permission.dangerousArgs'), false);
+  const parsed = shellWords(c);
+  if (!parsed) return deny(msg('permission.compound'), false);
+  if (DANGEROUS_ARGS.test(` ${c} `) || parsed.some((p) => DANGEROUS_ARGS.test(p.text) || DANGEROUS_ASSIGN.test(p.text))) {
+    return deny(msg('permission.dangerousArgs'), false);
+  }
   if (runCwd && !inside(resolve(cwd), runCwd)) return deny(msg('permission.outsideCwd'), false);
   const w = words(c);
   // Paths must stay inside the worktree (no ../ escapes, no absolute paths elsewhere).
-  for (const arg of w.slice(1)) {
-    if (arg.startsWith('-')) continue;
+  // Both readings count: the words as typed and as the shell would pass them.
+  for (const arg of [...w.slice(1).filter((a) => !a.startsWith('-')), ...parsed.slice(1).map((p) => pathPart(p.text))]) {
     if ((arg.includes('/') || arg === '..') && !inside(resolve(cwd), arg)) return deny(msg('permission.pathOutside', { path: arg }), false);
   }
+  // The final path is only known once the shell runs, so the person decides.
+  const unknown = parsed.find((p) => p.expands);
+  if (unknown) return deny(msg('permission.expansion', { arg: unknown.text }), false);
   const match = allowed.some((entry) => {
     const e = words(entry);
     return e.length > 0 && e.every((part, i) => w[i] === part);

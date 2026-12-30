@@ -12,7 +12,8 @@
 Siempre se niega:
 - encadenar, canalizar, redirigir o sustituir (`; && || | < > $( ) ${ } \``, saltos de línea);
 - banderas que escriben o borran (`-exec`, `-delete`, `--force`, `--hard`, `-f/--follow`, `--watch`, `--write`, `--fix`, `-u`…);
-- rutas fuera del worktree;
+- rutas fuera del worktree, también entre comillas, con escapes o pegadas a una opción (`--project=/x`);
+- argumentos que la terminal cambiaría antes de ejecutar (`~`, `$HOME`, `{a,b}`, `.*/`), porque su ruta real no se puede comprobar;
 - un `Cwd` fuera del worktree.
 
 Los prefijos se comparan palabra por palabra: `pnpm test` no habilita `pnpm testx`.

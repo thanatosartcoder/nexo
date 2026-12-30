@@ -427,6 +427,7 @@ export const MSG_EN = {
   'permission.dangerousArgs': 'arguments that write or delete are not allowed',
   'permission.outsideCwd': "the command must run inside the task's worktree",
   'permission.pathOutside': 'path outside the worktree ({path})',
+  'permission.expansion': 'the shell would expand this argument, so its path cannot be checked ({arg}); write the path relative to the worktree',
   'permission.notAllowed': 'command is not in the allowed list (Settings · Allowed commands): {command}',
   'permission.notInList': 'command outside the allowed list',
   // Browser testing (Fase 27).
