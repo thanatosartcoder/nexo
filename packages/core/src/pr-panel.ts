@@ -692,6 +692,15 @@ function mapFiles(raw: unknown): PrFileEntry[] {
     });
 }
 
+/** The open pull request of a branch, as the publish card needs it. */
+export interface OpenPr {
+  number: number;
+  url: string;
+  title: string;
+  body: string;
+  base: string;
+}
+
 /**
  * Isolated GitHub PRs & CI service backed exclusively by the official local `gh` CLI.
  * Never reads or persists OAuth tokens; scoped to `repoPath`.
@@ -1065,5 +1074,38 @@ export class PrPanelService {
     }
     const anyUrlMatch = /https?:\/\/\S+/.exec(res.stdout);
     return { url: anyUrlMatch?.[0] ?? res.stdout.trim() };
+  }
+
+  private async gh(args: string[]): Promise<string> {
+    const res = await this.runProbe(this.ghBin, args, DEFAULT_TIMEOUT_MS, this.repoPath);
+    if (!res.ok) throw ghFailure(res.stderr, res.stdout);
+    return res.stdout;
+  }
+
+  /** The open PR whose head is this branch of this repository. */
+  async openPr(branch: string): Promise<OpenPr | undefined> {
+    const out = await this.gh(['pr', 'list', '--head', branch, '--state', 'open', '--limit', '10', '--json', 'number,url,title,body,baseRefName,isCrossRepository']);
+    const list = JSON.parse(out || '[]') as { number: number; url: string; title: string; body?: string; baseRefName: string; isCrossRepository?: boolean }[];
+    // `--head` compares only the name, so a fork's branch can match too.
+    const own = list.find((p) => !p.isCrossRepository);
+    return own && { number: own.number, url: safeHttpUrl(own.url) ?? '', title: own.title, body: own.body ?? '', base: own.baseRefName };
+  }
+
+  async headOf(number: number): Promise<{ branch: string; open: boolean; fork: boolean }> {
+    const pr = JSON.parse(await this.gh(['pr', 'view', String(number), '--json', 'headRefName,isCrossRepository,state'])) as { headRefName: string; isCrossRepository?: boolean; state: string };
+    return { branch: pr.headRefName, open: pr.state === 'OPEN', fork: !!pr.isCrossRepository };
+  }
+
+  /** Protected on GitHub. A branch that is not there yet is not. */
+  async isProtected(branch: string): Promise<boolean> {
+    const res = await this.runProbe(this.ghBin, ['api', `repos/{owner}/{repo}/branches/${encodeURIComponent(branch)}`, '--jq', '.protected'], DEFAULT_TIMEOUT_MS, this.repoPath);
+    if (res.ok) return res.stdout.trim() === 'true';
+    if (/HTTP 404/.test(`${res.stderr}\n${res.stdout}`)) return false;
+    throw ghFailure(res.stderr, res.stdout);
+  }
+
+  /** The REST call instead of `gh pr edit`, which also reads the PR's classic projects and fails on some accounts. */
+  async update(number: number, pr: { title: string; body: string; base: string }): Promise<void> {
+    await this.gh(['api', '--method', 'PATCH', `repos/{owner}/{repo}/pulls/${number}`, '--raw-field', `title=${pr.title}`, '--raw-field', `body=${pr.body}`, '--raw-field', `base=${pr.base}`, '--silent']);
   }
 }
