@@ -184,18 +184,35 @@ async fn open_worktree_file(worktree: String, file: String, app: String) -> Resu
 
 fn open_worktree(path: &str, app: &str) -> Result<(), String> {
   let target = shell_path::plain(worktree_dir(path)?);
-  let target_str = target.to_string_lossy().to_string();
 
   if app == "terminal" {
     #[cfg(target_os = "macos")]
     {
       Command::new("open")
-        .args(["-a", "Terminal", &target_str])
+        .args(["-a", "Terminal"])
+        .arg(&target)
         .spawn()
         .map_err(|e| i18n::fill(i18n::tr().open_terminal_failed, &[&e.to_string()]))?;
       return Ok(());
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+      use std::os::windows::process::CommandExt;
+      const CREATE_NEW_CONSOLE: u32 = 0x10;
+      if let Some(wt) = find_cli("wt") {
+        if Command::new(wt).arg("-d").arg(&target).spawn().is_ok() {
+          return Ok(());
+        }
+      }
+      let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
+      Command::new(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+        .current_dir(&target)
+        .creation_flags(CREATE_NEW_CONSOLE)
+        .spawn()
+        .map_err(|e| i18n::fill(i18n::tr().open_terminal_failed, &[&e.to_string()]))?;
+      return Ok(());
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
       for bin in ["x-terminal-emulator", "gnome-terminal", "konsole", "alacritty"] {
         if let Some(p) = find_cli(bin) {

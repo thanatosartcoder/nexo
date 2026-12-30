@@ -11,17 +11,19 @@ struct Editor {
   bin: &'static str,
   /// macOS bundle name, without `.app`.
   mac_app: &'static str,
+  /// Program inside a Windows installation folder. Empty when its folder carries the version: the command is used.
+  win: &'static [&'static str],
 }
 
 /// Auto-detection order.
 const EDITORS: &[Editor] = &[
-  Editor { bin: "cursor", mac_app: "Cursor" },
-  Editor { bin: "code", mac_app: "Visual Studio Code" },
-  Editor { bin: "antigravity-ide", mac_app: "Antigravity IDE" },
-  Editor { bin: "windsurf", mac_app: "Windsurf" },
-  Editor { bin: "zed", mac_app: "Zed" },
-  Editor { bin: "phpstorm", mac_app: "PhpStorm" },
-  Editor { bin: "subl", mac_app: "Sublime Text" },
+  Editor { bin: "cursor", mac_app: "Cursor", win: &["cursor/Cursor.exe"] },
+  Editor { bin: "code", mac_app: "Visual Studio Code", win: &["Microsoft VS Code/Code.exe"] },
+  Editor { bin: "antigravity-ide", mac_app: "Antigravity IDE", win: &["Antigravity IDE/Antigravity IDE.exe"] },
+  Editor { bin: "windsurf", mac_app: "Windsurf", win: &["Windsurf/Windsurf.exe"] },
+  Editor { bin: "zed", mac_app: "Zed", win: &["Zed/Zed.exe"] },
+  Editor { bin: "phpstorm", mac_app: "PhpStorm", win: &[] },
+  Editor { bin: "subl", mac_app: "Sublime Text", win: &["Sublime Text/sublime_text.exe"] },
 ];
 
 #[derive(Debug, PartialEq)]
@@ -43,6 +45,19 @@ fn app_dirs() -> Vec<PathBuf> {
 
 fn find_app(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
   dirs.iter().map(|d| d.join(format!("{name}.app"))).find(|p| p.is_dir())
+}
+
+/// Folders where Windows installers put programs, per user first.
+fn exe_dirs() -> Vec<PathBuf> {
+  if !cfg!(windows) {
+    return Vec::new();
+  }
+  let var = |n: &str| std::env::var_os(n).map(PathBuf::from);
+  [var("LOCALAPPDATA").map(|d| d.join("Programs")), var("ProgramFiles"), var("ProgramFiles(x86)")].into_iter().flatten().collect()
+}
+
+fn find_exe(relative: &[&str], bases: &[PathBuf]) -> Option<PathBuf> {
+  bases.iter().flat_map(|b| relative.iter().map(move |r| b.join(r))).find(|p| p.is_file())
 }
 
 /// `requested` is a known command, any other command or path, or a macOS app name. Empty means auto-detect.
@@ -69,7 +84,11 @@ fn resolve(requested: &str, dirs: &[PathBuf], find_cli: impl Fn(&str) -> Option<
 
 /// Opens `target` in the requested editor, or in the first installed one when `requested` is empty.
 pub fn open(requested: &str, target: &Path) -> Result<(), String> {
-  let Some(launcher) = resolve(requested, &app_dirs(), crate::find_cli) else {
+  let find = |bin: &str| {
+    let known = EDITORS.iter().find(|e| e.bin == bin);
+    known.and_then(|e| find_exe(e.win, &exe_dirs())).or_else(|| crate::find_cli(bin))
+  };
+  let Some(launcher) = resolve(requested, &app_dirs(), find) else {
     return Err(if requested.is_empty() {
       i18n::tr().no_editor.to_string()
     } else {
@@ -126,6 +145,17 @@ mod tests {
     let cli = |b: &str| (b == "zed" || b == "nvim-qt").then(|| PathBuf::from("/bin").join(b));
     assert_eq!(resolve("", &[], cli), Some(Launcher::Cli("/bin/zed".into())));
     assert_eq!(resolve("nvim-qt", &[], cli), Some(Launcher::Cli("/bin/nvim-qt".into())));
+  }
+
+  #[test]
+  fn finds_a_windows_editor_in_its_install_folder() {
+    let base = std::env::temp_dir().join(format!("nexo-winapps-{}", std::process::id()));
+    let exe = base.join("Microsoft VS Code").join("Code.exe");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, "").unwrap();
+    assert_eq!(find_exe(&["Microsoft VS Code/Code.exe"], &[PathBuf::from("/nope"), base.clone()]), Some(exe));
+    assert_eq!(find_exe(&["Zed/Zed.exe"], &[base.clone()]), None);
+    std::fs::remove_dir_all(base).unwrap();
   }
 
   #[test]
