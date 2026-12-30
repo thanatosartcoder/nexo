@@ -1,3 +1,9 @@
 packages:
   - apps/*
   - packages/*
+
+# pnpm 11 refuses to install until someone decides about these. Nexo works without their install scripts, so they stay blocked.
+allowBuilds:
+  esbuild: false
+  onnxruntime-node: false
+  protobufjs: false
