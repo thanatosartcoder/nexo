@@ -1,11 +1,11 @@
 import { BROWSER_SERVER, BROWSER_TOOLS } from '../browser-tools';
 import { claudeBashRules } from '../commands';
 import type { ChildProcess } from 'node:child_process';
-import { readFile, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AdapterEvent, ModelInfo, ProviderAdapter, RunInput, StructuredRequest, UsageEvent } from '@hub/shared';
-import { stop } from '../platform';
+import { isWindows, stop } from '../platform';
 import { probe, spawnLines } from '../process';
 import { ClaudeStreamParser } from './parser';
 import { RUN_CANCELLED } from '../agent-text';
@@ -17,6 +17,8 @@ export interface ClaudeCodeOptions {
   env?: NodeJS.ProcessEnv;
   /** File the Hub IA status line writes (scripts/claude-statusline.sh); null disables it. */
   usageFile?: string | null;
+  /** Send the task through stdin: Windows limits the command line. Defaults to the system's way. */
+  promptByStdin?: boolean;
 }
 
 type UsageWindow = { used_percentage?: number; resets_at?: number } | null | undefined;
@@ -62,6 +64,7 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
   /** Runs the person stopped: Windows does not report the signal. */
   private cancelled = new Set<string>();
   private readonly usageFile: string | null;
+  private readonly promptByStdin: boolean;
   private usageSeen = 0;
   /** Reading the quota is a local file read: cheap enough to do every minute. */
   readonly localQuota = true;
@@ -69,6 +72,7 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
   constructor(opts: ClaudeCodeOptions = {}) {
     this.bin = opts.bin ?? 'claude';
     this.env = opts.env;
+    this.promptByStdin = opts.promptByStdin ?? isWindows;
     this.usageFile = opts.usageFile === undefined ? join(homedir(), '.hub', 'claude-usage.json') : opts.usageFile;
   }
 
@@ -98,10 +102,11 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
     return MODELS;
   }
 
-  buildArgs(input: RunInput): string[] {
+  /** `systemFile` holds the extra instructions when they don't go in the command line. */
+  buildArgs(input: RunInput, systemFile?: string): string[] {
     const args = [
       '-p',
-      input.prompt,
+      ...(this.promptByStdin ? [] : [input.prompt]),
       '--model',
       input.model,
       '--output-format',
@@ -121,34 +126,43 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
     if (input.mcpConfigPath) args.push('--mcp-config', input.mcpConfigPath, '--strict-mcp-config');
     if (allowed.length) args.push('--allowedTools', ...allowed);
     if (input.effort) args.push('--effort', input.effort);
-    if (input.systemAppend) args.push('--append-system-prompt', input.systemAppend);
+    if (systemFile) args.push('--append-system-prompt-file', systemFile);
+    else if (input.systemAppend) args.push('--append-system-prompt', input.systemAppend);
     return args;
   }
 
   async *run(input: RunInput): AsyncIterable<AdapterEvent> {
     const parser = new ClaudeStreamParser(input.cwd);
-    for await (const item of spawnLines({
-      bin: this.bin,
-      args: this.buildArgs(input),
-      cwd: input.cwd,
-      env: this.env,
-      onSpawn: (child) => this.running.set(input.runId, child),
-    })) {
-      if (item.kind === 'line') {
-        yield* parser.push(item.line);
-        continue;
+    const dir = this.promptByStdin && input.systemAppend ? await mkdtemp(join(tmpdir(), 'nexo-claude-')) : undefined;
+    const systemFile = dir && join(dir, 'system.txt');
+    try {
+      if (systemFile) await writeFile(systemFile, input.systemAppend!, { mode: 0o600 });
+      for await (const item of spawnLines({
+        bin: this.bin,
+        args: this.buildArgs(input, systemFile),
+        cwd: input.cwd,
+        env: this.env,
+        stdin: this.promptByStdin ? input.prompt : undefined,
+        onSpawn: (child) => this.running.set(input.runId, child),
+      })) {
+        if (item.kind === 'line') {
+          yield* parser.push(item.line);
+          continue;
+        }
+        this.running.delete(input.runId);
+        const stopped = this.cancelled.delete(input.runId);
+        if (!parser.done) {
+          const cancelled = stopped || item.signal === 'SIGTERM';
+          yield {
+            type: 'error',
+            message: cancelled ? RUN_CANCELLED : item.stderr.trim() || `claude exited with code ${item.code}`,
+            retryable: !cancelled,
+          };
+          yield { type: 'done', ok: false };
+        }
       }
-      this.running.delete(input.runId);
-      const stopped = this.cancelled.delete(input.runId);
-      if (!parser.done) {
-        const cancelled = stopped || item.signal === 'SIGTERM';
-        yield {
-          type: 'error',
-          message: cancelled ? RUN_CANCELLED : item.stderr.trim() || `claude exited with code ${item.code}`,
-          retryable: !cancelled,
-        };
-        yield { type: 'done', ok: false };
-      }
+    } finally {
+      if (dir) await rm(dir, { recursive: true, force: true });
     }
   }
 
@@ -161,8 +175,8 @@ export class ClaudeCodeAdapter implements ProviderAdapter {
 
   /** `claude -p --output-format json --json-schema` puts the object in `structured_output`. */
   async structured(req: StructuredRequest): Promise<{ output: unknown; usage?: UsageEvent }> {
-    const args = ['-p', req.prompt, '--model', req.model, '--output-format', 'json', '--json-schema', JSON.stringify(req.schema), '--tools', ''];
-    const res = await probe(this.bin, args, 90_000, req.cwd, this.env);
+    const args = ['-p', ...(this.promptByStdin ? [] : [req.prompt]), '--model', req.model, '--output-format', 'json', '--json-schema', JSON.stringify(req.schema), '--tools', ''];
+    const res = await probe(this.bin, args, 90_000, req.cwd, this.env, this.promptByStdin ? req.prompt : undefined);
     if (!res.ok) throw new Error('claude did not answer the classification');
     const d = JSON.parse(res.stdout.trim().split('\n').at(-1)!) as {
       structured_output?: unknown;

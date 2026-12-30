@@ -7,12 +7,21 @@ export interface SpawnLinesOptions {
   args: string[];
   cwd: string;
   env?: NodeJS.ProcessEnv;
+  /** Text for the CLI's standard input. */
+  stdin?: string;
   onSpawn?: (child: ChildProcess) => void;
 }
 
 export type ProcessItem =
   | { kind: 'line'; line: string }
   | { kind: 'exit'; code: number | null; signal: NodeJS.Signals | null; stderr: string };
+
+/** Writes `text` and closes; a CLI that exits early must not crash the core with EPIPE. */
+function feed(child: ChildProcess, text: string | undefined): void {
+  if (text === undefined) return;
+  child.stdin?.on('error', () => undefined);
+  child.stdin?.end(text);
+}
 
 /**
  * Runs a CLI with pipes (headless JSON output doesn't need a PTY) and yields
@@ -22,9 +31,10 @@ export async function* spawnLines(opts: SpawnLinesOptions): AsyncGenerator<Proce
   const child = launch(opts.bin, opts.args, {
     cwd: opts.cwd,
     env: { ...process.env, ...opts.env },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [opts.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   });
   opts.onSpawn?.(child);
+  feed(child, opts.stdin);
 
   let stderr = '';
   child.stderr?.on('data', (d: Buffer) => {
@@ -48,10 +58,11 @@ export async function* spawnLines(opts: SpawnLinesOptions): AsyncGenerator<Proce
 }
 
 /** Resolves true if `bin args` exits 0 within the timeout. */
-export function probe(bin: string, args: string[], timeoutMs = 5_000, cwd?: string, env?: NodeJS.ProcessEnv): Promise<{ ok: boolean; stdout: string }> {
+export function probe(bin: string, args: string[], timeoutMs = 5_000, cwd?: string, env?: NodeJS.ProcessEnv, stdin?: string): Promise<{ ok: boolean; stdout: string }> {
   return new Promise((resolve) => {
     let stdout = '';
-    const child = launch(bin, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = launch(bin, args, { cwd, env: { ...process.env, ...env }, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'] });
+    feed(child, stdin);
     const timer = setTimeout(() => {
       stop(child);
       resolve({ ok: false, stdout });

@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { AdapterEvent } from '@hub/shared';
+import type { AdapterEvent, RunInput } from '@hub/shared';
 import { ClaudeCodeAdapter, parseUsageFile } from './adapter';
 import { ClaudeStreamParser } from './parser';
 
@@ -142,5 +142,35 @@ describe('Claude quota from the status line file', () => {
     expect(await adapter.readQuota()).toMatchObject([{ window: '5h', usedPct: 12 }]);
     expect(await adapter.readQuota()).toEqual([]);
     expect(await new ClaudeCodeAdapter({ bin: FAKE, usageFile: join(dir, 'nope.json') }).readQuota()).toEqual([]);
+  });
+});
+
+describe('how Claude gets the task', () => {
+  const input = { runId: 'r1', prompt: 'Fix "it" & go', model: 'claude-haiku-5-5', cwd: tmpdir(), systemAppend: 'Be brief', allowedCommands: ['pnpm test'], effort: 'low' } as RunInput;
+
+  it('keeps the exact arguments on macOS and Linux', () => {
+    expect(new ClaudeCodeAdapter({ usageFile: null, promptByStdin: false }).buildArgs(input)).toEqual([
+      '-p', 'Fix "it" & go', '--model', 'claude-haiku-5-5', '--output-format', 'stream-json', '--verbose',
+      '--permission-mode', 'acceptEdits', '--permission-prompts', 'none',
+      '--allowedTools', 'Bash(pnpm test)', 'Bash(pnpm test *)', '--effort', 'low', '--append-system-prompt', 'Be brief',
+    ]);
+  });
+
+  it('on Windows sends it through stdin and the extra instructions in a file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexo-stdin-'));
+    const prompt = `${'long & | % ^ "task" ñ\n'.repeat(3_000)}end`;
+    const adapter = new ClaudeCodeAdapter({
+      bin: FAKE, usageFile: null, promptByStdin: true,
+      env: { FAKE_CLI_FIXTURE: fixture('claude-simple.jsonl'), FAKE_CLI_ARGS_OUT: join(dir, 'args.json'), FAKE_CLI_STDIN_OUT: join(dir, 'stdin.txt') },
+    });
+    const events = await collect(adapter.run({ ...input, prompt }));
+    expect(events.at(-1)).toMatchObject({ type: 'done', ok: true });
+    expect(readFileSync(join(dir, 'stdin.txt'), 'utf8')).toBe(prompt);
+    const args = JSON.parse(readFileSync(join(dir, 'args.json'), 'utf8')) as string[];
+    expect(args.slice(0, 2)).toEqual(['-p', '--model']);
+    expect(args).not.toContain('--append-system-prompt');
+    const file = args[args.indexOf('--append-system-prompt-file') + 1]!;
+    // Read by the CLI at start; removed when the run ends.
+    expect(existsSync(file)).toBe(false);
   });
 });

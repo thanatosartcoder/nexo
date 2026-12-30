@@ -4,6 +4,7 @@
 //   FAKE_CLI_DELAY_MS  delay between lines (default 5)
 //   FAKE_CLI_EXIT      exit code (default 0)
 //   FAKE_CLI_ARGS_OUT  if set, writes the received argv as JSON there
+//   FAKE_CLI_STDIN_OUT if set, writes what arrives through stdin there
 //   FAKE_CLI_HANG      if "1", never exits after printing (for cancel tests)
 //   FAKE_CLI_APPEND    relative path: appends "// <model>" to it in the cwd (worktree diff tests)
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,6 +15,7 @@ if (args[0] === '--version') {
   process.exit(0);
 }
 if (process.env.FAKE_CLI_ARGS_OUT) writeFileSync(process.env.FAKE_CLI_ARGS_OUT, JSON.stringify(args));
+if (process.env.FAKE_CLI_STDIN_OUT) writeFileSync(process.env.FAKE_CLI_STDIN_OUT, readFileSync(0));
 
 if (process.env.FAKE_CLI_APPEND) {
   const model = args[args.indexOf('--model') + 1] ?? 'model';
