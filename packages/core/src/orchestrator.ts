@@ -67,6 +67,7 @@ import { Game } from './game';
 import { findSimilarWork, reusePrompt } from './similar';
 import { importDocuments, listDocCandidates, listMemoryEntries, searchMemoryEntries } from './memory-explorer';
 import { weeklyReport } from './report';
+import { readCatalog, type CatalogData } from './catalog';
 import { probeCliTools } from './cli-status';
 import { installClaudeStatusLine, runDoctor, type DoctorOptions } from './doctor';
 import { gatherRepoFlowContext } from './repo-flow-assistant';
@@ -123,6 +124,12 @@ export interface OrchestratorConfig {
   promptLibrary?: PromptLibrary;
   /** Workspace profile ids the repo belongs to, for profile-scoped rules and prompts. */
   profileIdsForRepo?: () => string[];
+  /** A catalog already known by the Workspace: init() uses it instead of asking the CLIs. */
+  startCatalog?: () => CatalogData | undefined;
+  /** Every catalog this repo reads from the CLIs, for the Workspace to share and remember. */
+  onCatalog?: (data: CatalogData) => void;
+  /** Set while the start-up catalog is last session's: agent runs wait for the real one. Never rejects. */
+  catalogReady?: () => Promise<void> | undefined;
   /** Bundled Context Hub MCP server (packages/context-hub/dist/context-hub.mjs). */
   contextHubEntry: string;
   dbPath: string;
@@ -471,22 +478,29 @@ export class Orchestrator {
 
   private async loadCatalog(): Promise<void> {
     const gen = ++this.catalogGen;
-    const installed = new Set<ProviderAdapter>();
-    const catalog = new Map<string, ModelRef>();
-    for (const a of this.cfg.adapters) {
-      if (!(await a.isInstalled())) continue;
-      installed.add(a);
-      for (const m of await a.listModels()) catalog.set(m.id, { provider: m.provider, model: m.id, label: m.label });
-    }
+    const data = await readCatalog(this.cfg.adapters);
     if (gen !== this.catalogGen) return;
-    // Swapped at the end so readers never see a half-filled catalog.
+    this.setCatalog(data);
+    this.cfg.onCatalog?.(data);
+  }
+
+  /** Takes a catalog another repo just read, without asking the CLIs again or emitting anything. */
+  adoptCatalog(data: CatalogData): void {
+    this.catalogGen++;
+    this.setCatalog(data);
+  }
+
+  /** Swapped at once so readers never see a half-filled catalog. */
+  private setCatalog(data: CatalogData): void {
     this.installed.clear();
-    for (const a of installed) this.installed.add(a);
-    this.catalog = catalog;
+    for (const a of data.installed) this.installed.add(a);
+    this.catalog = new Map(data.models);
   }
 
   async init(): Promise<void> {
-    await this.loadCatalog();
+    const known = this.cfg.startCatalog?.();
+    if (known) this.setCatalog(known);
+    else await this.loadCatalog();
     const git = await isGitRepo(this.cfg.repoPath);
     this.useWorktrees = (this.cfg.worktrees ?? true) && git;
     if (git) {
@@ -1336,6 +1350,9 @@ export class Orchestrator {
     taskId: string,
     opts: { model?: string; prompt?: string; handoff?: Handoff; step?: StepContext; role?: Run['role']; arena?: { id: string; key: string }; worktreeKey?: string } = {},
   ): Promise<Run> {
+    // Just after start-up the models may be last session's: wait for the CLIs to answer.
+    const pending = this.cfg.catalogReady?.();
+    if (pending) await pending;
     const row = this.repo.taskRow(taskId);
     if (!row) throw new HubError(msg('flow.taskNotFound', { taskId }));
     // Arena contenders and parallel workflow branches run side by side; anything else waits for the task's run.

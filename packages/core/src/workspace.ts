@@ -4,6 +4,7 @@ import { newId, now, openDb, type GlobalDb, type HubDb } from '@hub/db';
 import type { Embedder } from '@hub/context-hub';
 import type { BrowserWindows } from './browser-session';
 import { HubError, errorEvent, msg, noticeEvent, type HubCommand, type HubEvent, type HubSettings, type ProviderAdapter, type RepoRef, type Snapshot, type WorkspaceProfile } from '@hub/shared';
+import { saveCatalog, savedCatalog, type CatalogData } from './catalog';
 import { Orchestrator } from './orchestrator';
 import { PromptLibrary, applyLibraryCommand, isLibraryCommand } from './prompt-library';
 import { weeklyReportMulti } from './report';
@@ -58,6 +59,18 @@ export class Workspace implements CoreTarget {
   private activePath: string;
   private pollTimer?: ReturnType<typeof setInterval>;
   private resetTimer?: ReturnType<typeof setInterval>;
+  /** Saved repos still being opened after start-up, listed in the UI from the first snapshot. */
+  private readonly pending = new Set<string>();
+  /** Repos being opened right now, so two requests for the same one share the work. */
+  private readonly opening = new Map<string, Promise<RepoEntry>>();
+  /** Opening the other repos and refreshing the catalog after start-up; never rejects. */
+  private background: Promise<void> = Promise.resolve();
+  /** Last catalog read by any repo, or last session's until the CLIs answer. */
+  private catalog?: CatalogData;
+  private catalogRefresh?: Promise<void>;
+  /** Bumped by every repo change: a switch that had to wait gives up if a newer one came. */
+  private switchSeq = 0;
+  private closed = false;
   /** One library for every open repo: it lives in global.sqlite (Plan 5, Fase 16). */
   readonly promptLibrary: PromptLibrary;
 
@@ -66,8 +79,13 @@ export class Workspace implements CoreTarget {
     this.promptLibrary = new PromptLibrary(cfg.globalDb);
   }
 
+  /**
+   * Opens the active repo and returns, so the UI can connect. The other saved repos open afterwards
+   * (see `settled`); models come from last session's list until the CLIs answer.
+   */
   async init(): Promise<void> {
     const initial = resolve(this.cfg.initialRepo);
+    if (!isDir(initial)) throw new HubError(msg('workspace.folderMissing', { path: initial }));
     const saved = this.savedRepos();
     const validSaved = saved.filter((r) => isDir(r.path));
     for (const stale of saved) {
@@ -76,43 +94,82 @@ export class Workspace implements CoreTarget {
       }
     }
 
+    // If initialRepo was already part of the workspace, restore whichever repo was active last;
+    // if initialRepo is brand new, make it active right away.
     const initialWasSaved = validSaved.some((r) => resolve(r.path) === initial);
     const savedActive = validSaved.find((r) => r.active)?.path;
+    let active = initialWasSaved && savedActive ? resolve(savedActive) : initial;
 
-    // Always open the initial repo first so startup fails fast if it is invalid.
-    await this.openEntry(initial);
+    this.catalog = savedCatalog(this.cfg.globalDb, this.cfg.adapters);
+    const fromLastSession = !!this.catalog;
+    try {
+      await this.openEntry(active);
+    } catch (err) {
+      if (active === initial) throw err;
+      console.error(`hub workspace · could not open ${active}:`, err);
+      active = initial;
+      await this.openEntry(initial);
+    }
     this.saveRepoRow(initial);
+    this.setActiveRow(active);
 
-    // Reopen previously registered repos (best effort so one broken folder never blocks startup).
-    for (const r of validSaved) {
-      const p = resolve(r.path);
-      if (p === initial) continue;
+    for (const p of [initial, ...validSaved.map((r) => resolve(r.path))]) if (!this.entries.has(p)) this.pending.add(p);
+    if (fromLastSession) this.catalogRefresh = this.refreshSharedCatalog().finally(() => (this.catalogRefresh = undefined));
+    this.background = this.finishStart();
+  }
+
+  /** Resolves when the work left for after start-up is done. */
+  settled(): Promise<void> {
+    return this.background;
+  }
+
+  private async finishStart(): Promise<void> {
+    // One at a time: reading a city is CPU work and the UI is already talking to us.
+    for (const p of [...this.pending]) {
+      if (this.closed) return;
+      if (!this.pending.has(p)) continue;
       try {
         await this.openEntry(p);
       } catch (err) {
+        if (this.closed) return;
         console.error(`hub workspace · could not open ${p}:`, err);
+        this.pending.delete(p);
+        this.emit({ t: 'workspace.profiles', profiles: this.profiles(), repos: this.repos() });
       }
     }
+    await this.catalogRefresh;
+    if (!this.closed) this.startPolling();
+  }
 
-    // If initialRepo was already part of the workspace, restore whichever repo was active last;
-    // if initialRepo is brand new, make it active right away.
-    const preferred = initialWasSaved && savedActive && this.entries.has(resolve(savedActive)) ? resolve(savedActive) : initial;
-    this.setActiveRow(preferred);
-
-    // Single shared quota polling loop across the whole workspace.
-    const pollMs = this.cfg.quotaPollMs ?? 300_000;
-    if (pollMs > 0) {
-      void this.active().orchestrator.handle({ c: 'cli.refresh' }).catch(() => undefined);
-      void this.active().orchestrator.pollQuotas().catch(() => undefined);
-      this.pollTimer = setInterval(() => {
-        void this.active().orchestrator.pollQuotas().catch(() => undefined);
-      }, pollMs);
-      this.pollTimer.unref?.();
-      this.resetTimer = setInterval(() => {
-        void this.checkQuotaResetsAll().catch(() => undefined);
-      }, 60_000);
-      this.resetTimer.unref?.();
+  /** Asks the CLIs once and gives the answer to every open repo. */
+  private async refreshSharedCatalog(): Promise<void> {
+    const entry = this.active();
+    try {
+      await entry.orchestrator.refreshCatalog();
+    } catch (err) {
+      if (!this.closed) console.warn(`[workspace] models: ${err instanceof Error ? err.message : String(err)}`);
+      return;
     }
+    if (this.closed) return;
+    for (const e of this.entries.values()) if (e !== entry && this.catalog) e.orchestrator.adoptCatalog(this.catalog);
+    // The user moved to another repo meanwhile: its screen still shows the old list.
+    if (entry.path !== this.activePath) this.emitSnapshot();
+  }
+
+  /** Single shared quota polling loop across the whole workspace. Starts with every repo open: quotas wake waiting tasks in all of them. */
+  private startPolling(): void {
+    const pollMs = this.cfg.quotaPollMs ?? 300_000;
+    if (pollMs <= 0) return;
+    void this.active().orchestrator.handle({ c: 'cli.refresh' }).catch(() => undefined);
+    void this.active().orchestrator.pollQuotas().catch(() => undefined);
+    this.pollTimer = setInterval(() => {
+      void this.active().orchestrator.pollQuotas().catch(() => undefined);
+    }, pollMs);
+    this.pollTimer.unref?.();
+    this.resetTimer = setInterval(() => {
+      void this.checkQuotaResetsAll().catch(() => undefined);
+    }, 60_000);
+    this.resetTimer.unref?.();
   }
 
   private async checkQuotaResetsAll(): Promise<void> {
@@ -139,10 +196,19 @@ export class Workspace implements CoreTarget {
     this.cfg.globalDb.prepare('UPDATE workspace_repos SET active = CASE WHEN path = ? THEN 1 ELSE 0 END').run(repoPath);
   }
 
-  private async openEntry(repoPath: string): Promise<RepoEntry> {
+  private openEntry(repoPath: string): Promise<RepoEntry> {
     const resolved = resolve(repoPath);
     const existing = this.entries.get(resolved);
-    if (existing) return existing;
+    if (existing) return Promise.resolve(existing);
+    let opening = this.opening.get(resolved);
+    if (!opening) {
+      opening = this.open(resolved).finally(() => this.opening.delete(resolved));
+      this.opening.set(resolved, opening);
+    }
+    return opening;
+  }
+
+  private async open(resolved: string): Promise<RepoEntry> {
     if (!isDir(resolved)) throw new HubError(msg('workspace.folderMissing', { path: resolved }));
 
     const dbPath = join(resolved, '.hub', 'hub.sqlite');
@@ -169,10 +235,18 @@ export class Workspace implements CoreTarget {
       commitPollMs: this.cfg.commitPollMs,
       ghBin: this.cfg.ghBin,
       browser: this.cfg.browser,
+      startCatalog: () => this.catalog,
+      onCatalog: (data) => {
+        if (this.closed) return;
+        this.catalog = data;
+        saveCatalog(this.cfg.globalDb, data);
+      },
+      catalogReady: () => this.catalogRefresh,
     });
 
     try {
       await orchestrator.init();
+      if (this.closed) throw new Error('the workspace closed while opening the repository');
     } catch (err) {
       orchestrator.close();
       db.close();
@@ -183,6 +257,9 @@ export class Workspace implements CoreTarget {
     const unsub = orchestrator.subscribe((e) => this.onOrchestratorEvent(resolved, name, e));
     const entry: RepoEntry = { path: resolved, name, db, orchestrator, unsub };
     this.entries.set(resolved, entry);
+    this.pending.delete(resolved);
+    // The CLIs may have answered while this repo was opening.
+    if (this.catalog) orchestrator.adoptCatalog(this.catalog);
     return entry;
   }
 
@@ -354,13 +431,17 @@ export class Workspace implements CoreTarget {
     for (const p of this.profiles()) {
       for (const r of p.repos) profileByRepo.set(resolve(r), p);
     }
-    return [...this.entries.values()].map((e) => {
-      const prof = profileByRepo.get(e.path);
+    // Same order while the rest of the repos open: as they were added, whichever is ready first.
+    const order = new Map(this.savedRepos().map((r, i) => [r.path, i]));
+    const rank = (p: string) => order.get(p) ?? order.size;
+    const paths = [...new Set([...this.entries.keys(), ...this.pending])].sort((a, b) => rank(a) - rank(b));
+    return paths.map((path) => {
+      const prof = profileByRepo.get(path);
       return {
-        path: e.path,
-        name: e.name,
-        active: e.path === this.activePath,
-        runningCount: e.orchestrator.activeCount,
+        path,
+        name: basename(path),
+        active: path === this.activePath,
+        runningCount: this.entries.get(path)?.orchestrator.activeCount ?? 0,
         ...(prof ? { profileId: prof.id, profileName: prof.name, profileColor: prof.color } : {}),
       };
     });
@@ -383,9 +464,15 @@ export class Workspace implements CoreTarget {
 
   async addRepo(repoPath: string): Promise<void> {
     const resolved = resolve(repoPath);
-    const already = this.entries.has(resolved);
+    const already = this.entries.has(resolved) || this.pending.has(resolved);
+    const seq = ++this.switchSeq;
     const entry = await this.openEntry(resolved);
     this.saveRepoRow(resolved);
+    if (seq !== this.switchSeq) {
+      // The user chose another repo while this one opened: only list it.
+      this.emit({ t: 'workspace.profiles', profiles: this.profiles(), repos: this.repos() });
+      return;
+    }
     if (resolved !== this.activePath) {
       this.entries.get(this.activePath)?.orchestrator.stopPrWatch();
     }
@@ -396,8 +483,13 @@ export class Workspace implements CoreTarget {
     }
   }
 
-  switchRepo(repoPath: string): void {
+  async switchRepo(repoPath: string): Promise<void> {
     const resolved = resolve(repoPath);
+    const seq = ++this.switchSeq;
+    if (this.pending.has(resolved)) {
+      await this.openEntry(resolved);
+      if (seq !== this.switchSeq) return;
+    }
     if (!this.entries.has(resolved)) throw new HubError(msg('workspace.repoNotOpen', { repo: resolved }));
     if (resolved === this.activePath) return;
     this.entries.get(this.activePath)?.orchestrator.stopPrWatch();
@@ -438,9 +530,11 @@ export class Workspace implements CoreTarget {
           await this.addRepo(cmd.path);
           return;
         case 'workspace.switchRepo':
-          this.switchRepo(cmd.path);
+          await this.switchRepo(cmd.path);
           return;
         case 'workspace.removeRepo':
+          // Closing one needs it open, and the rest too: the last one can't be removed.
+          await this.background;
           this.removeRepo(cmd.path);
           return;
         case 'workspace.saveProfile':
@@ -451,7 +545,8 @@ export class Workspace implements CoreTarget {
           return;
         case 'task.create': {
           if (cmd.repoPath) {
-            const target = this.entries.get(resolve(cmd.repoPath));
+            const path = resolve(cmd.repoPath);
+            const target = this.pending.has(path) ? await this.openEntry(path) : this.entries.get(path);
             if (target && target.path !== this.activePath) {
               await target.orchestrator.handle({ ...cmd, repoPath: undefined });
               this.emit(noticeEvent('info', msg('workspace.taskCreated', { title: cmd.title.trim(), repo: target.name })));
@@ -472,6 +567,8 @@ export class Workspace implements CoreTarget {
           }
           return;
         case 'report.get': {
+          // The report adds up every repo.
+          await this.background;
           const active = this.active();
           const sources = [...this.entries.values()].map((e) => ({ name: e.name, db: e.db }));
           this.emit({
@@ -503,10 +600,12 @@ export class Workspace implements CoreTarget {
   }
 
   async idle(): Promise<void> {
+    await this.background;
     await Promise.all([...this.entries.values()].map((e) => e.orchestrator.idle()));
   }
 
   close(): void {
+    this.closed = true;
     if (this.pollTimer) clearInterval(this.pollTimer);
     if (this.resetTimer) clearInterval(this.resetTimer);
     for (const entry of this.entries.values()) {
