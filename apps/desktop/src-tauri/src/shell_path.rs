@@ -4,19 +4,54 @@
 //! nor the AI CLIs it launches would find anything the user installed.
 
 use std::{
-  io::{BufRead, BufReader},
   path::{Path, PathBuf},
+  sync::OnceLock,
+};
+#[cfg(unix)]
+use std::{
+  io::{BufRead, BufReader},
   process::{Command, Stdio},
-  sync::{mpsc, OnceLock},
+  sync::mpsc,
   thread,
   time::Duration,
 };
 
+/// The user's folder.
+pub fn home() -> Option<PathBuf> {
+  std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+/// Node and the editors don't understand the `\\?\C:\…` form that `canonicalize` returns on Windows.
+pub fn plain(p: PathBuf) -> PathBuf {
+  let s = p.to_string_lossy();
+  match s.strip_prefix(r"\\?\") {
+    Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+    _ => p,
+  }
+}
+
+#[cfg(unix)]
 const MARK: &str = "__nexo_path__";
 /** A shell start-up file that asks something or hangs must not block the app. */
+#[cfg(unix)]
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+/// PATH for every program Nexo launches: the app already gets the user's, plus the folders installers use.
+#[cfg(windows)]
+pub fn get() -> &'static str {
+  static PATH: OnceLock<String> = OnceLock::new();
+  PATH.get_or_init(|| {
+    let own = std::env::var_os("PATH").unwrap_or_default();
+    let under = |var: &str, rest: &str| std::env::var_os(var).map(|b| PathBuf::from(b).join(rest));
+    let usual = [under("APPDATA", "npm"), under("USERPROFILE", r".local\bin"), under("ProgramFiles", "nodejs")];
+    // Relative entries are dropped: they would look inside the user's repositories.
+    let dirs = std::env::split_paths(&own).filter(|d| d.is_absolute()).chain(usual.into_iter().flatten());
+    std::env::join_paths(dirs).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+  })
+}
+
 /// PATH for every program Nexo launches. The first call may run a shell: keep it off the main thread.
+#[cfg(unix)]
 pub fn get() -> &'static str {
   static PATH: OnceLock<String> = OnceLock::new();
   PATH.get_or_init(|| {
@@ -41,7 +76,12 @@ pub fn find(bin: &str) -> Option<PathBuf> {
 }
 
 fn find_in(path: &str, bin: &str) -> Option<PathBuf> {
-  path.split(':').map(|dir| Path::new(dir).join(bin)).find(|p| is_program(p))
+  let names = if cfg!(windows) && Path::new(bin).extension().is_none() {
+    vec![format!("{bin}.exe"), format!("{bin}.cmd")]
+  } else {
+    vec![bin.to_string()]
+  };
+  std::env::split_paths(path).flat_map(|dir| names.iter().map(move |n| dir.join(n))).find(|p| is_program(p))
 }
 
 fn is_program(p: &Path) -> bool {
@@ -56,6 +96,7 @@ fn is_program(p: &Path) -> bool {
 }
 
 /// Joins PATHs in order without repeats. Relative entries are dropped: they would look inside the user's repositories.
+#[cfg(unix)]
 fn merge(paths: &[&str]) -> String {
   let mut out: Vec<&str> = vec![];
   for dir in paths.iter().flat_map(|p| p.split(':')) {
@@ -66,6 +107,7 @@ fn merge(paths: &[&str]) -> String {
   out.join(":")
 }
 
+#[cfg(unix)]
 fn ask(shell: &str, flags: &str, timeout: Duration) -> Option<String> {
   // `printenv` instead of `$PATH`: fish prints its list with spaces. The marks skip whatever the start-up files print.
   let script = format!("echo {MARK}; /usr/bin/printenv PATH; echo {MARK}");
@@ -87,6 +129,18 @@ fn ask(shell: &str, flags: &str, timeout: Duration) -> Option<String> {
   let _ = child.kill();
   let _ = child.wait();
   answer
+}
+
+#[cfg(test)]
+mod path_tests {
+  use super::*;
+
+  #[test]
+  fn drops_only_the_verbatim_prefix_of_a_drive() {
+    assert_eq!(plain(r"\\?\C:\repo".into()), PathBuf::from(r"C:\repo"));
+    assert_eq!(plain(r"\\?\UNC\server\x".into()), PathBuf::from(r"\\?\UNC\server\x"));
+    assert_eq!(plain("/repo".into()), PathBuf::from("/repo"));
+  }
 }
 
 #[cfg(all(test, unix))]

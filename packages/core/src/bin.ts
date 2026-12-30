@@ -94,6 +94,9 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.once(sig, shutdown);
 }
 
+// Windows has no SIGTERM: there the desktop shell closes our stdin instead.
+if (process.env.HUB_STOP_ON_STDIN_END) process.stdin.on('end', shutdown).resume();
+
 // Launched by the desktop shell: exit if the app dies without stopping us (crash, kill -9).
 const parentPid = Number(process.env.HUB_PARENT_PID);
 if (parentPid > 0) {

@@ -1,6 +1,8 @@
 mod core;
 mod editor;
 mod i18n;
+#[cfg(windows)]
+mod job;
 mod shell_path;
 
 use core::{CoreManager, CoreStatus};
@@ -124,7 +126,7 @@ async fn core_restart(app: AppHandle) -> Result<CoreStatus, String> {
 }
 
 fn find_cli(bin: &str) -> Option<PathBuf> {
-  if bin.contains('/') {
+  if bin.contains(['/', '\\']) {
     let p = PathBuf::from(bin);
     return p.exists().then_some(p);
   }
@@ -175,13 +177,13 @@ fn worktree_file(worktree: &str, file: &str) -> Result<PathBuf, String> {
 /// Opens one file of a worktree in the user's editor.
 #[tauri::command]
 async fn open_worktree_file(worktree: String, file: String, app: String) -> Result<(), String> {
-  tauri::async_runtime::spawn_blocking(move || editor::open(app.trim(), &worktree_file(&worktree, &file)?))
+  tauri::async_runtime::spawn_blocking(move || editor::open(app.trim(), &shell_path::plain(worktree_file(&worktree, &file)?)))
     .await
     .map_err(|e| e.to_string())?
 }
 
 fn open_worktree(path: &str, app: &str) -> Result<(), String> {
-  let target = worktree_dir(path)?;
+  let target = shell_path::plain(worktree_dir(path)?);
   let target_str = target.to_string_lossy().to_string();
 
   if app == "terminal" {
@@ -503,7 +505,10 @@ mod tests {
     let dir = wt.to_string_lossy().to_string();
 
     assert!(worktree_file(&dir, "src/a.ts").unwrap().ends_with("src/a.ts"));
-    for bad in ["../../../secret.txt", "link.txt", "/etc/hosts", "src", "missing.ts"] {
+    // Creating symlinks on Windows needs special rights.
+    #[cfg(unix)]
+    assert!(worktree_file(&dir, "link.txt").is_err());
+    for bad in ["../../../secret.txt", "/etc/hosts", "src", "missing.ts"] {
       assert!(worktree_file(&dir, bad).is_err(), "{bad}");
     }
     assert!(worktree_file(&repo.to_string_lossy(), "secret.txt").is_err());

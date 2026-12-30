@@ -52,6 +52,9 @@ struct Config {
 struct Inner {
   status: CoreStatus,
   child: Option<Child>,
+  /** Holds the core and its agents; closing it ends them. */
+  #[cfg(windows)]
+  job: Option<crate::job::Job>,
   /** Bumped on every (re)start so a dying old process can't overwrite the new status. */
   generation: u64,
   log: VecDeque<String>,
@@ -63,7 +66,7 @@ pub struct CoreManager {
 }
 
 pub fn hub_home() -> PathBuf {
-  let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+  let home = crate::shell_path::home().unwrap_or_else(|| PathBuf::from("."));
   home.join(".hub-ia")
 }
 
@@ -85,7 +88,8 @@ fn write_config(cfg: &Config) -> std::io::Result<()> {
 
 /// Monorepo root, known at build time (dev builds run from the checkout).
 fn hub_root() -> PathBuf {
-  Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap_or_else(|_| PathBuf::from("."))
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap_or_else(|_| PathBuf::from("."));
+  crate::shell_path::plain(root)
 }
 
 fn find_node() -> Option<PathBuf> {
@@ -105,6 +109,8 @@ impl CoreManager {
       inner: Arc::new(Mutex::new(Inner {
         status: CoreStatus { state, repo, message: None, log_tail: vec![], port: PORT },
         child: None,
+        #[cfg(windows)]
+        job: None,
         generation: 0,
         log: VecDeque::new(),
       })),
@@ -179,7 +185,7 @@ impl CoreManager {
     let packaged = if cfg!(debug_assertions) {
       None
     } else {
-      app.path().resource_dir().ok().map(|d| d.join("core")).filter(|d| d.join("hub-core.mjs").exists())
+      app.path().resource_dir().ok().map(|d| crate::shell_path::plain(d).join("core")).filter(|d| d.join("hub-core.mjs").exists())
     };
     let (core_dir, context_hub, entry): (PathBuf, PathBuf, Vec<String>) = match packaged {
       Some(dir) => (dir.clone(), dir.join("context-hub.mjs"), vec!["hub-core.mjs".into()]),
@@ -222,6 +228,17 @@ impl CoreManager {
       // Own process group, so stopping also stops the agent CLIs it launched.
       cmd.process_group(0);
     }
+    #[cfg(windows)]
+    {
+      use std::os::windows::process::CommandExt;
+      const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+      // The agents inherit this hidden console, so none of them opens a window.
+      cmd
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .env("HUB_STOP_ON_STDIN_END", "1")
+        .env("NoDefaultCurrentDirectoryInExePath", "1");
+    }
     let mut child = match cmd.spawn() {
       Ok(c) => c,
       Err(e) => {
@@ -229,6 +246,12 @@ impl CoreManager {
         return;
       }
     };
+
+    #[cfg(windows)]
+    match crate::job::Job::new().and_then(|j| j.add(&child).map(|()| j)) {
+      Ok(job) => self.inner.lock().unwrap().job = Some(job),
+      Err(e) => log::warn!("no job object for the core: {e}"),
+    }
 
     let _ = fs::create_dir_all(hub_home().join("logs"));
     let log_file = Arc::new(Mutex::new(
@@ -286,6 +309,8 @@ impl CoreManager {
 
   /// Stops the orchestrator and every agent it launched (SIGTERM to the group).
   pub fn stop(&self) {
+    #[cfg(windows)]
+    let job = self.inner.lock().unwrap().job.take();
     let child = {
       let mut i = self.inner.lock().unwrap();
       i.generation += 1;
@@ -301,6 +326,19 @@ impl CoreManager {
             return;
           }
           thread::sleep(Duration::from_millis(100));
+        }
+      }
+      #[cfg(windows)]
+      {
+        drop(child.stdin.take()); // Asks the core to close.
+        for _ in 0..20 {
+          if matches!(child.try_wait(), Ok(Some(_))) {
+            break;
+          }
+          thread::sleep(Duration::from_millis(100));
+        }
+        if let Some(job) = &job {
+          job.kill(); // Agents that are still running.
         }
       }
       let _ = child.kill();
