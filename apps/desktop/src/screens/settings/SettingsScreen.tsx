@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from 'react';
+import { version } from '../../../package.json';
 import { useHub } from '../../state/store';
 import { useT } from '../../i18n';
 import { Glass, cx } from '../../components/primitives';
@@ -74,7 +75,10 @@ export function SettingsScreen() {
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-4">
-        <h1 className="px-1 text-3xl font-light tracking-tight text-text">{t('settings.title')}</h1>
+        <div className="flex items-baseline justify-between gap-4 px-1">
+          <h1 className="text-3xl font-light tracking-tight text-text">{t('settings.title')}</h1>
+          <span className="select-text whitespace-nowrap text-xs text-text-2">{t('settings.version', { version })}</span>
+        </div>
         <div className="flex min-h-0 flex-1 gap-6" style={{ flexDirection: narrow ? 'column' : 'row' }}>
           <div
             role="tablist"

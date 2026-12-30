@@ -127,6 +127,7 @@ export const en: EnMessages = {
       credentials: 'Remove the username and password from the address. You log in yourself in the window.',
     },
     title: 'Settings',
+    version: 'Nexo v{version} · preview',
     sections: {
       general: 'General',
       routing: 'Models & routing',

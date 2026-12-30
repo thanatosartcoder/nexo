@@ -127,6 +127,7 @@ export const es = {
       credentials: 'Quita el usuario y la contraseña de la dirección. Tú inicias sesión en la ventana.',
     },
     title: 'Ajustes',
+    version: 'Nexo v{version} · versión preliminar',
     sections: {
       general: 'General',
       routing: 'Modelos y enrutado',

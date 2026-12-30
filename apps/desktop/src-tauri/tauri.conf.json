@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Nexo",
   "mainBinaryName": "Nexo",
-  "version": "0.1.0",
+  "version": "../package.json",
   "identifier": "dev.local.hubia",
   "build": {
     "frontendDist": "../dist",
