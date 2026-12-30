@@ -205,7 +205,7 @@ chmod +x Nexo_*.AppImage && ./Nexo_*.AppImage
 Hoy Nexo no funciona en Windows. Las razones están en el shell de escritorio:
 
 - **Parar el orquestador:** `apps/desktop/src-tauri/src/core.rs` lanza el núcleo en su propio grupo de procesos (`process_group(0)`, solo Unix) y lo detiene con `kill -TERM -<pid>` para cerrar también los CLIs de IA que abrió. En Windows haría falta un Job Object o `taskkill /T`.
-- **Encontrar `node` y los CLIs:** `find_node()` en `core.rs` y `find_cli()` en `apps/desktop/src-tauri/src/lib.rs` preguntan a un shell Unix (`$SHELL -lc 'command -v …'`) y buscan en rutas Unix. En Windows habría que usar `where` y las rutas de `%PATH%`.
+- **Encontrar `node` y los CLIs:** `find_node()` en `core.rs` y `find_cli()` en `apps/desktop/src-tauri/src/lib.rs` buscan en el `PATH` que `shell_path.rs` pide a un shell Unix (`$SHELL -ilc`), porque las apps abiertas desde Finder no lo reciben. En Windows habría que usar las rutas de `%PATH%`.
 - **Terminal por worktree:** `packages/core/src/shell.ts` asume un shell Unix y `python3`.
 
 Si quieres adaptarlo, abre un issue para hablarlo antes; los pull requests son bienvenidos (ver [CONTRIBUTING.md](../CONTRIBUTING.md)).
@@ -216,7 +216,7 @@ Si quieres adaptarlo, abre un issue para hablarlo antes; los pull requests son b
 
 | Síntoma | Causa y solución |
 |---|---|
-| La app dice «No encuentro Node.js» | No hay `node` en el `PATH` de tu shell de inicio. Instala Node 22.13+ o abre la app con `HUB_NODE=/ruta/a/node`. |
+| La app dice «No encuentro Node.js» | No hay `node` en el `PATH` de tu shell. Instala Node 22.13+ o abre la app con `HUB_NODE=/ruta/a/node`. |
 | El orquestador se cierra al arrancar con un error de `node:sqlite` | Tu Node es anterior a 22.13. Actualízalo. |
 | «Falta compilar el Context Hub» | En desarrollo: `pnpm --filter @hub/context-hub build`. En la app empaquetada: vuelve a compilar; falta `resources/core/context-hub.mjs`. |
 | La app empaquetada usa el código fuente o no encuentra `hub-core.mjs` | No se generó `apps/desktop/src-tauri/resources/core/`. Ejecuta `node scripts/package-core.mjs` (o el `tauri build` completo) y revisa que termine con «listo». |

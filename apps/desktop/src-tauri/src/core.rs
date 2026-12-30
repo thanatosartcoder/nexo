@@ -88,22 +88,8 @@ fn hub_root() -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap_or_else(|_| PathBuf::from("."))
 }
 
-/// GUI apps on macOS don't inherit the shell PATH, so ask a login shell where node is.
 fn find_node() -> Option<PathBuf> {
-  if let Some(p) = std::env::var_os("HUB_NODE") {
-    return Some(PathBuf::from(p));
-  }
-  let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-  if let Ok(out) = Command::new(shell).args(["-lc", "command -v node"]).output() {
-    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if !p.is_empty() && Path::new(&p).exists() {
-      return Some(PathBuf::from(p));
-    }
-  }
-  ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"]
-    .iter()
-    .map(PathBuf::from)
-    .find(|p| p.exists())
+  std::env::var_os("HUB_NODE").map(PathBuf::from).or_else(|| crate::shell_path::find("node"))
 }
 
 fn port_open() -> bool {
@@ -223,6 +209,8 @@ impl CoreManager {
       .current_dir(&core_dir)
       .args(&entry)
       .args(["--repo", &repo, "--port", &PORT.to_string()])
+      // The core and the AI CLIs it launches look programs up here.
+      .env("PATH", crate::shell_path::get())
       .env("HUB_CONTEXT_HUB", &context_hub)
       .env("HUB_PARENT_PID", std::process::id().to_string())
       .stdin(Stdio::null())

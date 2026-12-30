@@ -205,7 +205,7 @@ chmod +x Nexo_*.AppImage && ./Nexo_*.AppImage
 Today Nexo does not run on Windows. The reasons are in the desktop shell:
 
 - **Stopping the orchestrator:** `apps/desktop/src-tauri/src/core.rs` launches the core in its own process group (`process_group(0)`, Unix only) and stops it with `kill -TERM -<pid>` so the AI CLIs it opened are closed too. On Windows this would need a Job Object or `taskkill /T`.
-- **Finding `node` and the CLIs:** `find_node()` in `core.rs` and `find_cli()` in `apps/desktop/src-tauri/src/lib.rs` ask a Unix shell (`$SHELL -lc 'command -v …'`) and search Unix paths. On Windows they would need `where` and the `%PATH%` directories.
+- **Finding `node` and the CLIs:** `find_node()` in `core.rs` and `find_cli()` in `apps/desktop/src-tauri/src/lib.rs` search the `PATH` that `shell_path.rs` asks a Unix shell for (`$SHELL -ilc`): apps opened from Finder don't get it. On Windows they would need the `%PATH%` directories.
 - **Per-worktree terminal:** `packages/core/src/shell.ts` assumes a Unix shell and `python3`.
 
 If you want to adapt it, open an issue to discuss it first; pull requests are welcome (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
@@ -216,7 +216,7 @@ If you want to adapt it, open an issue to discuss it first; pull requests are we
 
 | Symptom | Cause and fix |
 |---|---|
-| The app says "No encuentro Node.js" (can't find Node.js) | There is no `node` on your login shell's `PATH`. Install Node 22.13+ or open the app with `HUB_NODE=/path/to/node`. |
+| The app says "No encuentro Node.js" (can't find Node.js) | There is no `node` on your shell's `PATH`. Install Node 22.13+ or open the app with `HUB_NODE=/path/to/node`. |
 | The orchestrator exits at startup with a `node:sqlite` error | Your Node is older than 22.13. Upgrade it. |
 | "Falta compilar el Context Hub" (the Context Hub needs building) | In development: `pnpm --filter @hub/context-hub build`. In the packaged app: build again; `resources/core/context-hub.mjs` is missing. |
 | The packaged app uses the source code or can't find `hub-core.mjs` | `apps/desktop/src-tauri/resources/core/` was not generated. Run `node scripts/package-core.mjs` (or the full `tauri build`) and check that it ends with "listo" (done). |
